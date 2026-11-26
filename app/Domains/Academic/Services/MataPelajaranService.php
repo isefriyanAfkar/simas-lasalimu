@@ -3,12 +3,14 @@
 namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
+use App\Domains\Academic\Enums\JenisMapel;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -20,6 +22,9 @@ use Illuminate\Validation\ValidationException;
  *   (Unicode-aware, so a pasted non-breaking space counts as a space), at
  *   most 100 characters, unique (case-insensitive, as the column collation is)
  * - urutan is an optional whole number from 0 to 65535; it need not be unique
+ * - jenis is one of JenisMapel (umum, pilihan, muatan_lokal, layanan); a new
+ *   subject without one is umum, an update without one keeps it. A subject
+ *   stores no JP: the hours belong to a teaching assignment or a group
  * - a new subject is always active; the status changes only through
  *   deactivate() and activate(), never through create() or update()
  * - a subject is never deleted
@@ -45,20 +50,20 @@ class MataPelajaranService
     ];
 
     /**
-     * @param  array{kode: string, nama: string, urutan?: int|string|null}  $data
+     * @param  array{kode: string, nama: string, jenis?: string, urutan?: int|string|null}  $data
      *
      * @throws ValidationException
      */
     public function create(array $data): MataPelajaran
     {
         return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): MataPelajaran => DB::transaction(
-            fn (): MataPelajaran => MataPelajaran::create([...$this->validate($data, null), 'status_aktif' => true]),
+            fn (): MataPelajaran => MataPelajaran::create(['jenis' => JenisMapel::Umum, ...$this->validate($data, null), 'status_aktif' => true]),
             self::ATTEMPTS,
         ));
     }
 
     /**
-     * @param  array{kode: string, nama: string, urutan?: int|string|null}  $data
+     * @param  array{kode: string, nama: string, jenis?: string, urutan?: int|string|null}  $data
      *
      * @throws ValidationException
      */
@@ -110,7 +115,7 @@ class MataPelajaranService
      * concurrent saves cannot both pass the unique checks.
      *
      * @param  array<string, mixed>  $data
-     * @return array{kode: string, nama: string, urutan: int|null}
+     * @return array{kode: string, nama: string, urutan: int|null, jenis?: JenisMapel}
      *
      * @throws ValidationException
      */
@@ -126,26 +131,36 @@ class MataPelajaranService
             $data['nama'] = self::normalizeSpaces($data['nama']);
         }
 
-        /** @var array{kode: string, nama: string, urutan?: int|string|null} $validated */
+        /** @var array{kode: string, nama: string, jenis?: string, urutan?: int|string|null} $validated */
         $validated = Validator::make($data, [
             'kode' => ['bail', 'required', 'string', 'between:2,10', 'regex:/^[A-Z0-9]+\z/', $this->notTakenBy('kode', $ignore)],
             'nama' => ['bail', 'required', 'string', 'max:100', $this->notTakenBy('nama', $ignore)],
+            'jenis' => ['sometimes', 'required', 'string', Rule::in(array_column(JenisMapel::cases(), 'value'))],
             'urutan' => ['nullable', 'integer', 'min:0', 'max:65535'],
         ], [
             'kode.regex' => 'Kode hanya boleh berisi huruf dan angka, tanpa spasi.',
+            'jenis.required' => 'Jenis mata pelajaran tidak dikenal.',
+            'jenis.in' => 'Jenis mata pelajaran tidak dikenal.',
         ], [
             'kode' => 'kode',
             'nama' => 'nama',
+            'jenis' => 'jenis',
             'urutan' => 'urutan',
         ])->validate();
 
         $urutan = $validated['urutan'] ?? null;
 
-        return [
+        $hasil = [
             'kode' => $validated['kode'],
             'nama' => $validated['nama'],
             'urutan' => $urutan === null || $urutan === '' ? null : (int) $urutan,
         ];
+
+        if (isset($validated['jenis'])) {
+            $hasil['jenis'] = JenisMapel::from($validated['jenis']);
+        }
+
+        return $hasil;
     }
 
     /**

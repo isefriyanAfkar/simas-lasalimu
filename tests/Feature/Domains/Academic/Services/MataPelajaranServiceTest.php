@@ -286,7 +286,7 @@ class MataPelajaranServiceTest extends TestCase
         $created = Activity::query()->where('event', 'created')->where('subject_type', $mataPelajaran->getMorphClass())->sole();
         $attributes = $created->attribute_changes['attributes'];
         ksort($attributes);
-        $this->assertSame(['kode' => 'MTK', 'nama' => 'Matematika', 'urutan' => null], $attributes);
+        $this->assertSame(['jenis' => 'umum', 'kode' => 'MTK', 'nama' => 'Matematika', 'urutan' => null], $attributes);
 
         $updated = Activity::query()->where('event', 'updated')->where('subject_type', $mataPelajaran->getMorphClass())->sole();
         $attributes = $updated->attribute_changes['attributes'];

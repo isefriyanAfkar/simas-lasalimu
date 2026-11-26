@@ -2,6 +2,7 @@
 
 namespace App\Domains\Academic\Models;
 
+use App\Domains\Academic\Enums\JenisMapel;
 use App\Domains\Academic\Policies\MataPelajaranPolicy;
 use Database\Factories\MataPelajaranFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -21,11 +22,12 @@ use Spatie\Activitylog\Support\LogOptions;
  *
  * @property string $kode
  * @property string $nama
+ * @property JenisMapel $jenis
  * @property int|null $urutan
  * @property bool $status_aktif
  */
 #[Table('mata_pelajaran')]
-#[Fillable(['kode', 'nama', 'urutan', 'status_aktif'])]
+#[Fillable(['kode', 'nama', 'jenis', 'urutan', 'status_aktif'])]
 #[UseFactory(MataPelajaranFactory::class)]
 #[UsePolicy(MataPelajaranPolicy::class)]
 class MataPelajaran extends Model
@@ -56,7 +58,7 @@ class MataPelajaran extends Model
     {
         return LogOptions::defaults()
             ->useLogName('akademik')
-            ->logOnly(['kode', 'nama', 'urutan'])
+            ->logOnly(['kode', 'nama', 'jenis', 'urutan'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges()
             ->setDescriptionForEvent(fn (string $eventName): string => match ($eventName) {
@@ -73,6 +75,7 @@ class MataPelajaran extends Model
     protected function casts(): array
     {
         return [
+            'jenis' => JenisMapel::class,
             'urutan' => 'integer',
             'status_aktif' => 'boolean',
         ];

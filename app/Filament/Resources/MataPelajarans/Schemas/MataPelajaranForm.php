@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\MataPelajarans\Schemas;
 
+use App\Domains\Academic\Enums\JenisMapel;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Schema;
 
@@ -26,6 +28,13 @@ class MataPelajaranForm
                     ->label('Nama')
                     ->required()
                     ->maxLength(100),
+                Select::make('jenis')
+                    ->label('Jenis')
+                    ->options(JenisMapel::options())
+                    ->default(JenisMapel::Umum->value)
+                    ->helperText('Mapel pilihan diajarkan per kelompok siswa yang memilihnya, bukan per rombel.')
+                    ->selectablePlaceholder(false)
+                    ->required(),
                 TextInput::make('urutan')
                     ->label('Urutan')
                     ->helperText('Boleh kosong. Daftar diurutkan menurut urutan, lalu nama.')

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\MataPelajarans\Tables;
 
+use App\Domains\Academic\Enums\JenisMapel;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Services\MataPelajaranService;
 use App\Domains\Foundation\Models\User;
@@ -11,6 +12,7 @@ use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,6 +41,9 @@ class MataPelajaransTable
                     ->label('Nama')
                     ->searchable()
                     ->sortable(),
+                TextColumn::make('jenis')
+                    ->label('Jenis')
+                    ->formatStateUsing(fn (JenisMapel $state): string => $state->label()),
                 TextColumn::make('status_aktif')
                     ->label('Status')
                     ->badge()
@@ -46,6 +51,9 @@ class MataPelajaransTable
                     ->color(fn (bool $state): string => $state ? 'success' : 'gray'),
             ])
             ->filters([
+                SelectFilter::make('jenis')
+                    ->label('Jenis')
+                    ->options(JenisMapel::options()),
                 TernaryFilter::make('status_aktif')
                     ->label('Status')
                     ->placeholder('Semua')

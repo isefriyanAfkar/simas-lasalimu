@@ -19,7 +19,7 @@ class EditMataPelajaran extends EditRecord
 
     /**
      * @param  MataPelajaran  $record
-     * @param  array{kode: string, nama: string, urutan?: int|string|null}  $data
+     * @param  array{kode: string, nama: string, jenis?: string, urutan?: int|string|null}  $data
      */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {

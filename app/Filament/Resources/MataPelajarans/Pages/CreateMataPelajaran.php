@@ -14,7 +14,7 @@ class CreateMataPelajaran extends CreateRecord
     protected static string $resource = MataPelajaranResource::class;
 
     /**
-     * @param  array{kode: string, nama: string, urutan?: int|string|null}  $data
+     * @param  array{kode: string, nama: string, jenis?: string, urutan?: int|string|null}  $data
      */
     protected function handleRecordCreation(array $data): Model
     {

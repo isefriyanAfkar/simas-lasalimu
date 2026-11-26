@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Domains\Academic\Enums\JenisMapel;
 use App\Domains\Academic\Models\MataPelajaran;
 use Illuminate\Database\Eloquent\Factories\Attributes\UseModel;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -25,9 +26,15 @@ class MataPelajaranFactory extends Factory
         return [
             'kode' => fake()->unique()->regexify('[A-Z]{3}[0-9]{3}'),
             'nama' => 'Mata Pelajaran '.fake()->unique()->numerify('####'),
+            'jenis' => JenisMapel::Umum,
             'urutan' => null,
             'status_aktif' => true,
         ];
+    }
+
+    public function pilihan(): static
+    {
+        return $this->state(['jenis' => JenisMapel::Pilihan]);
     }
 
     public function nonaktif(): static
