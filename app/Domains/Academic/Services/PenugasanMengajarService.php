@@ -188,6 +188,70 @@ class PenugasanMengajarService
     }
 
     /**
+     * What "Salin dari semester sebelumnya" would do for $tujuan, before
+     * anything is saved. The source is the semester that starts just before
+     * $tujuan; only its running assignments (not ended) are taken. Each one
+     * goes to the rombel of the same name (tingkat and penanda) in the
+     * target's school year: the same rombel from Ganjil to Genap, the new
+     * X-A in a new school year. Every item has a label such as
+     * "X-A MTK Matematika: Hafida (4 JP)". sidik identifies the list to copy;
+     * salin() refuses when the list changed since.
+     *
+     * @return array{sumber: string|null, disalin: list<array{label: string, rombel_id: int, mata_pelajaran_id: int, ptk_id: int, jp: int}>, sudah_ada: list<array{label: string}>, rombel_tidak_ada: list<array{label: string}>, guru_tidak_aktif: list<array{label: string}>, mapel_tidak_aktif: list<array{label: string}>, sidik: string}
+     *
+     * @throws PelanggaranAturanAkademik when $tujuan is an earlier semester or none is active
+     */
+    public function pratinjauSalin(Semester $tujuan): array
+    {
+        return $this->hitungSalin($tujuan, false);
+    }
+
+    /**
+     * Copies what pratinjauSalin() listed, all or nothing, and logs it with
+     * the number copied. Everything is worked out again under locks; when
+     * the result differs from the summary the operator saw ($sidik), nothing
+     * is copied.
+     *
+     * @return int the number of assignments copied
+     *
+     * @throws PelanggaranAturanAkademik
+     */
+    public function salin(User $pelaku, Semester $tujuan, string $sidik): int
+    {
+        return DB::transaction(function () use ($pelaku, $tujuan, $sidik): int {
+            $hasil = $this->hitungSalin($tujuan, true);
+
+            if (! hash_equals($hasil['sidik'], $sidik)) {
+                throw PelanggaranAturanAkademik::salinPenugasanBerubah();
+            }
+
+            if ($hasil['disalin'] === []) {
+                throw PelanggaranAturanAkademik::tidakAdaPenugasanUntukDisalin(AktivitasAkademik::label($tujuan));
+            }
+
+            foreach ($hasil['disalin'] as $satu) {
+                PenugasanMengajar::create([
+                    'semester_id' => (int) $tujuan->getKey(),
+                    'tahun_ajaran_id' => $tujuan->tahun_ajaran_id,
+                    'rombel_id' => $satu['rombel_id'],
+                    'mata_pelajaran_id' => $satu['mata_pelajaran_id'],
+                    'ptk_id' => $satu['ptk_id'],
+                    'jp' => $satu['jp'],
+                ]);
+            }
+
+            activity(AktivitasAkademik::LOG_NAME)
+                ->causedBy($pelaku)
+                ->performedOn($tujuan)
+                ->event(AksiAkademik::PenugasanMengajarDisalin->value)
+                ->withChanges(['attributes' => ['dari' => (string) $hasil['sumber'], 'ke' => AktivitasAkademik::label($tujuan), 'jumlah' => count($hasil['disalin'])]])
+                ->log(AksiAkademik::PenugasanMengajarDisalin->label());
+
+            return count($hasil['disalin']);
+        });
+    }
+
+    /**
      * The semesters assignments may be written for, newest first: the
      * active one and the later ones, as id => "Ganjil 2026/2027".
      *
@@ -219,6 +283,92 @@ class PenugasanMengajarService
         $aktif = $this->periodeAkademik->semesterAktif();
 
         return $aktif !== null && $semester->tanggal_mulai->gte($aktif->tanggal_mulai);
+    }
+
+    /**
+     * With $kunci (inside salin()'s transaction) the rows are read under the
+     * usual lock order: the target semester (shared), its school year's
+     * rombel (shared), the subjects and teachers (shared, by id), then the
+     * target semester's assignments (for update).
+     *
+     * @return array{sumber: string|null, disalin: list<array{label: string, rombel_id: int, mata_pelajaran_id: int, ptk_id: int, jp: int}>, sudah_ada: list<array{label: string}>, rombel_tidak_ada: list<array{label: string}>, guru_tidak_aktif: list<array{label: string}>, mapel_tidak_aktif: list<array{label: string}>, sidik: string}
+     *
+     * @throws PelanggaranAturanAkademik
+     */
+    private function hitungSalin(Semester $tujuan, bool $kunci): array
+    {
+        if ($this->periodeAkademik->semesterAktif() === null) {
+            throw PelanggaranAturanAkademik::belumAdaSemesterAktif();
+        }
+
+        if ($kunci) {
+            $tujuan = Semester::query()->whereKey($tujuan->getKey())->sharedLock()->firstOrFail();
+        }
+
+        if (! $this->semesterTerbuka($tujuan)) {
+            throw PelanggaranAturanAkademik::semesterPenugasanSudahLewat(AktivitasAkademik::label($tujuan));
+        }
+
+        $hasil = ['sumber' => null, 'disalin' => [], 'sudah_ada' => [], 'rombel_tidak_ada' => [], 'guru_tidak_aktif' => [], 'mapel_tidak_aktif' => []];
+        $sumber = Semester::query()->where('tanggal_mulai', '<', $tujuan->tanggal_mulai->toDateString())->orderByDesc('tanggal_mulai')->first();
+
+        if ($sumber === null) {
+            return [...$hasil, 'sidik' => self::sidik([])];
+        }
+
+        $hasil['sumber'] = AktivitasAkademik::label($sumber);
+        $asal = PenugasanMengajar::query()
+            ->with(['rombel', 'mataPelajaran', 'ptk.user'])
+            ->where('semester_id', $sumber->getKey())
+            ->whereNull('tanggal_selesai')
+            ->orderBy('id')
+            ->get();
+
+        $rombel = Rombel::query()->where('tahun_ajaran_id', $tujuan->tahun_ajaran_id)->orderBy('id')
+            ->when($kunci, fn ($query) => $query->sharedLock())->get()
+            ->keyBy(fn (Rombel $satu): string => "{$satu->tingkat->value}-{$satu->penanda}");
+        $mapel = MataPelajaran::query()->whereKey($asal->pluck('mata_pelajaran_id')->unique()->all())->orderBy('id')
+            ->when($kunci, fn ($query) => $query->sharedLock())->get()->keyBy('id');
+        $ptk = Ptk::query()->whereKey($asal->pluck('ptk_id')->unique()->all())->orderBy('id')
+            ->when($kunci, fn ($query) => $query->sharedLock())->get()->keyBy('id');
+        $sudahAda = PenugasanMengajar::query()->where('semester_id', $tujuan->getKey())->orderBy('id')
+            ->when($kunci, fn ($query) => $query->lockForUpdate())->get(['id', 'rombel_id', 'mata_pelajaran_id', 'ptk_id'])
+            ->mapWithKeys(fn (PenugasanMengajar $satu): array => ["{$satu->rombel_id}-{$satu->mata_pelajaran_id}-{$satu->ptk_id}" => true]);
+
+        foreach ($asal as $penugasan) {
+            $label = "{$penugasan->rombel->nama} {$penugasan->mataPelajaran->kode} {$penugasan->mataPelajaran->nama}: {$penugasan->ptk->nama_lengkap} ({$penugasan->jp} JP)";
+            $target = $rombel->get("{$penugasan->rombel->tingkat->value}-{$penugasan->rombel->penanda}");
+            $satuMapel = $mapel->get($penugasan->mata_pelajaran_id);
+            $satuPtk = $ptk->get($penugasan->ptk_id);
+
+            if ($target === null) {
+                $hasil['rombel_tidak_ada'][] = ['label' => $label];
+            } elseif ($this->galatPtk($satuPtk) !== null) {
+                $hasil['guru_tidak_aktif'][] = ['label' => $label];
+            } elseif ($this->galatMapel($satuMapel) !== null) {
+                $hasil['mapel_tidak_aktif'][] = ['label' => $label];
+            } elseif (isset($sudahAda["{$target->getKey()}-{$penugasan->mata_pelajaran_id}-{$penugasan->ptk_id}"])) {
+                $hasil['sudah_ada'][] = ['label' => $label];
+            } else {
+                $hasil['disalin'][] = [
+                    'label' => $label,
+                    'rombel_id' => (int) $target->getKey(),
+                    'mata_pelajaran_id' => $penugasan->mata_pelajaran_id,
+                    'ptk_id' => $penugasan->ptk_id,
+                    'jp' => $penugasan->jp,
+                ];
+            }
+        }
+
+        return [...$hasil, 'sidik' => self::sidik($hasil['disalin'])];
+    }
+
+    /**
+     * @param  list<array{label: string, rombel_id: int, mata_pelajaran_id: int, ptk_id: int, jp: int}>  $disalin
+     */
+    private static function sidik(array $disalin): string
+    {
+        return hash('sha256', (string) json_encode(array_map(fn (array $satu): array => [$satu['rombel_id'], $satu['mata_pelajaran_id'], $satu['ptk_id'], $satu['jp']], $disalin)));
     }
 
     /**

@@ -91,6 +91,16 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("Penugasan ini sudah dipakai oleh {$jumlah} {$apa} dan tidak bisa dihapus. Akhiri saja penugasannya.");
     }
 
+    public static function salinPenugasanBerubah(): self
+    {
+        return new self('Data penugasan berubah sejak ringkasan dibuat, jadi tidak ada yang disalin. Periksa ringkasan yang baru, lalu salin lagi.');
+    }
+
+    public static function tidakAdaPenugasanUntukDisalin(string $semester): self
+    {
+        return new self("Tidak ada penugasan yang bisa disalin ke semester {$semester}.");
+    }
+
     public static function penempatanAdalahRiwayat(string $namaSiswa): self
     {
         return new self("{$namaSiswa} sudah tidak aktif. Penempatannya menjadi riwayat dan tidak bisa dihapus.");
