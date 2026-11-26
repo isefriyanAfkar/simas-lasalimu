@@ -20,6 +20,9 @@ enum AksiAkademik: string
     case PenugasanMengajarDisalin = 'penugasan_mengajar_disalin';
     case SiswaMasukKelompokPilihan = 'siswa_masuk_kelompok_pilihan';
     case SiswaKeluarKelompokPilihan = 'siswa_keluar_kelompok_pilihan';
+    case WaliKelasDitetapkan = 'wali_kelas_ditetapkan';
+    case WaliKelasDiganti = 'wali_kelas_diganti';
+    case WaliKelasDiakhiri = 'wali_kelas_diakhiri';
 
     public function label(): string
     {
@@ -36,6 +39,9 @@ enum AksiAkademik: string
             self::PenugasanMengajarDisalin => 'Penugasan mengajar disalin dari semester sebelumnya',
             self::SiswaMasukKelompokPilihan => 'Siswa masuk kelompok mapel pilihan',
             self::SiswaKeluarKelompokPilihan => 'Siswa dikeluarkan dari kelompok mapel pilihan',
+            self::WaliKelasDitetapkan => 'Wali kelas ditetapkan',
+            self::WaliKelasDiganti => 'Wali kelas diganti',
+            self::WaliKelasDiakhiri => 'Wali kelas diakhiri',
         };
     }
 }

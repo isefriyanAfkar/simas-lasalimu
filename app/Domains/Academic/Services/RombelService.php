@@ -6,6 +6,7 @@ use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Academic\Models\WaliKelas;
 use App\Domains\Foundation\Enums\JenisKunciIdentitas;
 use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\Foundation\Services\KunciIdentitas;
@@ -116,6 +117,12 @@ class RombelService
 
             if ($jumlahPenugasan > 0) {
                 throw PelanggaranAturanAkademik::rombelDipakaiPenugasan($terkunci->nama, $jumlahPenugasan);
+            }
+
+            $jumlahWali = WaliKelas::query()->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahWali > 0) {
+                throw PelanggaranAturanAkademik::rombelDipakaiWaliKelas($terkunci->nama, $jumlahWali);
             }
 
             $terkunci->delete();

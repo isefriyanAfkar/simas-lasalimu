@@ -151,6 +151,31 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("{$namaSiswa} sudah tidak aktif. Keanggotaannya menjadi riwayat dan tidak bisa dihapus.");
     }
 
+    public static function rombelSudahPunyaWali(string $namaRombel, string $namaWali): self
+    {
+        return new self("{$namaRombel} sudah punya wali kelas, {$namaWali}. Pakai Ganti wali kelas.");
+    }
+
+    public static function rombelBelumPunyaWali(string $namaRombel): self
+    {
+        return new self("{$namaRombel} belum punya wali kelas. Pakai Tetapkan wali kelas.");
+    }
+
+    public static function perwalianSudahBerakhir(string $tanggal): self
+    {
+        return new self("Perwalian ini sudah berakhir pada {$tanggal}.");
+    }
+
+    public static function tahunAjaranWaliKelasSudahLewat(string $tahunAjaran): self
+    {
+        return new self("Tahun ajaran {$tahunAjaran} sudah lewat. Wali kelasnya hanya bisa dilihat.");
+    }
+
+    public static function rombelDipakaiWaliKelas(string $namaRombel, int $jumlah): self
+    {
+        return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} riwayat wali kelas dan tidak bisa dihapus.");
+    }
+
     public static function penempatanAdalahRiwayat(string $namaSiswa): self
     {
         return new self("{$namaSiswa} sudah tidak aktif. Penempatannya menjadi riwayat dan tidak bisa dihapus.");

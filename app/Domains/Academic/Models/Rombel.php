@@ -74,6 +74,17 @@ class Rombel extends Model
     }
 
     /**
+     * The rombel's homeroom teachers, the active one and its history.
+     * Written only through WaliKelasService.
+     *
+     * @return HasMany<WaliKelas, $this>
+     */
+    public function waliKelas(): HasMany
+    {
+        return $this->hasMany(WaliKelas::class);
+    }
+
+    /**
      * Display order: by tingkat, then by penanda, shorter first, so numbers
      * keep number order (X-2 before X-10) and letters alphabetical order
      * (X-A before X-B).
