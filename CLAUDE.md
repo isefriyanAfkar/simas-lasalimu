@@ -180,6 +180,16 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   jumlahSiswaAktif, dan varian untuk daftar). Menempatkan, memindah, dan
   menghapus penempatan hanya lewat PenempatanRombelService. Berlaku untuk
   presensi, jurnal, dan modul lain.
+- Penugasan mengajar seorang guru di semester aktif (rombel dan mapel),
+  kelompok mapel pilihannya, anggota sebuah kelompok, dan beban mengajar
+  tidak pernah di-query sendiri dari penugasan_mengajar,
+  kelompok_mapel_pilihan, atau anggota_kelompok_mapel_pilihan. Selalu baca
+  lewat App\Domains\Academic\Services\PenugasanGuru
+  (penugasanSemesterAktif, kelompokSemesterAktif, anggotaKelompok,
+  bebanMengajar). Menulis penugasan hanya lewat PenugasanMengajarService,
+  kelompok dan anggotanya hanya lewat KelompokMapelPilihanService, wali
+  kelas hanya lewat WaliKelasService. Berlaku untuk jurnal kelas, presensi,
+  dan modul lain.
 - Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
   disimpan atau dirakit sendiri. Selalu
   baca lewat $rombel->nama, atau App\Domains\Academic\Models\Rombel::namaDari()

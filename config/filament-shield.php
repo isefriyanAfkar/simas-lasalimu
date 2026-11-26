@@ -3,6 +3,7 @@
 declare(strict_types=1);
 use App\Domains\Foundation\Models\User;
 use App\Filament\Pages\KelolaPengaturanSekolah;
+use App\Filament\Pages\RekapBebanMengajar;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
 use App\Filament\Resources\KelompokMapelPilihans\KelompokMapelPilihanResource;
 use App\Filament\Resources\MataPelajarans\MataPelajaranResource;
@@ -239,6 +240,7 @@ return [
         'exclude' => [
             Dashboard::class,
             KelolaPengaturanSekolah::class,
+            RekapBebanMengajar::class,
         ],
     ],
 

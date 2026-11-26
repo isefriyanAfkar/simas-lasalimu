@@ -1,0 +1,174 @@
+<?php
+
+namespace App\Domains\Academic\Services;
+
+use App\Domains\Academic\Models\AnggotaKelompokMapelPilihan;
+use App\Domains\Academic\Models\KelompokMapelPilihan;
+use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Models\Semester;
+use App\Domains\Foundation\Models\User;
+use App\Domains\People\Enums\JenisPtk;
+use App\Domains\People\Enums\StatusPtk;
+use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\Siswa;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Collection;
+
+/**
+ * The one standard way to read what a teacher teaches: the running
+ * assignments (rombel and subject) and the groups of a subject of kind
+ * pilihan in the active semester, the members of a group, and the teaching
+ * load per semester. Class journals, attendance and every other module use
+ * this instead of querying penugasan_mengajar, kelompok_mapel_pilihan or
+ * anggota_kelompok_mapel_pilihan themselves. The active semester comes from
+ * PeriodeAkademik. Plain reads, no locks.
+ */
+class PenugasanGuru
+{
+    /**
+     * A certified teacher (sertifikasi) is flagged below this many JP per
+     * week.
+     */
+    public const int BATAS_JP_SERTIFIKASI = 24;
+
+    public function __construct(private PeriodeAkademik $periodeAkademik) {}
+
+    /**
+     * The teacher's running assignments in the active semester (not ended,
+     * or ending today or later), with rombel and subject loaded, by rombel
+     * then subject in display order. Empty without an active semester.
+     *
+     * @return EloquentCollection<int, PenugasanMengajar>
+     */
+    public function penugasanSemesterAktif(Ptk $ptk): EloquentCollection
+    {
+        $semester = $this->periodeAkademik->semesterAktif();
+
+        if ($semester === null) {
+            return new EloquentCollection;
+        }
+
+        return PenugasanMengajar::query()
+            ->with(['rombel', 'mataPelajaran'])
+            ->where('penugasan_mengajar.semester_id', $semester->getKey())
+            ->where('penugasan_mengajar.ptk_id', $ptk->getKey())
+            ->berjalan()
+            ->join('rombel', 'rombel.id', '=', 'penugasan_mengajar.rombel_id')
+            ->join('mata_pelajaran', 'mata_pelajaran.id', '=', 'penugasan_mengajar.mata_pelajaran_id')
+            ->orderBy('rombel.tingkat')
+            ->orderByRaw('CHAR_LENGTH(rombel.penanda)')
+            ->orderBy('rombel.penanda')
+            ->orderByRaw('mata_pelajaran.urutan is null')
+            ->orderBy('mata_pelajaran.urutan')
+            ->orderBy('mata_pelajaran.nama')
+            ->select('penugasan_mengajar.*')
+            ->get();
+    }
+
+    /**
+     * The teacher's groups of a subject of kind pilihan in the active
+     * semester, with the subject loaded. Empty without an active semester.
+     *
+     * @return EloquentCollection<int, KelompokMapelPilihan>
+     */
+    public function kelompokSemesterAktif(Ptk $ptk): EloquentCollection
+    {
+        $semester = $this->periodeAkademik->semesterAktif();
+
+        if ($semester === null) {
+            return new EloquentCollection;
+        }
+
+        return KelompokMapelPilihan::query()
+            ->with('mataPelajaran')
+            ->where('semester_id', $semester->getKey())
+            ->where('ptk_id', $ptk->getKey())
+            ->orderBy('tingkat')
+            ->orderBy('nama')
+            ->get();
+    }
+
+    /**
+     * Every member of the group, students who left included (history), with
+     * the account loaded, by name.
+     *
+     * @return EloquentCollection<int, Siswa>
+     */
+    public function anggotaKelompok(KelompokMapelPilihan $kelompok): EloquentCollection
+    {
+        return Siswa::query()
+            ->with('user')
+            ->whereIn('id', AnggotaKelompokMapelPilihan::query()->select('siswa_id')->where('kelompok_id', $kelompok->getKey()))
+            ->orderBy(User::query()->select('users.name')->whereColumn('users.id', 'siswa.user_id'))
+            ->get();
+    }
+
+    /**
+     * The teaching load of every teacher in $semester: the JP of the running
+     * assignments and of the groups, their total, and whether a certified
+     * teacher stays below BATAS_JP_SERTIFIKASI. Lists every active teacher,
+     * and any other teacher who still has assignments or groups that
+     * semester, by name.
+     *
+     * @return Collection<int, array{ptk: Ptk, jp_penugasan: int, jp_kelompok: int, total: int, di_bawah_24: bool}>
+     */
+    public function bebanMengajar(Semester $semester): Collection
+    {
+        return $this->queryBebanMengajar($semester)->get()
+            ->map(fn (Ptk $ptk): array => self::baris($ptk))
+            ->values()
+            ->toBase();
+    }
+
+    /**
+     * The figures of one row of queryBebanMengajar().
+     *
+     * @return array{ptk: Ptk, jp_penugasan: int, jp_kelompok: int, total: int, di_bawah_24: bool}
+     */
+    public static function baris(Ptk $ptk): array
+    {
+        $penugasan = (int) $ptk->getAttribute('jp_penugasan');
+        $kelompok = (int) $ptk->getAttribute('jp_kelompok');
+        $total = $penugasan + $kelompok;
+
+        return [
+            'ptk' => $ptk,
+            'jp_penugasan' => $penugasan,
+            'jp_kelompok' => $kelompok,
+            'total' => $total,
+            'di_bawah_24' => $ptk->sertifikasi && $total < self::BATAS_JP_SERTIFIKASI,
+        ];
+    }
+
+    /**
+     * The rows of bebanMengajar() as a query, for tables: teachers with
+     * jp_penugasan and jp_kelompok selected.
+     *
+     * @return Builder<Ptk>
+     */
+    public function queryBebanMengajar(Semester $semester): Builder
+    {
+        $penugasan = PenugasanMengajar::query()
+            ->selectRaw('coalesce(sum(jp), 0)')
+            ->whereColumn('penugasan_mengajar.ptk_id', 'ptk.id')
+            ->where('penugasan_mengajar.semester_id', $semester->getKey())
+            ->berjalan();
+        $kelompok = KelompokMapelPilihan::query()
+            ->selectRaw('coalesce(sum(jp), 0)')
+            ->whereColumn('kelompok_mapel_pilihan.ptk_id', 'ptk.id')
+            ->where('kelompok_mapel_pilihan.semester_id', $semester->getKey());
+
+        return Ptk::query()
+            ->with('user')
+            ->select('ptk.*')
+            ->selectSub($penugasan, 'jp_penugasan')
+            ->selectSub($kelompok, 'jp_kelompok')
+            ->where('ptk.jenis_ptk', JenisPtk::Guru->value)
+            ->where(fn (Builder $query) => $query
+                ->where('ptk.status', StatusPtk::Aktif->value)
+                ->orWhereExists(PenugasanMengajar::query()->selectRaw('1')->whereColumn('penugasan_mengajar.ptk_id', 'ptk.id')->where('penugasan_mengajar.semester_id', $semester->getKey()))
+                ->orWhereExists(KelompokMapelPilihan::query()->selectRaw('1')->whereColumn('kelompok_mapel_pilihan.ptk_id', 'ptk.id')->where('kelompok_mapel_pilihan.semester_id', $semester->getKey())))
+            ->orderBy(User::query()->select('users.name')->whereColumn('users.id', 'ptk.user_id'));
+    }
+}
