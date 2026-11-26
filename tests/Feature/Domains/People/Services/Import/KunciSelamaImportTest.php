@@ -64,7 +64,7 @@ class KunciSelamaImportTest extends TestCase
         $superAdmin = User::factory()->superAdmin()->create();
         $guru = User::factory()->operator()->create(['username' => 'guru', 'remember_token' => null]);
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
-        Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
         $budi = Siswa::factory()->for(User::factory()->state(['name' => 'Budi', 'jenis_kelamin' => JenisKelamin::LakiLaki, 'remember_token' => null]))->create(['nis' => '20261001']);
         $citra = Siswa::factory()->for(User::factory()->state(['name' => 'Citra', 'jenis_kelamin' => JenisKelamin::Perempuan]))->create(['nis' => '20261002']);
         $darto = WaliMurid::factory()->for(User::factory()->state(['name' => 'Darto', 'jenis_kelamin' => JenisKelamin::LakiLaki, 'no_hp' => '6281234567890', 'remember_token' => null]))->create();
@@ -134,7 +134,7 @@ class KunciSelamaImportTest extends TestCase
         $operator = User::factory()->operator()->create();
         $superAdmin = User::factory()->superAdmin()->create();
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
-        Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
         $fani = Siswa::factory()->for(User::factory()->state(['name' => 'Fani', 'jenis_kelamin' => JenisKelamin::Perempuan, 'alamat' => 'Jl. Lama']))->create(['nis' => '20261005']);
 
         $service = app(ImportSiswaService::class);

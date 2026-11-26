@@ -33,7 +33,7 @@ class BacaFileImportSiswaTest extends TestCase
         parent::setUp();
 
         $this->tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
-        $this->x1 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        $this->x1 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
     }
 
     public function test_a_filled_template_is_read_row_by_row(): void

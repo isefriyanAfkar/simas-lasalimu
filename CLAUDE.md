@@ -180,7 +180,8 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   jumlahSiswaAktif, dan varian untuk daftar). Menempatkan, memindah, dan
   menghapus penempatan hanya lewat PenempatanRombelService. Berlaku untuk
   presensi, jurnal, dan modul lain.
-- Nama rombel (X-1, XI-2) tidak pernah disimpan atau dirakit sendiri. Selalu
+- Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
+  disimpan atau dirakit sendiri. Selalu
   baca lewat $rombel->nama, atau App\Domains\Academic\Models\Rombel::namaDari()
   kalau belum memegang model. Berlaku untuk jadwal, jurnal, presensi, dan modul
   lain.

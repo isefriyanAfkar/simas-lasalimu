@@ -147,7 +147,7 @@ final class ContohImportSiswa
     {
         $kosong = [];
 
-        foreach (Rombel::query()->with('tahunAjaran')->where('tahun_ajaran_id', $tahunAjaran->getKey())->orderBy('tingkat')->orderBy('nomor')->get() as $rombel) {
+        foreach (Rombel::query()->with('tahunAjaran')->where('tahun_ajaran_id', $tahunAjaran->getKey())->urutanTampilan()->get() as $rombel) {
             $kosong[$rombel->nama] = $rombel->kapasitas === null
                 ? $jumlahBaris
                 : max(0, $rombel->kapasitas - $this->rombelSiswa->jumlahSiswaAktif($rombel));

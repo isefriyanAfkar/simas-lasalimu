@@ -398,7 +398,7 @@ class PenempatanRombelServiceTest extends TestCase
     {
         return Rombel::factory()->for($tahunAjaran ?? $this->tahunAjaran)->create([
             'tingkat' => $tingkat,
-            'nomor' => $nomor,
+            'penanda' => (string) $nomor,
             'kapasitas' => $kapasitas,
         ]);
     }

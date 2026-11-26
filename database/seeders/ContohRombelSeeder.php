@@ -22,8 +22,8 @@ use RuntimeException;
  * example SIMAS_CONTOH_TAHUN_AJARAN=2027/2028), or is the active one.
  *
  * Adds rombel of KAPASITAS seats through RombelService, going round the
- * grades of the school level in Pengaturan Sekolah in turn (X-1, XI-1,
- * XII-1, X-2, ...) and skipping names that already exist, until the school
+ * grades of the school level in Pengaturan Sekolah in turn (X-A, XI-A,
+ * XII-A, X-B, ...) and skipping names that already exist, until the school
  * year has KURSI_KOSONG free seats: capacity minus active students, a rombel
  * without capacity counting as none. A second run therefore creates nothing.
  */
@@ -34,8 +34,6 @@ class ContohRombelSeeder extends Seeder
     private const int KURSI_KOSONG = 540;
 
     private const int KAPASITAS = 36;
-
-    private const int NOMOR_TERBESAR = 99;
 
     public function run(RombelService $rombelService, RombelSiswa $rombelSiswa, PeriodeAkademik $periode, PengaturanSekolah $pengaturan): void
     {
@@ -49,10 +47,10 @@ class ContohRombelSeeder extends Seeder
 
         $tahunAjaran = $this->tahunAjaran($periode);
         $kurang = self::KURSI_KOSONG;
-        $nomorTerpakai = [];
+        $penandaTerpakai = [];
 
         foreach (Rombel::query()->where('tahun_ajaran_id', $tahunAjaran->getKey())->get() as $rombel) {
-            $nomorTerpakai[$rombel->tingkat->value][$rombel->nomor] = true;
+            $penandaTerpakai[$rombel->tingkat->value][$rombel->penanda] = true;
 
             if ($rombel->kapasitas !== null) {
                 $kurang -= max(0, $rombel->kapasitas - $rombelSiswa->jumlahSiswaAktif($rombel));
@@ -65,36 +63,49 @@ class ContohRombelSeeder extends Seeder
             $adaYangDibuat = false;
 
             foreach (Tingkat::untukJenjang($pengaturan->jenjang) as $tingkat) {
-                $nomor = 1;
+                $penanda = self::penandaBebas($penandaTerpakai[$tingkat->value] ?? []);
 
-                while (isset($nomorTerpakai[$tingkat->value][$nomor])) {
-                    $nomor++;
-                }
-
-                if ($kurang <= 0 || $nomor > self::NOMOR_TERBESAR) {
+                if ($kurang <= 0 || $penanda === null) {
                     continue;
                 }
 
                 $rombel = $rombelService->create([
                     'tahun_ajaran_id' => (int) $tahunAjaran->getKey(),
                     'tingkat' => $tingkat->value,
-                    'nomor' => $nomor,
+                    'penanda' => $penanda,
                     'kapasitas' => self::KAPASITAS,
                 ]);
-                $nomorTerpakai[$tingkat->value][$nomor] = true;
+                $penandaTerpakai[$tingkat->value][$penanda] = true;
                 $kurang -= self::KAPASITAS;
                 $dibuat[] = $rombel->nama;
                 $adaYangDibuat = true;
             }
 
             if (! $adaYangDibuat) {
-                throw new RuntimeException("Nomor rombel di tahun ajaran {$tahunAjaran->nama} sudah habis.");
+                throw new RuntimeException("Penanda rombel (A sampai Z) di tahun ajaran {$tahunAjaran->nama} sudah habis.");
             }
         }
 
         $this->command?->info($dibuat === []
             ? "Kursi kosong di tahun ajaran {$tahunAjaran->nama} sudah cukup; tidak ada rombel baru."
             : sprintf('Rombel dibuat di tahun ajaran %s: %s.', $tahunAjaran->nama, implode(', ', $dibuat)));
+    }
+
+    /**
+     * The first letter from A to Z that no rombel of the tingkat uses yet;
+     * null when all 26 are taken.
+     *
+     * @param  array<string, true>  $terpakai
+     */
+    private static function penandaBebas(array $terpakai): ?string
+    {
+        foreach (range('A', 'Z') as $huruf) {
+            if (! isset($terpakai[$huruf])) {
+                return $huruf;
+            }
+        }
+
+        return null;
     }
 
     private function tahunAjaran(PeriodeAkademik $periode): TahunAjaran

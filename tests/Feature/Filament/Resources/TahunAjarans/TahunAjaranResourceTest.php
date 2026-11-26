@@ -106,7 +106,7 @@ class TahunAjaranResourceTest extends TestCase
     {
         $this->actingAs(User::factory()->superAdmin()->create());
         $tahunAjaran = $this->schoolYear();
-        Rombel::factory()->for($tahunAjaran)->create(['nomor' => 1]);
+        Rombel::factory()->for($tahunAjaran)->create(['penanda' => '1']);
 
         Livewire::test(ListTahunAjarans::class)
             ->callAction(TestAction::make('hapus')->table($tahunAjaran))

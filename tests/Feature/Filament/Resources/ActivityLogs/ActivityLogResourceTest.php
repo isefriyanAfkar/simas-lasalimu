@@ -157,7 +157,7 @@ class ActivityLogResourceTest extends TestCase
         $settings->jenjang = Jenjang::Sma;
         $settings->save();
         $tahunAjaran = app(TahunAjaranService::class)->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
-        $rombel = app(RombelService::class)->create(['tahun_ajaran_id' => $tahunAjaran->id, 'tingkat' => 10, 'nomor' => 1]);
+        $rombel = app(RombelService::class)->create(['tahun_ajaran_id' => $tahunAjaran->id, 'tingkat' => 10, 'penanda' => '1']);
 
         $log = Activity::query()->where('event', 'created')->where('subject_type', $rombel->getMorphClass())->sole();
 
@@ -173,7 +173,7 @@ class ActivityLogResourceTest extends TestCase
         $settings->jenjang = Jenjang::Sma;
         $settings->save();
         $tahunAjaran = app(TahunAjaranService::class)->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
-        $rombel = app(RombelService::class)->create(['tahun_ajaran_id' => $tahunAjaran->id, 'tingkat' => 10, 'nomor' => 1]);
+        $rombel = app(RombelService::class)->create(['tahun_ajaran_id' => $tahunAjaran->id, 'tingkat' => 10, 'penanda' => '1']);
         app(RombelService::class)->delete($rombel);
 
         $created = Activity::query()->where('event', 'created')->where('subject_type', $rombel->getMorphClass())->sole();
@@ -182,7 +182,7 @@ class ActivityLogResourceTest extends TestCase
         Livewire::test(ListActivityLogs::class)
             ->assertTableColumnStateSet('objek', 'X-1 2026/2027', $created)
             ->assertTableColumnStateSet('objek', 'X-1 2026/2027', $deleted)
-            ->assertTableColumnStateSet('rincian', "tahun_ajaran_id: {$tahunAjaran->id}; tingkat: X; nomor: 1; kapasitas: —", $deleted);
+            ->assertTableColumnStateSet('rincian', "tahun_ajaran_id: {$tahunAjaran->id}; tingkat: X; penanda: 1; kapasitas: —", $deleted);
     }
 
     public function test_entries_of_a_deleted_school_year_and_its_semesters_keep_their_readable_names(): void
@@ -450,8 +450,8 @@ class ActivityLogResourceTest extends TestCase
     {
         $superAdmin = User::factory()->superAdmin()->create();
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
-        $x1 = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => 10, 'nomor' => 1]);
-        $x2 = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => 10, 'nomor' => 2]);
+        $x1 = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => 10, 'penanda' => '1']);
+        $x2 = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => 10, 'penanda' => '2']);
         $siswa = Siswa::factory()->for(User::factory()->state(['name' => 'Budi']))->create(['nis' => '20261001']);
         app(PenempatanRombelService::class)->tempatkan($superAdmin, $siswa, $x1);
         app(PenempatanRombelService::class)->pindahkan($superAdmin, $siswa, $x2);

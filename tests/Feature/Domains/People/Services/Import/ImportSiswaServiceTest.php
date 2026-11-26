@@ -75,8 +75,8 @@ class ImportSiswaServiceTest extends TestCase
         $this->seed(PeranDanIzinSeeder::class);
         $this->operator = User::factory()->operator()->create();
         $this->tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
-        $this->x1 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
-        $this->x2 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 2]);
+        $this->x1 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
+        $this->x2 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '2']);
     }
 
     public function test_a_clean_file_is_checked_without_saving_anything(): void
@@ -682,7 +682,7 @@ class ImportSiswaServiceTest extends TestCase
 
     public function test_a_save_with_other_moves_or_other_counts_than_the_check_saves_nothing(): void
     {
-        $x3 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 3]);
+        $x3 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '3']);
         $budi = $this->siswa('Budi', '20261001');
         $this->tempatkan($budi, $this->x1);
         $import = $this->pratinjau([

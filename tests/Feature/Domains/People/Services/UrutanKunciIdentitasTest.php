@@ -70,8 +70,8 @@ class UrutanKunciIdentitasTest extends TestCase
     {
         $penempatan = app(PenempatanRombelService::class);
         $budi = Siswa::factory()->create();
-        $x1 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
-        $x2 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 2]);
+        $x1 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
+        $x2 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '2']);
 
         $this->assertIdentityLocks(['siswa'], fn () => $penempatan->tempatkan($this->operator, $budi, $x1));
         $this->assertIdentityLocks(['siswa'], fn () => $penempatan->pindahkan($this->operator, $budi->fresh(), $x2));
@@ -80,11 +80,11 @@ class UrutanKunciIdentitasTest extends TestCase
 
     public function test_changing_a_rombel_takes_the_student_lock_before_counting_its_students(): void
     {
-        $rombel = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1, 'kapasitas' => 30]);
+        $rombel = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1', 'kapasitas' => 30]);
         PenempatanRombel::factory()->for(Siswa::factory())->for($rombel)->create();
 
         $this->assertIdentityLocks(['siswa'], fn () => app(RombelService::class)->update($rombel, [
-            'tahun_ajaran_id' => $this->tahunAjaran->id, 'tingkat' => 10, 'nomor' => 1, 'kapasitas' => 32,
+            'tahun_ajaran_id' => $this->tahunAjaran->id, 'tingkat' => 10, 'penanda' => '1', 'kapasitas' => 32,
         ]));
     }
 
@@ -134,7 +134,7 @@ class UrutanKunciIdentitasTest extends TestCase
     {
         Storage::fake('local');
         Queue::fake();
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
         $service = app(ImportSiswaService::class);
         $import = $service->mulai($this->operator, $this->tahunAjaran, $this->fileImport($this->tahunAjaran, [
             ['nis' => '20261001', 'nama' => 'Budi', 'jenis_kelamin' => 'L', 'rombel' => 'X-1', 'ayah_nama' => 'Ahmad'],

@@ -50,7 +50,7 @@ class ContohRombelSeederTest extends TestCase
         $this->seedContoh();
 
         $this->assertSame(
-            ['X-1', 'X-2', 'X-3', 'X-4', 'X-5', 'XI-1', 'XI-2', 'XI-3', 'XI-4', 'XI-5', 'XII-1', 'XII-2', 'XII-3', 'XII-4', 'XII-5'],
+            ['X-A', 'X-B', 'X-C', 'X-D', 'X-E', 'XI-A', 'XI-B', 'XI-C', 'XI-D', 'XI-E', 'XII-A', 'XII-B', 'XII-C', 'XII-D', 'XII-E'],
             $this->namaRombel($this->tahunAjaran),
         );
         $this->assertSame([36], Rombel::query()->distinct()->pluck('kapasitas')->all());
@@ -60,12 +60,12 @@ class ContohRombelSeederTest extends TestCase
 
     public function test_existing_rombel_are_skipped_and_their_free_seats_count(): void
     {
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1, 'kapasitas' => 36]);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A', 'kapasitas' => 36]);
 
         $this->seedContoh();
 
         $this->assertSame(
-            ['X-1', 'X-2', 'X-3', 'X-4', 'X-5', 'X-6', 'XI-1', 'XI-2', 'XI-3', 'XI-4', 'XI-5', 'XII-1', 'XII-2', 'XII-3', 'XII-4'],
+            ['X-A', 'X-B', 'X-C', 'X-D', 'X-E', 'X-F', 'XI-A', 'XI-B', 'XI-C', 'XI-D', 'XI-E', 'XII-A', 'XII-B', 'XII-C', 'XII-D'],
             $this->namaRombel($this->tahunAjaran),
         );
     }
@@ -105,7 +105,7 @@ class ContohRombelSeederTest extends TestCase
         $this->seedContoh();
 
         $this->assertSame(
-            ['VII-1', 'VII-2', 'VII-3', 'VII-4', 'VII-5', 'VIII-1', 'VIII-2', 'VIII-3', 'VIII-4', 'VIII-5', 'IX-1', 'IX-2', 'IX-3', 'IX-4', 'IX-5'],
+            ['VII-A', 'VII-B', 'VII-C', 'VII-D', 'VII-E', 'VIII-A', 'VIII-B', 'VIII-C', 'VIII-D', 'VIII-E', 'IX-A', 'IX-B', 'IX-C', 'IX-D', 'IX-E'],
             $this->namaRombel($this->tahunAjaran),
         );
     }
@@ -151,7 +151,7 @@ class ContohRombelSeederTest extends TestCase
      */
     private function namaRombel(TahunAjaran $tahunAjaran): array
     {
-        return Rombel::query()->with('tahunAjaran')->where('tahun_ajaran_id', $tahunAjaran->getKey())->orderBy('tingkat')->orderBy('nomor')->get()
+        return Rombel::query()->with('tahunAjaran')->where('tahun_ajaran_id', $tahunAjaran->getKey())->urutanTampilan()->get()
             ->map(fn (Rombel $rombel): string => $rombel->nama)->values()->all();
     }
 

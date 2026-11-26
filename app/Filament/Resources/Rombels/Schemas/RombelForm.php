@@ -14,7 +14,7 @@ use Filament\Schemas\Schema;
 
 /**
  * Field rules here are only for convenience; RombelService decides. The name
- * is not a field: it is built from tingkat and nomor.
+ * is not a field: it is built from tingkat and penanda.
  */
 class RombelForm
 {
@@ -35,12 +35,10 @@ class RombelForm
                     // nothing to choose, and RombelService then answers with
                     // its own message instead of a generic "required" one.
                     ->required(fn (): bool => app(PengaturanSekolah::class)->jenjang !== null),
-                TextInput::make('nomor')
-                    ->label('Nomor')
-                    ->helperText('Nama rombel dibentuk dari tingkat dan nomor, misalnya X-1.')
-                    ->integer()
-                    ->minValue(1)
-                    ->maxValue(99)
+                TextInput::make('penanda')
+                    ->label('Penanda')
+                    ->helperText('1 sampai 3 huruf atau angka. Nama rombel dibentuk dari tingkat dan penanda, misalnya X-A atau X-1.')
+                    ->maxLength(3)
                     ->required(),
                 TextInput::make('kapasitas')
                     ->label('Kapasitas')

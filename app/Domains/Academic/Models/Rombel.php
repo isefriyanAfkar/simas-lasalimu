@@ -23,19 +23,21 @@ use Spatie\Activitylog\Support\LogOptions;
  * A study group (rombongan belajar) in one school year. Written only through
  * RombelService.
  *
- * Its name is never typed or stored: it is built from tingkat and nomor
- * ("X-1"). Every module (schedules, journals, attendance) reads it through
- * $rombel->nama, or Rombel::namaDari() when it has no model.
+ * Its name is never typed or stored: it is built from tingkat and penanda
+ * ("X-A", "XI-C", "X-1"). Every module (schedules, journals, attendance)
+ * reads it through $rombel->nama, or Rombel::namaDari() when it has no
+ * model.
  *
  * @property int $tahun_ajaran_id
  * @property Tingkat $tingkat
- * @property int $nomor
+ * @property string $penanda
+ * @property int|null $nomor old number, filled only for rombel made before penanda; never written
  * @property int|null $kapasitas
  * @property-read string $nama
  * @property TahunAjaran $tahunAjaran
  */
 #[Table('rombel')]
-#[Fillable(['tahun_ajaran_id', 'tingkat', 'nomor', 'kapasitas'])]
+#[Fillable(['tahun_ajaran_id', 'tingkat', 'penanda', 'kapasitas'])]
 #[UseFactory(RombelFactory::class)]
 #[UsePolicy(RombelPolicy::class)]
 class Rombel extends Model
@@ -45,11 +47,11 @@ class Rombel extends Model
 
     /**
      * The one standard way to name a study group: Roman grade, a dash, the
-     * number. "X-1", "XI-2".
+     * penanda. "X-A", "XI-C", "X-1".
      */
-    public static function namaDari(Tingkat $tingkat, int $nomor): string
+    public static function namaDari(Tingkat $tingkat, string $penanda): string
     {
-        return "{$tingkat->label()}-{$nomor}";
+        return "{$tingkat->label()}-{$penanda}";
     }
 
     /**
@@ -72,14 +74,16 @@ class Rombel extends Model
     }
 
     /**
-     * Display order: by tingkat, then by nomor.
+     * Display order: by tingkat, then by penanda, shorter first, so numbers
+     * keep number order (X-2 before X-10) and letters alphabetical order
+     * (X-A before X-B).
      *
      * @param  Builder<Rombel>  $query
      */
     #[Scope]
     protected function urutanTampilan(Builder $query): void
     {
-        $query->orderBy('tingkat')->orderBy('nomor');
+        $query->orderBy('rombel.tingkat')->orderByRaw('CHAR_LENGTH(rombel.penanda)')->orderBy('rombel.penanda');
     }
 
     /**
@@ -87,14 +91,14 @@ class Rombel extends Model
      */
     protected function nama(): Attribute
     {
-        return Attribute::get(fn (): string => self::namaDari($this->tingkat, $this->nomor));
+        return Attribute::get(fn (): string => self::namaDari($this->tingkat, $this->penanda));
     }
 
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
             ->useLogName('akademik')
-            ->logOnly(['tahun_ajaran_id', 'tingkat', 'nomor', 'kapasitas'])
+            ->logOnly(['tahun_ajaran_id', 'tingkat', 'penanda', 'kapasitas'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges()
             ->setDescriptionForEvent(fn (string $eventName): string => match ($eventName) {
@@ -113,6 +117,7 @@ class Rombel extends Model
         return [
             'tahun_ajaran_id' => 'integer',
             'tingkat' => Tingkat::class,
+            'penanda' => 'string',
             'nomor' => 'integer',
             'kapasitas' => 'integer',
         ];

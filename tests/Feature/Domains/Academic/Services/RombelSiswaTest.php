@@ -37,10 +37,10 @@ class RombelSiswaTest extends TestCase
         $lalu = TahunAjaran::factory()->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27']);
         $budi = $this->siswa('Budi');
         $ani = $this->siswa('Ani');
-        $xi2 = Rombel::factory()->for($this->aktif)->create(['tingkat' => Tingkat::XI, 'nomor' => 2]);
-        PenempatanRombel::factory()->for($budi)->for(Rombel::factory()->for($lalu)->create(['tingkat' => Tingkat::X, 'nomor' => 1]))->create();
+        $xi2 = Rombel::factory()->for($this->aktif)->create(['tingkat' => Tingkat::XI, 'penanda' => '2']);
+        PenempatanRombel::factory()->for($budi)->for(Rombel::factory()->for($lalu)->create(['tingkat' => Tingkat::X, 'penanda' => '1']))->create();
         PenempatanRombel::factory()->for($budi)->for($xi2)->create();
-        PenempatanRombel::factory()->for($ani)->for(Rombel::factory()->for($lalu)->create(['tingkat' => Tingkat::X, 'nomor' => 2]))->create();
+        PenempatanRombel::factory()->for($ani)->for(Rombel::factory()->for($lalu)->create(['tingkat' => Tingkat::X, 'penanda' => '2']))->create();
 
         $this->assertTrue($this->reader()->rombelTahunAjaranAktif($budi)?->is($xi2));
         $this->assertNull($this->reader()->rombelTahunAjaranAktif($ani));
@@ -70,7 +70,7 @@ class RombelSiswaTest extends TestCase
 
     public function test_the_list_query_loads_the_active_rombel_without_extra_queries_per_student(): void
     {
-        $rombel = Rombel::factory()->for($this->aktif)->create(['tingkat' => Tingkat::X, 'nomor' => 3]);
+        $rombel = Rombel::factory()->for($this->aktif)->create(['tingkat' => Tingkat::X, 'penanda' => '3']);
         foreach (['Ani', 'Budi', 'Citra'] as $nama) {
             PenempatanRombel::factory()->for($this->siswa($nama))->for($rombel)->create();
         }

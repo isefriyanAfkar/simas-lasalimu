@@ -11,6 +11,7 @@ use App\Domains\Foundation\Services\KunciIdentitas;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator as ValidatorInstance;
@@ -24,9 +25,10 @@ use Illuminate\Validation\Validator as ValidatorInstance;
  *   be created. The level is checked on create, and on update only when
  *   tingkat or the school year changes, so an old rombel stays editable after
  *   the school level is changed
- * - nomor is a whole number from 1 to 99
+ * - penanda is trimmed and uppercased, then 1 to 3 letters A-Z or digits
+ *   ("A", "C1", "12"); the name is tingkat and penanda ("XI-C", "X-1")
  * - kapasitas is a whole number from 1 to 99, or empty
- * - school year, tingkat and nomor together are unique
+ * - school year, tingkat and penanda together are unique
  * - a rombel may belong to a school year that is not active yet
  * - a rombel with placements keeps its school year, its capacity may not
  *   drop below its active students, and it cannot be deleted
@@ -38,6 +40,8 @@ use Illuminate\Validation\Validator as ValidatorInstance;
 class RombelService
 {
     public const string PESAN_JENJANG_KOSONG = 'Jenjang sekolah belum diisi. Isi dulu di menu Pengaturan Sekolah.';
+
+    public const string PESAN_PENANDA = 'Penanda rombel harus 1 sampai 3 huruf atau angka, misalnya A atau 1.';
 
     public function __construct(private RombelSiswa $rombelSiswa) {}
 
@@ -51,11 +55,11 @@ class RombelService
      * @var array<string, array{string, string}>
      */
     private const array INDEKS_UNIK = [
-        'rombel_tahun_ajaran_id_tingkat_nomor_unique' => ['nomor', 'Rombel ini baru saja dibuat pengguna lain. Periksa daftar, lalu simpan lagi.'],
+        'rombel_tahun_ajaran_id_tingkat_penanda_unique' => ['penanda', 'Rombel ini baru saja dibuat pengguna lain. Periksa daftar, lalu simpan lagi.'],
     ];
 
     /**
-     * @param  array{tahun_ajaran_id: int|string, tingkat: int|string, nomor: int|string, kapasitas?: int|string|null}  $data
+     * @param  array{tahun_ajaran_id: int|string, tingkat: int|string, penanda: string, kapasitas?: int|string|null}  $data
      *
      * @throws ValidationException
      */
@@ -68,7 +72,7 @@ class RombelService
     }
 
     /**
-     * @param  array{tahun_ajaran_id: int|string, tingkat: int|string, nomor: int|string, kapasitas?: int|string|null}  $data
+     * @param  array{tahun_ajaran_id: int|string, tingkat: int|string, penanda: string, kapasitas?: int|string|null}  $data
      *
      * @throws ValidationException
      */
@@ -129,7 +133,7 @@ class RombelService
      * concurrent saves cannot both pass the unique check.
      *
      * @param  array<string, mixed>  $data
-     * @return array{tahun_ajaran_id: int, tingkat: Tingkat, nomor: int, kapasitas: int|null}
+     * @return array{tahun_ajaran_id: int, tingkat: Tingkat, penanda: string, kapasitas: int|null}
      *
      * @throws ValidationException
      */
@@ -139,32 +143,37 @@ class RombelService
             throw ValidationException::withMessages(['tingkat' => self::PESAN_JENJANG_KOSONG]);
         }
 
+        if (is_string($data['penanda'] ?? null)) {
+            $data['penanda'] = Str::upper(trim($data['penanda']));
+        }
+
         $this->lockSchoolYear($data['tahun_ajaran_id'] ?? null);
         Rombel::query()->lockForUpdate()->get(['id']);
 
         $validator = Validator::make($data, [
             'tahun_ajaran_id' => ['required', 'integer', Rule::exists('tahun_ajaran', 'id')],
             'tingkat' => ['required', 'integer', 'between:1,12'],
-            'nomor' => ['required', 'integer', 'between:1,99'],
+            'penanda' => ['required', 'string', 'regex:/^[A-Z0-9]{1,3}\z/'],
             'kapasitas' => ['nullable', 'integer', 'between:1,99'],
-        ], [], [
+        ], [
+            'penanda.regex' => self::PESAN_PENANDA,
+        ], [
             'tahun_ajaran_id' => 'tahun ajaran',
             'tingkat' => 'tingkat',
-            'nomor' => 'nomor',
+            'penanda' => 'penanda',
             'kapasitas' => 'kapasitas',
         ]);
 
         $validator->after(function (ValidatorInstance $validator) use ($data, $ignore): void {
-            if ($validator->errors()->hasAny(['tahun_ajaran_id', 'tingkat', 'nomor'])) {
+            if ($validator->errors()->hasAny(['tahun_ajaran_id', 'tingkat', 'penanda'])) {
                 return;
             }
 
             $tahunAjaranId = (int) $data['tahun_ajaran_id'];
             $tingkat = Tingkat::from((int) $data['tingkat']);
-            $nomor = (int) $data['nomor'];
 
             $this->checkSchoolLevel($validator, $tingkat, $tahunAjaranId, $ignore);
-            $this->checkUnique($validator, $tahunAjaranId, $tingkat, $nomor, $ignore);
+            $this->checkUnique($validator, $tahunAjaranId, $tingkat, (string) $data['penanda'], $ignore);
         });
 
         if ($ignore !== null) {
@@ -177,7 +186,7 @@ class RombelService
         return [
             'tahun_ajaran_id' => (int) $validated['tahun_ajaran_id'],
             'tingkat' => Tingkat::from((int) $validated['tingkat']),
-            'nomor' => (int) $validated['nomor'],
+            'penanda' => (string) $validated['penanda'],
             'kapasitas' => $kapasitas === null || $kapasitas === '' ? null : (int) $kapasitas,
         ];
     }
@@ -246,18 +255,18 @@ class RombelService
         }
     }
 
-    private function checkUnique(ValidatorInstance $validator, int $tahunAjaranId, Tingkat $tingkat, int $nomor, ?Rombel $ignore): void
+    private function checkUnique(ValidatorInstance $validator, int $tahunAjaranId, Tingkat $tingkat, string $penanda, ?Rombel $ignore): void
     {
         $kembar = Rombel::query()
             ->where('tahun_ajaran_id', $tahunAjaranId)
             ->where('tingkat', $tingkat->value)
-            ->where('nomor', $nomor)
+            ->where('penanda', $penanda)
             ->when($ignore, fn ($query) => $query->whereKeyNot($ignore?->getKey()))
             ->exists();
 
         if ($kembar) {
             $tahunAjaran = TahunAjaran::query()->findOrFail($tahunAjaranId);
-            $validator->errors()->add('nomor', 'Rombel '.Rombel::namaDari($tingkat, $nomor)." sudah ada di tahun ajaran {$tahunAjaran->nama}.");
+            $validator->errors()->add('penanda', 'Rombel '.Rombel::namaDari($tingkat, $penanda)." sudah ada di tahun ajaran {$tahunAjaran->nama}.");
         }
     }
 }

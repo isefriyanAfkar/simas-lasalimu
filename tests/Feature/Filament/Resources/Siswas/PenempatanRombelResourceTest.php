@@ -336,7 +336,7 @@ class PenempatanRombelResourceTest extends TestCase
 
     private function rombel(Tingkat $tingkat, int $nomor, ?TahunAjaran $tahunAjaran = null, ?int $kapasitas = null): Rombel
     {
-        return Rombel::factory()->for($tahunAjaran ?? $this->tahunAjaran)->create(['tingkat' => $tingkat, 'nomor' => $nomor, 'kapasitas' => $kapasitas]);
+        return Rombel::factory()->for($tahunAjaran ?? $this->tahunAjaran)->create(['tingkat' => $tingkat, 'penanda' => (string) $nomor, 'kapasitas' => $kapasitas]);
     }
 
     private function siswa(string $nama, StatusSiswa $status = StatusSiswa::Aktif, ?string $nis = null): Siswa

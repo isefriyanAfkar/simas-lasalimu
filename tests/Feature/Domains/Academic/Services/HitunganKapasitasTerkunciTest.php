@@ -91,7 +91,7 @@ class HitunganKapasitasTerkunciTest extends TestCase
                 app(RombelService::class)->update($rombel, [
                     'tahun_ajaran_id' => $lain->id,
                     'tingkat' => Tingkat::X->value,
-                    'nomor' => 1,
+                    'penanda' => '1',
                     'kapasitas' => 20,
                 ]);
             } catch (ValidationException) {
@@ -125,7 +125,7 @@ class HitunganKapasitasTerkunciTest extends TestCase
 
     private function rombel(int $nomor, ?int $kapasitas = null): Rombel
     {
-        return Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => $nomor, 'kapasitas' => $kapasitas]);
+        return Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => (string) $nomor, 'kapasitas' => $kapasitas]);
     }
 
     private function siswa(StatusSiswa $status = StatusSiswa::Aktif): Siswa

@@ -61,7 +61,7 @@ class RombelResourceTest extends TestCase
         $this->get(RombelResource::getUrl('edit', ['record' => $rombel]))->assertForbidden();
     }
 
-    public function test_list_shows_the_active_school_year_by_default_ordered_by_tingkat_then_nomor(): void
+    public function test_list_shows_the_active_school_year_by_default_ordered_by_tingkat_then_penanda(): void
     {
         $this->actingAs(User::factory()->operator()->create());
         $xi1 = $this->rombel($this->aktif, Tingkat::XI, 1);
@@ -97,7 +97,7 @@ class RombelResourceTest extends TestCase
 
         Livewire::test(CreateRombel::class)
             ->assertSchemaStateSet(['tahun_ajaran_id' => $this->aktif->id])
-            ->fillForm(['tingkat' => 10, 'nomor' => 1, 'kapasitas' => 36])
+            ->fillForm(['tingkat' => 10, 'penanda' => '1', 'kapasitas' => 36])
             ->call('create')
             ->assertHasNoFormErrors();
 
@@ -112,7 +112,7 @@ class RombelResourceTest extends TestCase
         $this->setJenjang(Jenjang::Smp);
 
         Livewire::test(CreateRombel::class)
-            ->fillForm(['tingkat' => 10, 'nomor' => 1])
+            ->fillForm(['tingkat' => 10, 'penanda' => '1'])
             ->call('create')
             ->assertHasFormErrors(['tingkat']);
 
@@ -126,7 +126,7 @@ class RombelResourceTest extends TestCase
 
         Livewire::test(CreateRombel::class)
             ->assertSee('Jenjang sekolah belum diisi. Isi dulu di menu Pengaturan Sekolah.')
-            ->fillForm(['nomor' => 1])
+            ->fillForm(['penanda' => '1'])
             ->call('create')
             ->assertHasErrors(['data.tingkat' => ['Jenjang sekolah belum diisi. Isi dulu di menu Pengaturan Sekolah.']]);
 
@@ -171,15 +171,15 @@ class RombelResourceTest extends TestCase
             ->assertMountedActionModalSee('Rombel X-1 2026/2027 akan dihapus.');
     }
 
-    public function test_a_duplicate_rombel_is_shown_on_the_nomor_field(): void
+    public function test_a_duplicate_rombel_is_shown_on_the_penanda_field(): void
     {
         $this->actingAs(User::factory()->operator()->create());
         $this->rombel($this->aktif, Tingkat::X, 1);
 
         Livewire::test(CreateRombel::class)
-            ->fillForm(['tingkat' => 10, 'nomor' => 1])
+            ->fillForm(['tingkat' => 10, 'penanda' => '1'])
             ->call('create')
-            ->assertHasFormErrors(['nomor']);
+            ->assertHasFormErrors(['penanda']);
 
         $this->assertSame(1, Rombel::query()->count());
     }
@@ -190,7 +190,7 @@ class RombelResourceTest extends TestCase
         $rombel = $this->rombel($this->aktif, Tingkat::X, 1);
 
         Livewire::test(EditRombel::class, ['record' => $rombel->getRouteKey()])
-            ->fillForm(['nomor' => 4, 'kapasitas' => 30])
+            ->fillForm(['penanda' => '4', 'kapasitas' => 30])
             ->call('save')
             ->assertHasNoFormErrors();
 
@@ -225,7 +225,7 @@ class RombelResourceTest extends TestCase
 
     private function rombel(TahunAjaran $tahunAjaran, Tingkat $tingkat, int $nomor): Rombel
     {
-        return Rombel::factory()->for($tahunAjaran)->create(['tingkat' => $tingkat, 'nomor' => $nomor]);
+        return Rombel::factory()->for($tahunAjaran)->create(['tingkat' => $tingkat, 'penanda' => (string) $nomor]);
     }
 
     private function setJenjang(?Jenjang $jenjang): void

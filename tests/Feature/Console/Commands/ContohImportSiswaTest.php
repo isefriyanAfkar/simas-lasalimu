@@ -45,7 +45,7 @@ class ContohImportSiswaTest extends TestCase
     public function test_the_file_passes_the_import_check_with_new_students_and_shared_parents(): void
     {
         foreach ([1, 2, 3, 4] as $nomor) {
-            Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => $nomor, 'kapasitas' => 40]);
+            Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => (string) $nomor, 'kapasitas' => 40]);
         }
 
         $this->artisan('simas:contoh-import', ['tahun_ajaran' => '2026/2027', '--baris' => 120])
@@ -66,7 +66,7 @@ class ContohImportSiswaTest extends TestCase
 
     public function test_every_row_has_its_own_new_nis_a_name_gender_birth_date_rombel_and_two_parents_without_nik(): void
     {
-        $rombel = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        $rombel = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
         Siswa::factory()->create(['nis' => '202600001']);
         Siswa::factory()->create(['nis' => '202600003']);
         User::factory()->operator()->create(['username' => '202600002']);
@@ -101,7 +101,7 @@ class ContohImportSiswaTest extends TestCase
 
     public function test_about_one_in_ten_rows_is_a_sibling_sharing_both_parents(): void
     {
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
 
         $this->artisan('simas:contoh-import', ['tahun_ajaran' => '2026/2027', '--baris' => 500])->assertSuccessful();
 
@@ -119,9 +119,9 @@ class ContohImportSiswaTest extends TestCase
 
     public function test_rows_are_spread_evenly_over_the_rombel_and_never_beyond_their_free_seats(): void
     {
-        $x1 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1, 'kapasitas' => 5]);
-        $x2 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 2, 'kapasitas' => 5]);
-        $x3 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 3, 'kapasitas' => 5]);
+        $x1 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1', 'kapasitas' => 5]);
+        $x2 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '2', 'kapasitas' => 5]);
+        $x3 = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '3', 'kapasitas' => 5]);
         foreach ([1, 2, 3, 4] as $urutan) {
             PenempatanRombel::factory()->for(Siswa::factory())->for($x1)->create();
         }
@@ -139,7 +139,7 @@ class ContohImportSiswaTest extends TestCase
 
     public function test_it_writes_nothing_to_the_database(): void
     {
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
         $tulis = [];
         DB::listen(function (QueryExecuted $query) use (&$tulis): void {
             if (preg_match('/^\s*(insert|update|delete|replace|truncate|alter|create|drop)\b/i', $query->sql) === 1) {
@@ -155,7 +155,7 @@ class ContohImportSiswaTest extends TestCase
 
     public function test_a_school_year_the_import_does_not_accept_or_a_wrong_number_of_rows_is_refused(): void
     {
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
         TahunAjaran::factory()->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27']);
 
         $this->artisan('simas:contoh-import', ['tahun_ajaran' => '2030/2031'])
@@ -176,7 +176,7 @@ class ContohImportSiswaTest extends TestCase
 
     public function test_it_is_refused_in_production(): void
     {
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
         $this->app['env'] = 'production';
 
         $this->artisan('simas:contoh-import', ['tahun_ajaran' => '2026/2027'])

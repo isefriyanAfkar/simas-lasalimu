@@ -59,7 +59,7 @@ class AntreanImportSiswaTest extends TestCase
         $this->seed(PeranDanIzinSeeder::class);
         $this->operator = User::factory()->operator()->create();
         $this->tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
     }
 
     public function test_an_upload_queues_its_check_which_the_job_runs(): void

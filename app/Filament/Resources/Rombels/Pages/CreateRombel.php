@@ -14,7 +14,7 @@ class CreateRombel extends CreateRecord
     protected static string $resource = RombelResource::class;
 
     /**
-     * @param  array{tahun_ajaran_id: int|string, tingkat: int|string, nomor: int|string, kapasitas?: int|string|null}  $data
+     * @param  array{tahun_ajaran_id: int|string, tingkat: int|string, penanda: string, kapasitas?: int|string|null}  $data
      */
     protected function handleRecordCreation(array $data): Model
     {

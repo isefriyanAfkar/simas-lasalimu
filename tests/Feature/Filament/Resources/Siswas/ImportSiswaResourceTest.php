@@ -52,7 +52,7 @@ class ImportSiswaResourceTest extends TestCase
         $this->seed(PeranDanIzinSeeder::class);
         Filament::setCurrentPanel('admin');
         $this->tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
         $this->operator = User::factory()->operator()->create();
         $this->actingAs($this->operator);
     }

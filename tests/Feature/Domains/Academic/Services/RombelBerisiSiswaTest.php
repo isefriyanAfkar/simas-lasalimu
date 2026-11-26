@@ -193,7 +193,7 @@ class RombelBerisiSiswaTest extends TestCase
 
     private function rombel(?int $kapasitas, ?TahunAjaran $tahunAjaran = null): Rombel
     {
-        return Rombel::factory()->for($tahunAjaran ?? $this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1, 'kapasitas' => $kapasitas]);
+        return Rombel::factory()->for($tahunAjaran ?? $this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1', 'kapasitas' => $kapasitas]);
     }
 
     /**
@@ -216,7 +216,7 @@ class RombelBerisiSiswaTest extends TestCase
         return [
             'tahun_ajaran_id' => $rombel->tahun_ajaran_id,
             'tingkat' => $rombel->tingkat->value,
-            'nomor' => $rombel->nomor,
+            'penanda' => $rombel->penanda,
             'kapasitas' => $rombel->kapasitas,
             ...$override,
         ];

@@ -32,10 +32,10 @@ class TemplateImportSiswaTest extends TestCase
         parent::setUp();
 
         $this->tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::XI, 'nomor' => 1]);
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 2]);
-        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'nomor' => 1]);
-        Rombel::factory()->for(TahunAjaran::factory()->create(['nama' => '2025/2026']))->create(['tingkat' => Tingkat::XII, 'nomor' => 9]);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::XI, 'penanda' => '1']);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '2']);
+        Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => '1']);
+        Rombel::factory()->for(TahunAjaran::factory()->create(['nama' => '2025/2026']))->create(['tingkat' => Tingkat::XII, 'penanda' => '9']);
 
         $path = tempnam(sys_get_temp_dir(), 'template').'.xlsx';
         app(TemplateImportSiswa::class)->simpan($this->tahunAjaran, $path);
