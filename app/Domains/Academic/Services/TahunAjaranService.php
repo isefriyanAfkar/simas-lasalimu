@@ -4,6 +4,7 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisSemester;
+use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Foundation\Models\User;
@@ -142,6 +143,17 @@ class TahunAjaranService
 
             if ($jumlahRombel > 0) {
                 throw PelanggaranAturanAkademik::tahunAjaranDipakaiRombel($tahunAjaran->nama, $jumlahRombel);
+            }
+
+            // Groups refer to a semester, not a rombel, so the rombel count
+            // above does not cover them.
+            $jumlahKelompok = KelompokMapelPilihan::query()
+                ->whereIn('semester_id', $tahunAjaran->semester()->select('id'))
+                ->sharedLock()
+                ->count();
+
+            if ($jumlahKelompok > 0) {
+                throw PelanggaranAturanAkademik::tahunAjaranDipakaiKelompok($tahunAjaran->nama, $jumlahKelompok);
             }
 
             // A saved import, or one not over yet, keeps its school year

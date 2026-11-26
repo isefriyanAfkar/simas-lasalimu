@@ -67,6 +67,36 @@ class RombelSiswa
     }
 
     /**
+     * The student's rombel in that school year, read under a shared lock on
+     * the placement, for a rule that depends on it (joining a group of a
+     * subject of kind pilihan). Must run inside a transaction.
+     */
+    public function rombelDiTerkunci(Siswa $siswa, int $tahunAjaranId): ?Rombel
+    {
+        $penempatan = PenempatanRombel::query()
+            ->where('siswa_id', $siswa->getKey())
+            ->where('tahun_ajaran_id', $tahunAjaranId)
+            ->sharedLock()
+            ->first();
+
+        return $penempatan?->rombel;
+    }
+
+    /**
+     * For lists: students whose rombel in school year $tahunAjaranId has
+     * tingkat $tingkat.
+     *
+     * @param  Builder<Siswa>  $query
+     * @return Builder<Siswa>
+     */
+    public function diTingkat(Builder $query, Tingkat $tingkat, int $tahunAjaranId): Builder
+    {
+        return $query->whereHas('penempatanRombel', fn ($penempatan) => $penempatan
+            ->where('tahun_ajaran_id', $tahunAjaranId)
+            ->whereHas('rombel', fn ($rombel) => $rombel->where('tingkat', $tingkat->value)));
+    }
+
+    /**
      * For list filters: students whose rombel in the active school year has
      * tingkat $tingkat. Without an active school year nobody matches.
      *

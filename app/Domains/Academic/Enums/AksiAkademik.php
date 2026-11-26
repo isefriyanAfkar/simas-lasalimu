@@ -18,6 +18,8 @@ enum AksiAkademik: string
     case ImportSiswaIkutDihapus = 'import_siswa_ikut_dihapus';
     case PenugasanMengajarDiakhiri = 'penugasan_mengajar_diakhiri';
     case PenugasanMengajarDisalin = 'penugasan_mengajar_disalin';
+    case SiswaMasukKelompokPilihan = 'siswa_masuk_kelompok_pilihan';
+    case SiswaKeluarKelompokPilihan = 'siswa_keluar_kelompok_pilihan';
 
     public function label(): string
     {
@@ -32,6 +34,8 @@ enum AksiAkademik: string
             self::ImportSiswaIkutDihapus => 'Import siswa yang batal atau gagal ikut dihapus bersama tahun ajaran',
             self::PenugasanMengajarDiakhiri => 'Penugasan mengajar diakhiri',
             self::PenugasanMengajarDisalin => 'Penugasan mengajar disalin dari semester sebelumnya',
+            self::SiswaMasukKelompokPilihan => 'Siswa masuk kelompok mapel pilihan',
+            self::SiswaKeluarKelompokPilihan => 'Siswa dikeluarkan dari kelompok mapel pilihan',
         };
     }
 }

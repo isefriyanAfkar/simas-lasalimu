@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\ActivityLogs\Tables;
 
 use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
@@ -120,7 +121,7 @@ class ActivityLogsTable
             return $subject->username;
         }
 
-        if ($subject instanceof TahunAjaran || $subject instanceof Semester || $subject instanceof MataPelajaran || $subject instanceof Rombel || $subject instanceof PenugasanMengajar) {
+        if ($subject instanceof TahunAjaran || $subject instanceof Semester || $subject instanceof MataPelajaran || $subject instanceof Rombel || $subject instanceof PenugasanMengajar || $subject instanceof KelompokMapelPilihan) {
             return AktivitasAkademik::label($subject);
         }
 

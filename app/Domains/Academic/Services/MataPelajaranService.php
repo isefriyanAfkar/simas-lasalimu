@@ -4,6 +4,7 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisMapel;
+use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Foundation\Models\User;
@@ -172,7 +173,8 @@ class MataPelajaranService
 
     /**
      * A subject taught per rombel (penugasan_mengajar) cannot become
-     * pilihan, which is taught only through groups. Runs after the subject
+     * pilihan, which is taught only through groups; a subject with groups
+     * (kelompok_mapel_pilihan) must stay pilihan. Runs after the subject
      * rows are locked, and counts with a locking read, the same direction
      * (subject, then assignments) as PenugasanMengajarService.
      *
@@ -180,6 +182,16 @@ class MataPelajaranService
      */
     private function pastikanJenisBolehBerubah(MataPelajaran $mataPelajaran, JenisMapel $baru): void
     {
+        if ($mataPelajaran->jenis === JenisMapel::Pilihan && $baru !== JenisMapel::Pilihan) {
+            $jumlahKelompok = KelompokMapelPilihan::query()->where('mata_pelajaran_id', $mataPelajaran->getKey())->sharedLock()->count();
+
+            if ($jumlahKelompok > 0) {
+                throw ValidationException::withMessages(['jenis' => "{$mataPelajaran->kode} {$mataPelajaran->nama} dipakai oleh {$jumlahKelompok} kelompok mapel pilihan, jadi harus tetap berjenis pilihan."]);
+            }
+
+            return;
+        }
+
         if ($baru !== JenisMapel::Pilihan || $mataPelajaran->jenis === JenisMapel::Pilihan) {
             return;
         }

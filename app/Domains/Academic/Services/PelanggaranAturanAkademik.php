@@ -101,6 +101,56 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("Tidak ada penugasan yang bisa disalin ke semester {$semester}.");
     }
 
+    public static function tahunAjaranDipakaiKelompok(string $nama, int $jumlah): self
+    {
+        return new self("Tahun ajaran {$nama} sudah dipakai oleh {$jumlah} kelompok mapel pilihan. Hapus kelompoknya dulu.");
+    }
+
+    public static function semesterKelompokSudahLewat(string $semester): self
+    {
+        return new self("Semester {$semester} sudah lewat. Kelompoknya hanya bisa dilihat.");
+    }
+
+    public static function kelompokPunyaAnggota(string $nama, int $jumlah): self
+    {
+        return new self("Kelompok {$nama} sudah punya {$jumlah} anggota dan tidak bisa dihapus. Keluarkan anggotanya dulu.");
+    }
+
+    public static function kelompokPenuh(string $nama, int $kapasitas): self
+    {
+        return new self("Kelompok {$nama} sudah penuh ({$kapasitas} siswa aktif). Naikkan kapasitasnya dulu.");
+    }
+
+    public static function siswaTidakAktifUntukKelompok(string $namaSiswa): self
+    {
+        return new self("{$namaSiswa} tidak aktif dan tidak bisa ditambahkan ke kelompok.");
+    }
+
+    public static function siswaBelumPunyaRombelUntukKelompok(string $namaSiswa, string $tahunAjaran): self
+    {
+        return new self("{$namaSiswa} belum punya rombel di tahun ajaran {$tahunAjaran}.");
+    }
+
+    public static function siswaBedaTingkat(string $namaSiswa, string $namaRombel, string $tingkat): self
+    {
+        return new self("{$namaSiswa} ada di {$namaRombel}, bukan tingkat {$tingkat}.");
+    }
+
+    public static function siswaSudahDiKelompok(string $namaSiswa, string $namaKelompok, string $mapel): self
+    {
+        return new self("{$namaSiswa} sudah di kelompok {$namaKelompok} untuk {$mapel}.");
+    }
+
+    public static function siswaBaruSajaMasukKelompokLain(string $namaSiswa): self
+    {
+        return new self("{$namaSiswa} baru saja dimasukkan ke kelompok lain untuk mapel ini. Periksa daftar, lalu coba lagi.");
+    }
+
+    public static function keanggotaanAdalahRiwayat(string $namaSiswa): self
+    {
+        return new self("{$namaSiswa} sudah tidak aktif. Keanggotaannya menjadi riwayat dan tidak bisa dihapus.");
+    }
+
     public static function penempatanAdalahRiwayat(string $namaSiswa): self
     {
         return new self("{$namaSiswa} sudah tidak aktif. Penempatannya menjadi riwayat dan tidak bisa dihapus.");

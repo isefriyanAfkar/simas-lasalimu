@@ -4,6 +4,7 @@ declare(strict_types=1);
 use App\Domains\Foundation\Models\User;
 use App\Filament\Pages\KelolaPengaturanSekolah;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
+use App\Filament\Resources\KelompokMapelPilihans\KelompokMapelPilihanResource;
 use App\Filament\Resources\MataPelajarans\MataPelajaranResource;
 use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
 use App\Filament\Resources\Ptks\PtkResource;
@@ -213,6 +214,7 @@ return [
             MataPelajaranResource::class,
             RombelResource::class,
             PenugasanMengajarResource::class,
+            KelompokMapelPilihanResource::class,
             StatusKepegawaianResource::class,
             PtkResource::class,
             SiswaResource::class,
