@@ -15,7 +15,7 @@ use Spatie\Permission\PermissionRegistrar;
  * permissions. Safe to run repeatedly.
  * The operator role deliberately receives no User permission for now except
  * ViewNik:User, every TahunAjaran and Rombel permission except Delete, and
- * every MataPelajaran, Ptk, Siswa and WaliMurid permission.
+ * every MataPelajaran, PenugasanMengajar, Ptk, Siswa and WaliMurid permission.
  */
 class PeranDanIzinSeeder extends Seeder
 {
@@ -64,6 +64,19 @@ class PeranDanIzinSeeder extends Seeder
         'Create:Rombel',
         'Update:Rombel',
         'Delete:Rombel',
+    ];
+
+    /**
+     * Teaching assignments (Penugasan Mengajar); the operator gets every one.
+     *
+     * @var list<string>
+     */
+    public const array PENUGASAN_MENGAJAR_PERMISSIONS = [
+        'ViewAny:PenugasanMengajar',
+        'View:PenugasanMengajar',
+        'Create:PenugasanMengajar',
+        'Update:PenugasanMengajar',
+        'Delete:PenugasanMengajar',
     ];
 
     /**
@@ -141,6 +154,7 @@ class PeranDanIzinSeeder extends Seeder
         'View:Rombel',
         'Create:Rombel',
         'Update:Rombel',
+        ...self::PENUGASAN_MENGAJAR_PERMISSIONS,
     ];
 
     public function run(): void
@@ -151,7 +165,7 @@ class PeranDanIzinSeeder extends Seeder
             Role::findOrCreate($peran->value, 'web');
         }
 
-        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS] as $permission) {
+        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }
 

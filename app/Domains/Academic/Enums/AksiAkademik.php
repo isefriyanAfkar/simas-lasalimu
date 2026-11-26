@@ -16,6 +16,7 @@ enum AksiAkademik: string
     case SiswaDipindahRombel = 'siswa_dipindah_rombel';
     case PenempatanRombelDihapus = 'penempatan_rombel_dihapus';
     case ImportSiswaIkutDihapus = 'import_siswa_ikut_dihapus';
+    case PenugasanMengajarDiakhiri = 'penugasan_mengajar_diakhiri';
 
     public function label(): string
     {
@@ -28,6 +29,7 @@ enum AksiAkademik: string
             self::SiswaDipindahRombel => 'Siswa dipindah rombel',
             self::PenempatanRombelDihapus => 'Penempatan rombel dihapus',
             self::ImportSiswaIkutDihapus => 'Import siswa yang batal atau gagal ikut dihapus bersama tahun ajaran',
+            self::PenugasanMengajarDiakhiri => 'Penugasan mengajar diakhiri',
         };
     }
 }

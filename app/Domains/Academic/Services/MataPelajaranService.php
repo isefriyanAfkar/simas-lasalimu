@@ -5,6 +5,7 @@ namespace App\Domains\Academic\Services;
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisMapel;
 use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
 use Closure;
@@ -70,7 +71,13 @@ class MataPelajaranService
     public function update(MataPelajaran $mataPelajaran, array $data): MataPelajaran
     {
         return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): MataPelajaran => DB::transaction(function () use ($mataPelajaran, $data): MataPelajaran {
-            $mataPelajaran->update($this->validate($data, $mataPelajaran));
+            $valid = $this->validate($data, $mataPelajaran);
+
+            if (isset($valid['jenis'])) {
+                $this->pastikanJenisBolehBerubah($mataPelajaran, $valid['jenis']);
+            }
+
+            $mataPelajaran->update($valid);
 
             return $mataPelajaran;
         }, self::ATTEMPTS));
@@ -161,6 +168,27 @@ class MataPelajaranService
         }
 
         return $hasil;
+    }
+
+    /**
+     * A subject taught per rombel (penugasan_mengajar) cannot become
+     * pilihan, which is taught only through groups. Runs after the subject
+     * rows are locked, and counts with a locking read, the same direction
+     * (subject, then assignments) as PenugasanMengajarService.
+     *
+     * @throws ValidationException
+     */
+    private function pastikanJenisBolehBerubah(MataPelajaran $mataPelajaran, JenisMapel $baru): void
+    {
+        if ($baru !== JenisMapel::Pilihan || $mataPelajaran->jenis === JenisMapel::Pilihan) {
+            return;
+        }
+
+        $jumlah = PenugasanMengajar::query()->where('mata_pelajaran_id', $mataPelajaran->getKey())->sharedLock()->count();
+
+        if ($jumlah > 0) {
+            throw ValidationException::withMessages(['jenis' => "{$mataPelajaran->kode} {$mataPelajaran->nama} dipakai oleh {$jumlah} penugasan mengajar per rombel, jadi tidak bisa dijadikan mapel pilihan."]);
+        }
     }
 
     /**

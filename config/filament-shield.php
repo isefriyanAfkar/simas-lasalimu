@@ -5,6 +5,7 @@ use App\Domains\Foundation\Models\User;
 use App\Filament\Pages\KelolaPengaturanSekolah;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
 use App\Filament\Resources\MataPelajarans\MataPelajaranResource;
+use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
 use App\Filament\Resources\Ptks\PtkResource;
 use App\Filament\Resources\Rombels\RombelResource;
 use App\Filament\Resources\Siswas\SiswaResource;
@@ -211,6 +212,7 @@ return [
             TahunAjaranResource::class,
             MataPelajaranResource::class,
             RombelResource::class,
+            PenugasanMengajarResource::class,
             StatusKepegawaianResource::class,
             PtkResource::class,
             SiswaResource::class,

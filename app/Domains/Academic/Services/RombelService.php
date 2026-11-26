@@ -3,6 +3,7 @@
 namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Foundation\Enums\JenisKunciIdentitas;
@@ -109,6 +110,12 @@ class RombelService
 
             if ($jumlahSiswa > 0) {
                 throw PelanggaranAturanAkademik::rombelDipakaiSiswa($terkunci->nama, $jumlahSiswa);
+            }
+
+            $jumlahPenugasan = PenugasanMengajar::query()->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahPenugasan > 0) {
+                throw PelanggaranAturanAkademik::rombelDipakaiPenugasan($terkunci->nama, $jumlahPenugasan);
             }
 
             $terkunci->delete();

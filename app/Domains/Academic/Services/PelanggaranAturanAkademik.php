@@ -71,6 +71,26 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("Tahun ajaran {$tahunAjaran} sudah lewat. Pilih rombel di tahun ajaran aktif atau sesudahnya.");
     }
 
+    public static function rombelDipakaiPenugasan(string $namaRombel, int $jumlah): self
+    {
+        return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} penugasan mengajar dan tidak bisa dihapus.");
+    }
+
+    public static function semesterPenugasanSudahLewat(string $semester): self
+    {
+        return new self("Semester {$semester} sudah lewat. Penugasannya hanya bisa dilihat.");
+    }
+
+    public static function penugasanSudahDiakhiri(string $tanggal): self
+    {
+        return new self("Penugasan ini sudah diakhiri pada {$tanggal}.");
+    }
+
+    public static function penugasanDipakai(string $apa, int $jumlah): self
+    {
+        return new self("Penugasan ini sudah dipakai oleh {$jumlah} {$apa} dan tidak bisa dihapus. Akhiri saja penugasannya.");
+    }
+
     public static function penempatanAdalahRiwayat(string $namaSiswa): self
     {
         return new self("{$namaSiswa} sudah tidak aktif. Penempatannya menjadi riwayat dan tidak bisa dihapus.");

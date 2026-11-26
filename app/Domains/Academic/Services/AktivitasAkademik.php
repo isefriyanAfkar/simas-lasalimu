@@ -4,6 +4,7 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
@@ -59,14 +60,16 @@ final class AktivitasAkademik
 
     /**
      * Short name as shown in the activity log: "TA 2026/2027",
-     * "Ganjil 2026/2027", "MTK Matematika" or "X-1 2026/2027".
+     * "Ganjil 2026/2027", "MTK Matematika", "X-1 2026/2027" or, for a
+     * teaching assignment, "MTK X-A Ganjil 2026/2027: Hafida, S.Pd.".
      */
-    public static function label(TahunAjaran|Semester|MataPelajaran|Rombel $subject): string
+    public static function label(TahunAjaran|Semester|MataPelajaran|Rombel|PenugasanMengajar $subject): string
     {
         return match (true) {
             $subject instanceof TahunAjaran => "TA {$subject->nama}",
             $subject instanceof Semester => "{$subject->jenis->label()} {$subject->tahunAjaran->nama}",
             $subject instanceof Rombel => "{$subject->nama} {$subject->tahunAjaran->nama}",
+            $subject instanceof PenugasanMengajar => "{$subject->mataPelajaran->kode} {$subject->rombel->nama} ".self::label($subject->semester).": {$subject->ptk->nama_lengkap}",
             default => "{$subject->kode} {$subject->nama}",
         };
     }

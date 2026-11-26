@@ -1,0 +1,190 @@
+<?php
+
+namespace Tests\Feature\Filament\Resources\PenugasanMengajars;
+
+use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\Semester;
+use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Academic\Services\TahunAjaranService;
+use App\Domains\Foundation\Models\User;
+use App\Domains\People\Models\Ptk;
+use App\Filament\Resources\PenugasanMengajars\Pages\CreatePenugasanMengajar;
+use App\Filament\Resources\PenugasanMengajars\Pages\ListPenugasanMengajars;
+use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
+use Database\Seeders\PeranDanIzinSeeder;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\Repeater;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/**
+ * The Penugasan Mengajar screen: a list per semester (the active one by
+ * default) with Ubah JP, Akhiri and Hapus, and a form that adds several
+ * subjects for one rombel at once.
+ */
+class PenugasanMengajarResourceTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    private Semester $ganjil;
+
+    private Semester $lama;
+
+    private Rombel $xa;
+
+    private MataPelajaran $matematika;
+
+    private Ptk $hafida;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo('2026-11-26 09:00:00');
+        $this->seed(PeranDanIzinSeeder::class);
+        Filament::setCurrentPanel('admin');
+
+        $service = app(TahunAjaranService::class);
+        $lalu = $service->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27']);
+        $aktif = $service->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
+        $service->activate(User::factory()->superAdmin()->create(), $aktif);
+        $this->ganjil = $aktif->semester()->where('jenis', 'ganjil')->sole();
+        $this->lama = $lalu->semester()->where('jenis', 'genap')->sole();
+        $this->xa = $this->rombel($aktif, 'A');
+        $this->matematika = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
+        $this->hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create(['gelar_belakang' => 'S.Pd.']);
+    }
+
+    public function test_operator_opens_the_list_and_the_form(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+
+        $this->get(PenugasanMengajarResource::getUrl('index'))->assertOk()->assertSee('Penugasan Mengajar');
+        $this->get(PenugasanMengajarResource::getUrl('create'))->assertOk();
+    }
+
+    public function test_user_without_role_cannot_open_any_page(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->get(PenugasanMengajarResource::getUrl('index'))->assertForbidden();
+        $this->get(PenugasanMengajarResource::getUrl('create'))->assertForbidden();
+    }
+
+    public function test_the_list_shows_the_active_semester_by_default(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        $sekarang = $this->penugasan($this->ganjil, $this->xa);
+        $dulu = $this->penugasan($this->lama, $this->rombel($this->lama->tahunAjaran, 'A'));
+
+        Livewire::test(ListPenugasanMengajars::class)
+            ->assertCanSeeTableRecords([$sekarang])
+            ->assertCanNotSeeTableRecords([$dulu])
+            ->assertTableColumnStateSet('guru', 'Hafida, S.Pd.', $sekarang)
+            ->assertTableColumnStateSet('mapel', 'MTK Matematika', $sekarang)
+            ->assertTableColumnStateSet('status', 'Berjalan', $sekarang);
+    }
+
+    public function test_the_form_adds_several_subjects_for_one_rombel(): void
+    {
+        Repeater::fake();
+        $this->actingAs(User::factory()->operator()->create());
+        $fisika = MataPelajaran::factory()->create(['kode' => 'FIS', 'nama' => 'Fisika']);
+
+        Livewire::test(CreatePenugasanMengajar::class)
+            ->assertSchemaStateSet(['semester_id' => $this->ganjil->id])
+            ->fillForm([
+                'rombel_id' => $this->xa->id,
+                'baris' => [
+                    ['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $this->hafida->id, 'jp' => 4],
+                    ['mata_pelajaran_id' => $fisika->id, 'ptk_id' => $this->hafida->id, 'jp' => 3],
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame([3, 4], PenugasanMengajar::query()->orderBy('jp')->pluck('jp')->all());
+    }
+
+    public function test_an_error_on_one_row_is_shown_on_that_row_and_nothing_is_saved(): void
+    {
+        Repeater::fake();
+        $this->actingAs(User::factory()->operator()->create());
+        $tendik = Ptk::factory()->tendik()->create();
+
+        Livewire::test(CreatePenugasanMengajar::class)
+            ->fillForm([
+                'rombel_id' => $this->xa->id,
+                'baris' => [
+                    ['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $this->hafida->id, 'jp' => 4],
+                    ['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $tendik->id, 'jp' => 2],
+                ],
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['baris.1.ptk_id']);
+
+        $this->assertSame(0, PenugasanMengajar::query()->count());
+    }
+
+    public function test_operator_changes_the_jp_ends_and_deletes_an_assignment(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        $ubah = $this->penugasan($this->ganjil, $this->xa);
+        $hapus = $this->penugasan($this->ganjil, $this->rombel($this->ganjil->tahunAjaran, 'B'));
+
+        Livewire::test(ListPenugasanMengajars::class)
+            ->callAction(TestAction::make('ubahJp')->table($ubah), ['jp' => 6])
+            ->assertHasNoFormErrors()
+            ->callAction(TestAction::make('akhiri')->table($ubah), ['tanggal_selesai' => '2026-11-30', 'catatan_selesai' => 'Mutasi'])
+            ->assertHasNoFormErrors()
+            ->callAction(TestAction::make('hapus')->table($hapus));
+
+        $this->assertSame([6, '2026-11-30'], [$ubah->fresh()->jp, $ubah->fresh()->tanggal_selesai?->toDateString()]);
+        $this->assertNull($hapus->fresh());
+    }
+
+    public function test_a_date_outside_the_semester_is_shown_on_the_field(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        $penugasan = $this->penugasan($this->ganjil, $this->xa);
+
+        Livewire::test(ListPenugasanMengajars::class)
+            ->callAction(TestAction::make('akhiri')->table($penugasan), ['tanggal_selesai' => '2027-02-01', 'catatan_selesai' => 'Mutasi'])
+            ->assertHasFormErrors(['tanggal_selesai']);
+
+        $this->assertNull($penugasan->fresh()->tanggal_selesai);
+    }
+
+    public function test_an_earlier_semester_offers_no_change(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        $dulu = $this->penugasan($this->lama, $this->rombel($this->lama->tahunAjaran, 'A'));
+
+        Livewire::test(ListPenugasanMengajars::class)
+            ->filterTable('semester_id', $this->lama->id)
+            ->assertCanSeeTableRecords([$dulu])
+            ->assertActionHidden(TestAction::make('ubahJp')->table($dulu))
+            ->assertActionHidden(TestAction::make('akhiri')->table($dulu))
+            ->assertActionHidden(TestAction::make('hapus')->table($dulu));
+    }
+
+    private function penugasan(Semester $semester, Rombel $rombel): PenugasanMengajar
+    {
+        return PenugasanMengajar::factory()->create([
+            'semester_id' => $semester->id,
+            'rombel_id' => $rombel->id,
+            'mata_pelajaran_id' => $this->matematika->id,
+            'ptk_id' => $this->hafida->id,
+        ]);
+    }
+
+    private function rombel(TahunAjaran $tahunAjaran, string $penanda): Rombel
+    {
+        return Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => $penanda]);
+    }
+}
