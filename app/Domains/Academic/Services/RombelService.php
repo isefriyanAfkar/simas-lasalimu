@@ -206,8 +206,9 @@ class RombelService
     }
 
     /**
-     * A rombel with placements keeps its school year (the placements copy
-     * it; a foreign key on both columns refuses the change too), and its
+     * A rombel with placements, teaching assignments or a homeroom history
+     * keeps its school year (they copy it; a foreign key on both columns
+     * refuses the change too), and its
      * capacity may not drop below its active students. Runs with the rombel
      * rows locked, and every placement locks its rombel row first. Both
      * counts are locking reads, so they see the latest committed rows
@@ -223,8 +224,18 @@ class RombelService
         if (! $validator->errors()->has('tahun_ajaran_id') && is_numeric($tahunAjaranId) && (int) $tahunAjaranId !== $rombel->tahun_ajaran_id) {
             $jumlahSiswa = $rombel->penempatan()->sharedLock()->count();
 
-            if ($jumlahSiswa > 0) {
-                $validator->errors()->add('tahun_ajaran_id', "Tahun ajaran rombel ini tidak bisa diubah karena sudah punya {$jumlahSiswa} siswa.");
+            $pemakai = [
+                'siswa' => $jumlahSiswa,
+                'penugasan mengajar' => PenugasanMengajar::query()->where('rombel_id', $rombel->getKey())->sharedLock()->count(),
+                'riwayat wali kelas' => WaliKelas::query()->where('rombel_id', $rombel->getKey())->sharedLock()->count(),
+            ];
+
+            foreach ($pemakai as $apa => $jumlah) {
+                if ($jumlah > 0) {
+                    $validator->errors()->add('tahun_ajaran_id', "Tahun ajaran rombel ini tidak bisa diubah karena sudah punya {$jumlah} {$apa}.");
+
+                    break;
+                }
             }
         }
 

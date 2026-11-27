@@ -12,6 +12,7 @@ use App\Domains\Academic\Services\MataPelajaranService;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Academic\Services\RombelService;
+use App\Domains\Academic\Services\SemesterService;
 use App\Domains\Academic\Services\TahunAjaranService;
 use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Models\User;
@@ -20,6 +21,7 @@ use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -339,6 +341,67 @@ class PenugasanMengajarServiceTest extends TestCase
         } catch (PelanggaranAturanAkademik $exception) {
             $this->assertSame('Penugasan ini sudah diakhiri pada 2026-11-30.', $exception->getMessage());
         }
+    }
+
+    public function test_the_jp_of_an_ended_assignment_cannot_change(): void
+    {
+        $penugasan = $this->service()->tambah($this->operator, $this->data());
+        $this->service()->akhiri($this->operator, $penugasan, ['tanggal_selesai' => '2026-11-26', 'catatan_selesai' => 'Mutasi']);
+
+        try {
+            $this->service()->ubahJp($this->operator, $penugasan, 6);
+            $this->fail('The JP of an ended assignment was changed.');
+        } catch (PelanggaranAturanAkademik $exception) {
+            $this->assertSame('Penugasan ini sudah diakhiri pada 2026-11-26, jadi JP-nya tidak bisa diubah.', $exception->getMessage());
+        }
+
+        $this->assertSame(4, $penugasan->fresh()->jp);
+    }
+
+    public function test_a_teacher_who_comes_back_gets_a_new_assignment_and_the_history_stays(): void
+    {
+        $pertama = $this->service()->tambah($this->operator, $this->data());
+        $this->service()->akhiri($this->operator, $pertama, ['tanggal_selesai' => '2026-09-30', 'catatan_selesai' => 'Cuti panjang']);
+        $kedua = $this->service()->tambah($this->operator, $this->data(['jp' => 3]));
+        $this->service()->akhiri($this->operator, $kedua, ['tanggal_selesai' => '2026-10-31', 'catatan_selesai' => 'Cuti lagi']);
+
+        $ketiga = $this->service()->tambah($this->operator, $this->data(['jp' => 2]));
+
+        $this->assertSame([4, 3, 2], PenugasanMengajar::query()->orderBy('id')->pluck('jp')->all());
+        $this->assertNull($ketiga->tanggal_selesai);
+    }
+
+    public function test_the_database_allows_one_active_assignment_and_any_number_of_ended_ones(): void
+    {
+        $baris = ['semester_id' => $this->ganjil->id, 'tahun_ajaran_id' => $this->ganjil->tahun_ajaran_id, 'rombel_id' => $this->xa->id, 'mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $this->hafida->id, 'jp' => 4];
+        DB::table('penugasan_mengajar')->insert([...$baris, 'tanggal_selesai' => '2026-09-30']);
+        DB::table('penugasan_mengajar')->insert([...$baris, 'tanggal_selesai' => '2026-10-31']);
+        DB::table('penugasan_mengajar')->insert($baris);
+
+        try {
+            DB::table('penugasan_mengajar')->insert($baris);
+            $this->fail('The database took a second active assignment.');
+        } catch (QueryException $exception) {
+            $this->assertSame(1062, $exception->errorInfo[1] ?? null);
+        }
+
+        $this->assertSame(3, PenugasanMengajar::query()->count());
+    }
+
+    public function test_the_semester_dates_cannot_leave_an_assignment_ending_outside_them(): void
+    {
+        $penugasan = $this->service()->tambah($this->operator, $this->data());
+        $this->service()->akhiri($this->operator, $penugasan, ['tanggal_selesai' => '2026-12-15', 'catatan_selesai' => 'Mutasi']);
+
+        try {
+            app(SemesterService::class)->updateDates($this->ganjil, ['tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2026-12-10']);
+            $this->fail('The semester was shrunk past an assignment.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['1 penugasan mengajar di semester ini berakhir sesudah 2026-12-10 (paling akhir 2026-12-15). Ubah dulu tanggal selesai penugasannya.'], $exception->errors()['tanggal_selesai']);
+        }
+
+        app(SemesterService::class)->updateDates($this->ganjil, ['tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2026-12-15']);
+        $this->assertSame('2026-12-15', $this->ganjil->fresh()->tanggal_selesai->toDateString());
     }
 
     public function test_a_replacement_teacher_is_a_new_assignment(): void

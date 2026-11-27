@@ -6,6 +6,7 @@ use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\AnggotaKelompokMapelPilihan;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
@@ -22,6 +23,7 @@ use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
+use App\Domains\People\Services\SiswaService;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -351,6 +353,48 @@ class KelompokMapelPilihanServiceTest extends TestCase
         $hitungan = array_values(array_filter($terkunci, fn (string $sql): bool => str_contains($sql, 'count(*)') && str_contains($sql, 'anggota_kelompok_mapel_pilihan')));
         $this->assertCount(1, $hitungan);
         $this->assertStringContainsString('inner join `siswa`', $hitungan[0]);
+    }
+
+    public function test_a_member_may_move_within_the_tingkat_but_not_to_another_or_lose_the_placement(): void
+    {
+        $kelompok = $this->service()->buat($this->operator, $this->data());
+        $budi = $this->siswa('Budi', $this->xia);
+        $this->service()->tambahAnggota($this->operator, $kelompok, $budi);
+        $penempatan = app(PenempatanRombelService::class);
+
+        $penempatan->pindahkan($this->operator, $budi, $this->xib);
+
+        foreach ([
+            fn () => $penempatan->pindahkan($this->operator, $budi, $this->xa),
+            fn () => $penempatan->hapus($this->operator, PenempatanRombel::query()->where('siswa_id', $budi->id)->sole()),
+        ] as $aksi) {
+            try {
+                $aksi();
+                $this->fail('A member of a group left its tingkat.');
+            } catch (PelanggaranAturanAkademik $exception) {
+                $this->assertSame('Budi masih anggota kelompok mapel pilihan tingkat XI: BIO 1. Keluarkan dulu dari kelompoknya.', $exception->getMessage());
+            }
+        }
+
+        $this->assertSame($this->xib->id, PenempatanRombel::query()->where('siswa_id', $budi->id)->sole()->rombel_id);
+    }
+
+    public function test_reactivating_a_student_is_refused_when_one_of_their_groups_is_full(): void
+    {
+        $kelompok = $this->service()->buat($this->operator, $this->data(['kapasitas' => 1]));
+        $citra = $this->siswa('Citra', $this->xia);
+        $this->service()->tambahAnggota($this->operator, $kelompok, $citra);
+        $citra->update(['status' => StatusSiswa::Keluar, 'tanggal_keluar' => '2026-11-20']);
+        $this->service()->tambahAnggota($this->operator, $kelompok, $this->siswa('Budi', $this->xia));
+
+        try {
+            app(SiswaService::class)->aktifkanKembali(User::factory()->superAdmin()->create(), $citra);
+            $this->fail('A student came back into a full group.');
+        } catch (PelanggaranAturanAkademik $exception) {
+            $this->assertSame('Kelompok BIO 1 sudah penuh (1 siswa aktif). Naikkan kapasitasnya dulu.', $exception->getMessage());
+        }
+
+        $this->assertSame(StatusSiswa::Keluar, $citra->fresh()->status);
     }
 
     public function test_a_school_year_with_groups_cannot_be_deleted(): void

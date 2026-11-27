@@ -105,8 +105,9 @@ class PenugasanGuru
     }
 
     /**
-     * The teaching load of every teacher in $semester: the JP of the running
-     * assignments and of the groups, their total, and whether a certified
+     * The teaching load of every teacher in $semester: the JP of the
+     * assignments running on the earlier of today and the semester's last
+     * day (so a past semester is counted as it ended), and of the groups, their total, and whether a certified
      * teacher stays below BATAS_JP_SERTIFIKASI. Lists every active teacher,
      * and any other teacher who still has assignments or groups that
      * semester, by name.
@@ -149,11 +150,12 @@ class PenugasanGuru
      */
     public function queryBebanMengajar(Semester $semester): Builder
     {
+        $acuan = min(today()->toDateString(), $semester->tanggal_selesai->toDateString());
         $penugasan = PenugasanMengajar::query()
             ->selectRaw('coalesce(sum(jp), 0)')
             ->whereColumn('penugasan_mengajar.ptk_id', 'ptk.id')
             ->where('penugasan_mengajar.semester_id', $semester->getKey())
-            ->berjalan();
+            ->berjalan($acuan);
         $kelompok = KelompokMapelPilihan::query()
             ->selectRaw('coalesce(sum(jp), 0)')
             ->whereColumn('kelompok_mapel_pilihan.ptk_id', 'ptk.id')

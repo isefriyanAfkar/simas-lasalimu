@@ -4,10 +4,12 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisMapel;
+use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
+use App\Domains\Academic\Models\WaliKelas;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\People\Enums\JenisPtk;
@@ -37,9 +39,12 @@ use Illuminate\Validation\ValidationException;
  *   are all students of that rombel
  * - jp (planned hours per week) is a whole number from 1 to 60, required
  * - one rombel and subject may have several teachers, each with its own
- *   jp; a semester, rombel, subject and teacher appear at most once (a
- *   locked check, and a unique index turned into a field error by
- *   KeunikanDatabase)
+ *   jp; a semester, rombel, subject and teacher have at most one active
+ *   (not ended) assignment (a locked check, and a unique index on a
+ *   generated column turned into a field error by KeunikanDatabase). Ended
+ *   ones may be any number, so a teacher who stops and comes back keeps the
+ *   whole history; the return is a new assignment
+ * - an ended assignment keeps its jp
  * - an assignment is ended with a date inside its semester and a reason
  *   (logged explicitly); the replacement teacher is a new assignment
  * - an assignment may be deleted only while nothing uses it
@@ -72,7 +77,7 @@ class PenugasanMengajarService
      */
     public function tambah(User $pelaku, array $data): PenugasanMengajar
     {
-        return KeunikanDatabase::jaga(['penugasan_mengajar_unik' => ['ptk_id', self::PESAN_BARU_SAJA_DIBUAT]], fn (): PenugasanMengajar => DB::transaction(
+        return KeunikanDatabase::jaga(['penugasan_mengajar_unik_aktif' => ['ptk_id', self::PESAN_BARU_SAJA_DIBUAT]], fn (): PenugasanMengajar => DB::transaction(
             fn (): PenugasanMengajar => $this->simpan($data, [$data], fn (int $indeks, string $field): string => $field)->sole(),
             self::ATTEMPTS,
         ));
@@ -95,7 +100,7 @@ class PenugasanMengajarService
             throw ValidationException::withMessages(['baris' => 'Isi paling sedikit satu mata pelajaran.']);
         }
 
-        return KeunikanDatabase::jaga(['penugasan_mengajar_unik' => ['baris', self::PESAN_BARU_SAJA_DIBUAT]], fn (): Collection => DB::transaction(
+        return KeunikanDatabase::jaga(['penugasan_mengajar_unik_aktif' => ['baris', self::PESAN_BARU_SAJA_DIBUAT]], fn (): Collection => DB::transaction(
             fn (): Collection => $this->simpan($data, $baris, fn (int $indeks, string $field): string => "baris.{$indeks}.{$field}"),
             self::ATTEMPTS,
         ));
@@ -109,6 +114,11 @@ class PenugasanMengajarService
     {
         return DB::transaction(function () use ($penugasan, $jp): PenugasanMengajar {
             $terkunci = $this->kunciPenugasanTerbuka($penugasan);
+
+            if ($terkunci->tanggal_selesai !== null) {
+                throw PelanggaranAturanAkademik::jpPenugasanBerakhirTidakBerubah($terkunci->tanggal_selesai->toDateString());
+            }
+
             $galat = $this->galatJp($jp);
 
             if ($galat !== null) {
@@ -208,7 +218,9 @@ class PenugasanMengajarService
 
     /**
      * Copies what pratinjauSalin() listed, all or nothing, and logs it with
-     * the number copied. Everything is worked out again under locks; when
+     * the number copied. A deadlock (two copies into the same empty
+     * semester) is retried; the retry works everything out again and then
+     * refuses cleanly because the list changed. Everything is worked out again under locks; when
      * the result differs from the summary the operator saw ($sidik), nothing
      * is copied.
      *
@@ -248,7 +260,7 @@ class PenugasanMengajarService
                 ->log(AksiAkademik::PenugasanMengajarDisalin->label());
 
             return count($hasil['disalin']);
-        });
+        }, self::ATTEMPTS);
     }
 
     /**
@@ -331,7 +343,7 @@ class PenugasanMengajarService
             ->when($kunci, fn ($query) => $query->sharedLock())->get()->keyBy('id');
         $ptk = Ptk::query()->whereKey($asal->pluck('ptk_id')->unique()->all())->orderBy('id')
             ->when($kunci, fn ($query) => $query->sharedLock())->get()->keyBy('id');
-        $sudahAda = PenugasanMengajar::query()->where('semester_id', $tujuan->getKey())->orderBy('id')
+        $sudahAda = PenugasanMengajar::query()->where('semester_id', $tujuan->getKey())->whereNull('tanggal_selesai')->orderBy('id')
             ->when($kunci, fn ($query) => $query->lockForUpdate())->get(['id', 'rombel_id', 'mata_pelajaran_id', 'ptk_id'])
             ->mapWithKeys(fn (PenugasanMengajar $satu): array => ["{$satu->rombel_id}-{$satu->mata_pelajaran_id}-{$satu->ptk_id}" => true]);
 
@@ -372,6 +384,27 @@ class PenugasanMengajarService
     }
 
     /**
+     * For PtkService, inside its transaction after it locked the PTK row:
+     * what a teacher still teaches, counted with locking reads. Running
+     * assignments and groups count only in the active semester or later;
+     * a homeroom role counts while it is active. A teacher with any of
+     * these stays a guru.
+     *
+     * @return array{penugasan: int, kelompok: int, wali: int}
+     */
+    public function tugasTerbukaTerkunci(Ptk $ptk): array
+    {
+        $aktif = $this->periodeAkademik->semesterAktif();
+        $semesterTerbuka = Semester::query()->select('id')->whereDate('tanggal_mulai', '>=', $aktif?->tanggal_mulai->toDateString() ?? '9999-12-31');
+
+        return [
+            'penugasan' => PenugasanMengajar::query()->where('ptk_id', $ptk->getKey())->whereIn('semester_id', $semesterTerbuka)->berjalan()->sharedLock()->count(),
+            'kelompok' => KelompokMapelPilihan::query()->where('ptk_id', $ptk->getKey())->whereIn('semester_id', $semesterTerbuka)->sharedLock()->count(),
+            'wali' => WaliKelas::query()->where('ptk_id', $ptk->getKey())->whereNull('tanggal_selesai')->sharedLock()->count(),
+        ];
+    }
+
+    /**
      * What uses an assignment, as label => count. Nothing yet; class
      * journals (jurnal kelas) will refer to assignments and are counted
      * here, under a lock, before an assignment is deleted.
@@ -408,6 +441,7 @@ class PenugasanMengajarService
             ->where('semester_id', $semester->getKey())
             ->where('rombel_id', $rombel->getKey())
             ->whereIn('mata_pelajaran_id', $mapelId)
+            ->whereNull('tanggal_selesai')
             ->orderBy('id')
             ->lockForUpdate()
             ->get(['id', 'mata_pelajaran_id', 'ptk_id']);

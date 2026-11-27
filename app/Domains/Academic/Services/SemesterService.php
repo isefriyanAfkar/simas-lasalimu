@@ -4,6 +4,7 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisSemester;
+use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Foundation\Models\User;
@@ -19,6 +20,8 @@ use Illuminate\Validation\Validator as ValidatorInstance;
  * Rules:
  * - a semester lies inside its school year, and ends on or after its start
  * - Ganjil ends before Genap starts
+ * - the new dates keep the end date of every ended teaching assignment of
+ *   the semester inside it
  * - at most one semester is active, and it belongs to the active school year
  */
 class SemesterService
@@ -67,12 +70,35 @@ class SemesterService
                 if ($semester->jenis === JenisSemester::Genap && $mulai <= $pasangan->tanggal_selesai->toDateString()) {
                     $validator->errors()->add('tanggal_mulai', 'Semester Genap harus mulai sesudah semester Ganjil selesai ('.$pasangan->tanggal_selesai->toDateString().').');
                 }
+
+                $this->checkAssignmentEnds($validator, $semester, $mulai, $selesai);
             });
 
             $semester->update($validator->validate());
 
             return $semester;
         });
+    }
+
+    /**
+     * The teaching assignments of the semester that were ended keep their
+     * end date inside the semester (PenugasanMengajarService::akhiri()
+     * requires it), so the new dates may not leave one outside. Counted with
+     * locking reads, after the school year row is locked.
+     */
+    private function checkAssignmentEnds(ValidatorInstance $validator, Semester $semester, string $mulai, string $selesai): void
+    {
+        $berakhir = PenugasanMengajar::query()->where('semester_id', $semester->getKey())->whereNotNull('tanggal_selesai');
+        $sesudah = (clone $berakhir)->whereDate('tanggal_selesai', '>', $selesai)->sharedLock()->get(['tanggal_selesai']);
+        $sebelum = (clone $berakhir)->whereDate('tanggal_selesai', '<', $mulai)->sharedLock()->get(['tanggal_selesai']);
+
+        if ($sesudah->isNotEmpty()) {
+            $validator->errors()->add('tanggal_selesai', $sesudah->count()." penugasan mengajar di semester ini berakhir sesudah {$selesai} (paling akhir ".$sesudah->max('tanggal_selesai')?->toDateString().'). Ubah dulu tanggal selesai penugasannya.');
+        }
+
+        if ($sebelum->isNotEmpty()) {
+            $validator->errors()->add('tanggal_mulai', $sebelum->count()." penugasan mengajar di semester ini berakhir sebelum {$mulai} (paling awal ".$sebelum->min('tanggal_selesai')?->toDateString().'). Ubah dulu tanggal selesai penugasannya.');
+        }
     }
 
     /**

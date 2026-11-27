@@ -86,6 +86,11 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("Penugasan ini sudah diakhiri pada {$tanggal}.");
     }
 
+    public static function jpPenugasanBerakhirTidakBerubah(string $tanggal): self
+    {
+        return new self("Penugasan ini sudah diakhiri pada {$tanggal}, jadi JP-nya tidak bisa diubah.");
+    }
+
     public static function penugasanDipakai(string $apa, int $jumlah): self
     {
         return new self("Penugasan ini sudah dipakai oleh {$jumlah} {$apa} dan tidak bisa dihapus. Akhiri saja penugasannya.");
@@ -174,6 +179,14 @@ class PelanggaranAturanAkademik extends RuntimeException
     public static function rombelDipakaiWaliKelas(string $namaRombel, int $jumlah): self
     {
         return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} riwayat wali kelas dan tidak bisa dihapus.");
+    }
+
+    /**
+     * @param  list<string>  $kelompok
+     */
+    public static function siswaMasihAnggotaKelompok(string $namaSiswa, string $tingkat, array $kelompok): self
+    {
+        return new self("{$namaSiswa} masih anggota kelompok mapel pilihan tingkat {$tingkat}: ".implode(', ', $kelompok).'. Keluarkan dulu dari kelompoknya.');
     }
 
     public static function penempatanAdalahRiwayat(string $namaSiswa): self

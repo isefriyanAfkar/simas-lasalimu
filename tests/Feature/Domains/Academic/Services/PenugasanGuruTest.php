@@ -113,6 +113,20 @@ class PenugasanGuruTest extends TestCase
         $this->assertSame([24, false], [$beban['Eka']['total'], $beban['Eka']['di_bawah_24']]);
     }
 
+    public function test_the_load_of_an_earlier_semester_is_counted_at_its_end_not_today(): void
+    {
+        $lalu = app(TahunAjaranService::class)->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27']);
+        $genapLalu = $lalu->semester()->where('jenis', 'genap')->sole();
+        $xaLalu = Rombel::factory()->for($lalu)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
+        $this->penugasan($genapLalu, $xaLalu, 'MTK', $this->hafida, 10, berakhir: $genapLalu->tanggal_selesai->toDateString());
+        $this->penugasan($genapLalu, $xaLalu, 'FIS', $this->hafida, 6);
+        $this->penugasan($genapLalu, $xaLalu, 'KIM', $this->hafida, 4, berakhir: '2026-03-01');
+
+        $beban = $this->service()->bebanMengajar($genapLalu)->keyBy(fn (array $baris): string => $baris['ptk']->user->name);
+
+        $this->assertSame(16, $beban['Hafida']['jp_penugasan']);
+    }
+
     private function penugasan(Semester $semester, Rombel $rombel, string $kode, Ptk $ptk, int $jp, ?string $berakhir = null): PenugasanMengajar
     {
         $mapel = MataPelajaran::query()->firstWhere('kode', $kode) ?? MataPelajaran::factory()->create(['kode' => $kode, 'nama' => "Mapel {$kode}"]);

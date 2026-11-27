@@ -60,6 +60,7 @@ class PenempatanRombelService
         private PeriodeAkademik $periodeAkademik,
         private RombelSiswa $rombelSiswa,
         private UserService $userService,
+        private KelompokMapelPilihanService $kelompokMapelPilihan,
     ) {}
 
     /**
@@ -126,6 +127,10 @@ class PenempatanRombelService
 
             if ($penempatan->rombel_id === $rombel->getKey()) {
                 throw PelanggaranAturanAkademik::siswaSudahDiRombel($siswa->user->name, $rombel->nama);
+            }
+
+            if ($penempatan->rombel->tingkat !== $rombel->tingkat) {
+                $this->ensureNoGroupOfTingkat($siswa, $penempatan->rombel);
             }
 
             $this->ensureRoom($rombel);
@@ -195,6 +200,7 @@ class PenempatanRombelService
             }
 
             $this->ensureNotPast($penempatan->rombel->tahunAjaran);
+            $this->ensureNoGroupOfTingkat($siswa, $penempatan->rombel);
 
             $label = AktivitasAkademik::label($penempatan->rombel);
             $penempatan->delete();
@@ -204,6 +210,23 @@ class PenempatanRombelService
                 'old' => ['rombel' => $label],
             ]);
         }, self::ATTEMPTS);
+    }
+
+    /**
+     * A student in a group of a subject of kind pilihan (open semester of
+     * that school year) keeps a rombel of the group's tingkat: moving to
+     * another tingkat or deleting the placement is refused, naming the
+     * groups. Moving within the tingkat stays allowed.
+     *
+     * @throws PelanggaranAturanAkademik
+     */
+    private function ensureNoGroupOfTingkat(Siswa $siswa, Rombel $rombelSekarang): void
+    {
+        $kelompok = $this->kelompokMapelPilihan->kelompokTerbukaSiswaTerkunci($siswa, $rombelSekarang->tahun_ajaran_id);
+
+        if ($kelompok !== []) {
+            throw PelanggaranAturanAkademik::siswaMasihAnggotaKelompok($siswa->user->name, $rombelSekarang->tingkat->label(), $kelompok);
+        }
     }
 
     /**

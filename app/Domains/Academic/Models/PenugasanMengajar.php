@@ -7,6 +7,7 @@ use App\Domains\People\Models\Ptk;
 use Carbon\CarbonInterface;
 use Database\Factories\PenugasanMengajarFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
@@ -46,6 +47,7 @@ use Spatie\Activitylog\Support\LogOptions;
  */
 #[Table('penugasan_mengajar')]
 #[Fillable(['semester_id', 'tahun_ajaran_id', 'rombel_id', 'mata_pelajaran_id', 'ptk_id', 'jp', 'tanggal_selesai', 'catatan_selesai'])]
+#[Hidden(['penanda_aktif'])]
 #[UseFactory(PenugasanMengajarFactory::class)]
 #[UsePolicy(PenugasanMengajarPolicy::class)]
 class PenugasanMengajar extends Model
@@ -99,16 +101,17 @@ class PenugasanMengajar extends Model
     }
 
     /**
-     * Assignments still running today: not ended, or ending today or later.
+     * Assignments still running on $pada (default today): not ended, or
+     * ending that day or later.
      *
      * @param  Builder<PenugasanMengajar>  $query
      */
     #[Scope]
-    protected function berjalan(Builder $query): void
+    protected function berjalan(Builder $query, ?string $pada = null): void
     {
         $query->where(fn (Builder $query) => $query
             ->whereNull('penugasan_mengajar.tanggal_selesai')
-            ->orWhereDate('penugasan_mengajar.tanggal_selesai', '>=', today()));
+            ->orWhereDate('penugasan_mengajar.tanggal_selesai', '>=', $pada ?? today()->toDateString()));
     }
 
     /**

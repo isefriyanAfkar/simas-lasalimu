@@ -2,6 +2,7 @@
 
 namespace App\Domains\People\Services;
 
+use App\Domains\Academic\Services\KelompokMapelPilihanService;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\PenempatanRombelService;
 use App\Domains\Foundation\Enums\JenisKunciIdentitas;
@@ -80,6 +81,7 @@ class SiswaService
     public function __construct(
         private UserService $userService,
         private PenempatanRombelService $penempatanRombel,
+        private KelompokMapelPilihanService $kelompokMapelPilihan,
     ) {}
 
     /**
@@ -207,6 +209,7 @@ class SiswaService
             }
 
             $this->penempatanRombel->pastikanMuatUntukAktifKembali($terkunci);
+            $this->kelompokMapelPilihan->pastikanMuatUntukAktifKembali($terkunci);
 
             $lama = [
                 'status' => $terkunci->status->value,

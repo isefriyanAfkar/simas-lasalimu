@@ -288,6 +288,67 @@ class KelompokMapelPilihanService
     }
 
     /**
+     * For PenempatanRombelService, inside its transaction after it locked
+     * the student: the names of the groups the student is in for a semester
+     * of $tahunAjaranId that is still open (the active semester or later),
+     * read under a shared lock on the memberships. The groups' rows are not
+     * locked, so the placement's lock order (identity lock, student, rombel,
+     * placement) never meets a group lock. Empty without an active semester.
+     *
+     * @return list<string>
+     */
+    public function kelompokTerbukaSiswaTerkunci(Siswa $siswa, int $tahunAjaranId): array
+    {
+        $aktif = $this->periodeAkademik->semesterAktif();
+
+        if ($aktif === null) {
+            return [];
+        }
+
+        $kelompokId = AnggotaKelompokMapelPilihan::query()
+            ->where('siswa_id', $siswa->getKey())
+            ->whereIn('semester_id', Semester::query()->select('id')
+                ->where('tahun_ajaran_id', $tahunAjaranId)
+                ->whereDate('tanggal_mulai', '>=', $aktif->tanggal_mulai->toDateString()))
+            ->sharedLock()
+            ->pluck('kelompok_id');
+
+        return KelompokMapelPilihan::query()->whereKey($kelompokId)->orderBy('nama')->pluck('nama')->all();
+    }
+
+    /**
+     * For SiswaService::aktifkanKembali(), inside its transaction after it
+     * locked the student: a returning student counts against the capacity
+     * of every group they are in for an open semester (the active one or
+     * later) again, so each must still have room. Counted with a locking
+     * read; the groups' rows are not locked (see
+     * kelompokTerbukaSiswaTerkunci()). Without an active semester nothing is
+     * checked.
+     *
+     * @throws PelanggaranAturanAkademik
+     */
+    public function pastikanMuatUntukAktifKembali(Siswa $siswa): void
+    {
+        $aktif = $this->periodeAkademik->semesterAktif();
+
+        if ($aktif === null) {
+            return;
+        }
+
+        $kelompokId = AnggotaKelompokMapelPilihan::query()
+            ->where('siswa_id', $siswa->getKey())
+            ->whereIn('semester_id', Semester::query()->select('id')->whereDate('tanggal_mulai', '>=', $aktif->tanggal_mulai->toDateString()))
+            ->sharedLock()
+            ->pluck('kelompok_id');
+
+        foreach (KelompokMapelPilihan::query()->whereKey($kelompokId)->whereNotNull('kapasitas')->orderBy('id')->get() as $kelompok) {
+            if ($this->jumlahAnggotaAktifTerkunci($kelompok) >= (int) $kelompok->kapasitas) {
+                throw PelanggaranAturanAkademik::kelompokPenuh($kelompok->nama, (int) $kelompok->kapasitas);
+            }
+        }
+    }
+
+    /**
      * The students who may still join the group, for the screen: active,
      * placed in a rombel of the group's tingkat in its school year (only
      * $rombelId when given), and not yet in a group of its subject this

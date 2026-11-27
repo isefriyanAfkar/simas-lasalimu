@@ -198,6 +198,16 @@ class WaliKelasServiceTest extends TestCase
         }
     }
 
+    public function test_changing_and_ending_cannot_be_dated_after_today(): void
+    {
+        $wali = $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->hafida->id, 'tanggal_mulai' => '2026-07-13']);
+
+        $this->assertValidationError('tanggal', 'Tanggal tidak boleh sesudah hari ini (2026-11-26).', fn () => $this->service()->ganti($this->operator, $this->xa, ['ptk_id' => $this->darto->id, 'tanggal' => '2026-11-27', 'catatan' => 'Mutasi']));
+        $this->assertValidationError('tanggal_selesai', 'Tanggal tidak boleh sesudah hari ini (2026-11-26).', fn () => $this->service()->akhiri($this->operator, $wali, ['tanggal_selesai' => '2026-12-01', 'catatan' => 'Cuti']));
+
+        $this->assertNull($wali->fresh()->tanggal_selesai);
+    }
+
     public function test_an_earlier_school_year_is_read_only(): void
     {
         $lalu = $this->tahunAjaran('2025/2026');

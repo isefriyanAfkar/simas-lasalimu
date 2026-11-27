@@ -2,6 +2,7 @@
 
 namespace App\Domains\People\Services;
 
+use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Foundation\Enums\JenisKunciIdentitas;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
@@ -86,7 +87,10 @@ class PtkService
         'kode' => 'Kode',
     ];
 
-    public function __construct(private UserService $userService) {}
+    public function __construct(
+        private UserService $userService,
+        private PenugasanMengajarService $penugasanMengajar,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data  akun ("baru" or "ada"), user_id, the account and biodata fields, and the staff fields
@@ -165,6 +169,11 @@ class PtkService
             }
 
             $jenis = JenisPtk::from($ptkData['jenis_ptk']);
+
+            if ($ptk->jenis_ptk === JenisPtk::Guru && $jenis !== JenisPtk::Guru) {
+                $this->pastikanTidakMengajarLagi($ptk);
+            }
+
             $this->userService->simpanAkunPtk($pelaku, $ptk->user, $data, $jenis->peran());
 
             app(CauserResolver::class)->withCauser($pelaku, fn (): bool => $ptk->update($ptkData));
@@ -425,6 +434,32 @@ class PtkService
                 $fail(self::LABEL_UNIK[$kolom]." ini sudah dipakai oleh {$pemilik->nama_lengkap}.");
             }
         };
+    }
+
+    /**
+     * A guru who still teaches (running assignments or groups in the active
+     * semester or later, or an active homeroom role) is not turned into
+     * tendik. Runs after the PTK rows are locked; the counts are locking
+     * reads (PenugasanMengajarService::tugasTerbukaTerkunci()).
+     *
+     * @throws ValidationException
+     */
+    private function pastikanTidakMengajarLagi(Ptk $ptk): void
+    {
+        $tugas = $this->penugasanMengajar->tugasTerbukaTerkunci($ptk);
+        $bagian = array_values(array_filter([
+            $tugas['penugasan'] > 0 ? "{$tugas['penugasan']} penugasan mengajar" : null,
+            $tugas['kelompok'] > 0 ? "{$tugas['kelompok']} kelompok mapel pilihan" : null,
+            $tugas['wali'] > 0 ? "{$tugas['wali']} perwalian aktif" : null,
+        ]));
+
+        if ($bagian === []) {
+            return;
+        }
+
+        $daftar = count($bagian) === 1 ? $bagian[0] : implode(', ', array_slice($bagian, 0, -1)).', dan '.$bagian[count($bagian) - 1];
+
+        throw ValidationException::withMessages(['jenis_ptk' => "{$ptk->nama_lengkap} masih punya {$daftar}, jadi tidak bisa diubah menjadi tendik."]);
     }
 
     /**

@@ -29,6 +29,8 @@ use Illuminate\Validation\ValidationException;
  *   guarded by unique indexes on a generated column; a violation that still
  *   happens becomes a field error (KeunikanDatabase)
  * - the dates lie inside the rombel's school year
+ * - ganti() and akhiri() are dated today or earlier: a homeroom teacher is
+ *   active while not ended, so a later date would take effect at once
  * - ganti() ends the current one and starts the new one on the same date,
  *   with a reason, in one transaction: a refused new teacher leaves the old
  *   one active. akhiri() ends one with a date and a reason
@@ -128,6 +130,8 @@ class WaliKelasService
             $galatPtk = $ptk !== null && $ptk->is($lama->ptk) ? "{$ptk->nama_lengkap} sudah wali kelas rombel ini." : $this->galatPtk($ptk, $terkunci, $tahunAjaran);
             $galatTanggal = $this->galatTanggal($data['tanggal'] ?? null, $tahunAjaran);
 
+            $galatTanggal ??= self::galatSesudahHariIni((string) $data['tanggal']);
+
             if ($galatTanggal === null && (string) $data['tanggal'] < $lama->tanggal_mulai->toDateString()) {
                 $galatTanggal = 'Tanggal ganti tidak boleh sebelum wali kelas sekarang mulai ('.$lama->tanggal_mulai->toDateString().').';
             }
@@ -182,6 +186,8 @@ class WaliKelasService
             $catatan = is_string($data['catatan'] ?? null) ? trim($data['catatan']) : '';
             $galat = [];
             $galatTanggal = $this->galatTanggal($data['tanggal_selesai'] ?? null, $rombel->tahunAjaran);
+
+            $galatTanggal ??= self::galatSesudahHariIni((string) $data['tanggal_selesai']);
 
             if ($galatTanggal === null && (string) $data['tanggal_selesai'] < $terkunci->tanggal_mulai->toDateString()) {
                 $galatTanggal = 'Tanggal selesai tidak boleh sebelum tanggal mulai ('.$terkunci->tanggal_mulai->toDateString().').';
@@ -307,6 +313,18 @@ class WaliKelasService
         return (string) $tanggal < $mulai || (string) $tanggal > $selesai
             ? "Tanggal harus di dalam tahun ajaran {$tahunAjaran->nama} ({$mulai} sampai {$selesai})."
             : null;
+    }
+
+    /**
+     * A homeroom teacher is active while not ended, whatever the dates, so
+     * ending or changing it later than today is refused: it would take
+     * effect at once.
+     */
+    private static function galatSesudahHariIni(string $tanggal): ?string
+    {
+        $hariIni = today()->toDateString();
+
+        return $tanggal > $hariIni ? "Tanggal tidak boleh sesudah hari ini ({$hariIni})." : null;
     }
 
     /**

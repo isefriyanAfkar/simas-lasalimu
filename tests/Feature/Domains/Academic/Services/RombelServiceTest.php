@@ -3,8 +3,10 @@
 namespace Tests\Feature\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Academic\Models\WaliKelas;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\RombelService;
 use App\Domains\Academic\Services\TahunAjaranService;
@@ -328,6 +330,30 @@ class RombelServiceTest extends TestCase
         $xiiC = $this->create(['tingkat' => 12, 'penanda' => 'C']);
 
         $this->assertSame([$xiiA->id, $xiiB->id, $xiiC->id], Rombel::query()->urutanTampilan()->pluck('id')->all());
+    }
+
+    public function test_the_school_year_of_a_rombel_with_assignments_or_a_homeroom_history_stays(): void
+    {
+        $denganPenugasan = $this->create(['tingkat' => 10, 'penanda' => 'A']);
+        $denganWali = $this->create(['tingkat' => 10, 'penanda' => 'B']);
+        $ganjil = $this->tahunAjaran->semester()->where('jenis', 'ganjil')->sole();
+        PenugasanMengajar::factory()->create(['semester_id' => $ganjil->id, 'rombel_id' => $denganPenugasan->id]);
+        WaliKelas::factory()->create(['rombel_id' => $denganWali->id]);
+        $lain = app(TahunAjaranService::class)->create(['nama' => '2027/2028', 'tanggal_mulai' => '2027-07-12', 'tanggal_selesai' => '2028-06-24']);
+
+        foreach ([
+            [$denganPenugasan, 'Tahun ajaran rombel ini tidak bisa diubah karena sudah punya 1 penugasan mengajar.'],
+            [$denganWali, 'Tahun ajaran rombel ini tidak bisa diubah karena sudah punya 1 riwayat wali kelas.'],
+        ] as [$rombel, $pesan]) {
+            try {
+                $this->service()->update($rombel, $this->data(['tahun_ajaran_id' => $lain->id, 'tingkat' => 10, 'penanda' => $rombel->penanda]));
+                $this->fail('The school year of a rombel in use was changed.');
+            } catch (ValidationException $exception) {
+                $this->assertSame([$pesan], $exception->errors()['tahun_ajaran_id']);
+            }
+
+            $this->assertSame($this->tahunAjaran->id, $rombel->fresh()->tahun_ajaran_id);
+        }
     }
 
     public function test_cannot_delete_a_school_year_that_has_rombel(): void

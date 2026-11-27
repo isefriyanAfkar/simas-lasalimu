@@ -90,7 +90,7 @@ class PenugasanMengajarsTable
                     ->label('Ubah JP')
                     ->icon(Heroicon::OutlinedPencilSquare)
                     ->authorize('update')
-                    ->visible(fn (PenugasanMengajar $record): bool => self::terbuka($record))
+                    ->visible(fn (PenugasanMengajar $record): bool => self::terbuka($record) && $record->tanggal_selesai === null)
                     ->fillForm(fn (PenugasanMengajar $record): array => ['jp' => $record->jp])
                     ->schema([
                         TextInput::make('jp')->label('JP rencana per minggu')->integer()->minValue(1)->maxValue(60)->required(),
