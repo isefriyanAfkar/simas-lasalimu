@@ -40,6 +40,10 @@ class AnggotaKelompokRelationManager extends RelationManager
 
     protected static ?string $modelLabel = 'anggota';
 
+    private ?bool $bolehUbah = null;
+
+    private ?int $tahunAjaranId = null;
+
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
         $user = Filament::auth()->user();
@@ -56,7 +60,9 @@ class AnggotaKelompokRelationManager extends RelationManager
     {
         return $table
             ->heading(fn (): string => $this->judul())
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('siswa.user'))
+            ->query(fn (): Builder => app(KelompokMapelPilihanService::class)->denganJumlahPilihan(
+                app(RombelSiswa::class)->denganRombelDi($this->kelompok()->anggota()->getQuery()->with('siswa.user'), $this->tahunAjaranId(), 'siswa'),
+            ))
             ->paginated(false)
             ->columns([
                 TextColumn::make('siswa.nis')
@@ -65,11 +71,11 @@ class AnggotaKelompokRelationManager extends RelationManager
                     ->label('Nama'),
                 TextColumn::make('rombel')
                     ->label('Rombel')
-                    ->state(fn (AnggotaKelompokMapelPilihan $record): ?string => app(RombelSiswa::class)->rombelDi($record->siswa, (int) $this->kelompok()->semester->tahun_ajaran_id)?->nama)
+                    ->state(fn (AnggotaKelompokMapelPilihan $record): ?string => app(RombelSiswa::class)->rombelTermuatDi($record->siswa, $this->tahunAjaranId())?->nama)
                     ->placeholder('—'),
                 TextColumn::make('jumlah_pilihan')
                     ->label('Mapel pilihan diambil')
-                    ->state(fn (AnggotaKelompokMapelPilihan $record): int => AnggotaKelompokMapelPilihan::query()->where('semester_id', $record->semester_id)->where('siswa_id', $record->siswa_id)->count()),
+                    ->state(fn (AnggotaKelompokMapelPilihan $record): int => (int) $record->getAttribute('jumlah_pilihan')),
                 TextColumn::make('siswa.status')
                     ->label('Status')
                     ->badge()
@@ -189,12 +195,24 @@ class AnggotaKelompokRelationManager extends RelationManager
             ->all();
     }
 
+    /**
+     * Worked out once per request: every row asks it.
+     */
     private function bolehUbah(): bool
     {
+        if ($this->bolehUbah !== null) {
+            return $this->bolehUbah;
+        }
+
         $kelompok = $this->kelompok();
         $user = Filament::auth()->user();
 
-        return $user instanceof User && $user->can('update', $kelompok) && app(KelompokMapelPilihanService::class)->terbuka($kelompok);
+        return $this->bolehUbah = $user instanceof User && $user->can('update', $kelompok) && app(KelompokMapelPilihanService::class)->terbuka($kelompok);
+    }
+
+    private function tahunAjaranId(): int
+    {
+        return $this->tahunAjaranId ??= (int) $this->kelompok()->semester->tahun_ajaran_id;
     }
 
     private function kelompok(): KelompokMapelPilihan

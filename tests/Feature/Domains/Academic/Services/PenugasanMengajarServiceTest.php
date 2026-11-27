@@ -449,7 +449,7 @@ class PenugasanMengajarServiceTest extends TestCase
         $this->assertSame('muatan_lokal', $this->matematika->fresh()->jenis->value);
     }
 
-    public function test_saving_locks_semester_rombel_subject_teacher_then_the_assignments_in_that_order(): void
+    public function test_saving_locks_school_year_semester_rombel_subject_teacher_then_the_assignments_in_that_order(): void
     {
         $terkunci = [];
         DB::listen(function (QueryExecuted $query) use (&$terkunci): void {
@@ -460,7 +460,23 @@ class PenugasanMengajarServiceTest extends TestCase
 
         $this->service()->tambah($this->operator, $this->data());
 
-        $this->assertSame(['semester', 'rombel', 'mata_pelajaran', 'ptk', 'penugasan_mengajar'], array_values(array_unique($terkunci)));
+        $this->assertSame(['tahun_ajaran', 'semester', 'rombel', 'mata_pelajaran', 'ptk', 'penugasan_mengajar'], array_values(array_unique($terkunci)));
+    }
+
+    public function test_copying_locks_in_the_same_order(): void
+    {
+        $this->service()->tambah($this->operator, $this->data());
+        $pratinjau = $this->service()->pratinjauSalin($this->genap);
+        $terkunci = [];
+        DB::listen(function (QueryExecuted $query) use (&$terkunci): void {
+            if (preg_match('/^select .* from `(\w+)`.*(for update|lock in share mode)$/is', $query->sql, $cocok) === 1) {
+                $terkunci[] = $cocok[1];
+            }
+        });
+
+        $this->service()->salin($this->operator, $this->genap, $pratinjau['sidik']);
+
+        $this->assertSame(['tahun_ajaran', 'semester', 'rombel', 'mata_pelajaran', 'ptk', 'penugasan_mengajar'], array_values(array_unique($terkunci)));
     }
 
     /**

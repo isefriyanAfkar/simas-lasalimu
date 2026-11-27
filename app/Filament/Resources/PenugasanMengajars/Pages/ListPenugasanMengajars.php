@@ -33,6 +33,11 @@ class ListPenugasanMengajars extends ListRecords
     protected static string $resource = PenugasanMengajarResource::class;
 
     /**
+     * @var array<int, array<string, mixed>|string|null>
+     */
+    private array $pratinjauTerhitung = [];
+
+    /**
      * @var array<string, string>
      */
     private const array KELOMPOK = [
@@ -55,17 +60,17 @@ class ListPenugasanMengajars extends ListRecords
                 ->fillForm(function (): array {
                     $semesterId = app(PeriodeAkademik::class)->semesterAktif()?->id;
 
-                    return ['semester_id' => $semesterId, 'sidik' => self::sidik($semesterId)];
+                    return ['semester_id' => $semesterId, 'sidik' => $this->sidik($semesterId)];
                 })
                 ->schema([
                     Select::make('semester_id')
                         ->label('Salin ke semester')
                         ->options(fn (): array => app(PenugasanMengajarService::class)->opsiSemester())
                         ->live()
-                        ->afterStateUpdated(fn (mixed $state, Set $set) => $set('sidik', self::sidik($state)))
+                        ->afterStateUpdated(fn (mixed $state, Set $set) => $set('sidik', $this->sidik($state)))
                         ->required(),
                     Hidden::make('sidik'),
-                    Html::make(fn (Get $get): HtmlString => self::ringkasan($get('semester_id'))),
+                    Html::make(fn (Get $get): HtmlString => self::ringkasan($get('semester_id'), $this->pratinjau($get('semester_id')))),
                 ])
                 ->action(function (array $data): void {
                     /** @var User $pelaku */
@@ -86,25 +91,50 @@ class ListPenugasanMengajars extends ListRecords
         ];
     }
 
-    private static function sidik(mixed $semesterId): string
+    private function sidik(mixed $semesterId): string
     {
-        $semester = is_numeric($semesterId) ? Semester::query()->find((int) $semesterId) : null;
+        $pratinjau = $this->pratinjau($semesterId);
 
-        if ($semester === null) {
-            return '';
-        }
-
-        try {
-            return app(PenugasanMengajarService::class)->pratinjauSalin($semester)['sidik'];
-        } catch (PelanggaranAturanAkademik) {
-            return '';
-        }
+        return is_array($pratinjau) ? $pratinjau['sidik'] : '';
     }
 
     /**
-     * The summary shown in the Salin modal, grouped as KELOMPOK.
+     * pratinjauSalin() for the semester, worked out once per request: the
+     * form fill and the summary of one request share it. Not public, so
+     * Livewire never carries it to the next request and a summary is never
+     * stale. A refusal is kept as its message.
+     *
+     * @return array<string, mixed>|string|null
      */
-    public static function ringkasan(mixed $semesterId): HtmlString
+    private function pratinjau(mixed $semesterId): array|string|null
+    {
+        if (! is_numeric($semesterId)) {
+            return null;
+        }
+
+        if (array_key_exists((int) $semesterId, $this->pratinjauTerhitung)) {
+            return $this->pratinjauTerhitung[(int) $semesterId];
+        }
+
+        $semester = Semester::query()->find((int) $semesterId);
+
+        try {
+            $hasil = $semester === null ? null : app(PenugasanMengajarService::class)->pratinjauSalin($semester);
+        } catch (PelanggaranAturanAkademik $exception) {
+            $hasil = $exception->getMessage();
+        }
+
+        return $this->pratinjauTerhitung[(int) $semesterId] = $hasil;
+    }
+
+    /**
+     * The summary shown in the Salin modal, grouped as KELOMPOK. $pratinjau
+     * is what pratinjauSalin() gave (or the message it refused with); it is
+     * worked out here when not given.
+     *
+     * @param  array<string, mixed>|string|null  $pratinjau
+     */
+    public static function ringkasan(mixed $semesterId, array|string|null $pratinjau = null): HtmlString
     {
         $semester = is_numeric($semesterId) ? Semester::query()->find((int) $semesterId) : null;
 
@@ -112,10 +142,16 @@ class ListPenugasanMengajars extends ListRecords
             return new HtmlString('');
         }
 
-        try {
-            $pratinjau = app(PenugasanMengajarService::class)->pratinjauSalin($semester);
-        } catch (PelanggaranAturanAkademik $exception) {
-            return new HtmlString('<p>'.e($exception->getMessage()).'</p>');
+        if ($pratinjau === null) {
+            try {
+                $pratinjau = app(PenugasanMengajarService::class)->pratinjauSalin($semester);
+            } catch (PelanggaranAturanAkademik $exception) {
+                $pratinjau = $exception->getMessage();
+            }
+        }
+
+        if (is_string($pratinjau)) {
+            return new HtmlString('<p>'.e($pratinjau).'</p>');
         }
 
         if ($pratinjau['sumber'] === null) {

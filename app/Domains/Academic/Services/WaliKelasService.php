@@ -38,10 +38,13 @@ use Illuminate\Validation\ValidationException;
  *   tells the rombel page to change it
  * - every change is logged explicitly, with the rombel as subject
  *
- * Locks, in this order: the rombel (for update), the teacher (shared), then
- * the rombel's homeroom rows and the teacher's homeroom rows of that school
- * year (for update). No identity lock. RombelService::delete locks the
- * rombel and then counts these rows, the same direction.
+ * Locks, in this order: the rombel's school year (shared), the rombel (for
+ * update), the teacher (shared), then the rombel's homeroom rows and the
+ * teacher's homeroom rows of that school year (for update). The school
+ * year comes first because a homeroom row refers to it and
+ * TahunAjaranService::delete holds it while it counts rombel. No identity
+ * lock. RombelService::delete locks the rombel and then counts these rows,
+ * the same direction.
  */
 class WaliKelasService
 {
@@ -251,6 +254,7 @@ class WaliKelasService
      */
     private function kunciRombelTerbuka(Rombel $rombel): Rombel
     {
+        TahunAjaran::query()->whereKey(Rombel::query()->whereKey($rombel->getKey())->value('tahun_ajaran_id'))->sharedLock()->first(['id']);
         $terkunci = Rombel::query()->whereKey($rombel->getKey())->lockForUpdate()->firstOrFail();
 
         if ($this->periodeAkademik->tahunAjaranAktif() === null) {

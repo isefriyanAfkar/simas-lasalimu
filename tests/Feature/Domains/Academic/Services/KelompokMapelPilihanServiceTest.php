@@ -349,7 +349,7 @@ class KelompokMapelPilihanServiceTest extends TestCase
 
         $this->assertSame([], array_values(array_filter($terkunci, fn (string $sql): bool => str_contains($sql, 'kunci_identitas'))));
         $tabel = array_map(fn (string $sql): string => preg_match('/ from `(\w+)`/i', $sql, $cocok) === 1 ? $cocok[1] : '?', $terkunci);
-        $this->assertSame(['semester', 'kelompok_mapel_pilihan', 'siswa', 'penempatan_rombel', 'anggota_kelompok_mapel_pilihan'], array_values(array_unique($tabel)));
+        $this->assertSame(['semester', 'mata_pelajaran', 'kelompok_mapel_pilihan', 'siswa', 'penempatan_rombel', 'anggota_kelompok_mapel_pilihan'], array_values(array_unique($tabel)));
         $hitungan = array_values(array_filter($terkunci, fn (string $sql): bool => str_contains($sql, 'count(*)') && str_contains($sql, 'anggota_kelompok_mapel_pilihan')));
         $this->assertCount(1, $hitungan);
         $this->assertStringContainsString('inner join `siswa`', $hitungan[0]);
@@ -395,6 +395,22 @@ class KelompokMapelPilihanServiceTest extends TestCase
         }
 
         $this->assertSame(StatusSiswa::Keluar, $citra->fresh()->status);
+    }
+
+    public function test_changing_a_group_locks_the_teacher_before_the_groups_of_its_subject(): void
+    {
+        $kelompok = $this->service()->buat($this->operator, $this->data(['kapasitas' => 30]));
+        $this->service()->buat($this->operator, $this->data(['nama' => 'BIO 2']));
+        $terkunci = [];
+        DB::listen(function (QueryExecuted $query) use (&$terkunci): void {
+            if (preg_match('/ from `(\w+)`.*(for update|lock in share mode)$/is', $query->sql, $cocok) === 1) {
+                $terkunci[] = $cocok[1];
+            }
+        });
+
+        $this->service()->ubah($this->operator, $kelompok, ['nama' => 'BIO A', 'ptk_id' => $this->hafida->id, 'jp' => 4, 'kapasitas' => 30]);
+
+        $this->assertSame(['semester', 'mata_pelajaran', 'ptk', 'kelompok_mapel_pilihan', 'anggota_kelompok_mapel_pilihan'], array_values(array_unique($terkunci)));
     }
 
     public function test_a_school_year_with_groups_cannot_be_deleted(): void

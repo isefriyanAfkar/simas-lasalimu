@@ -16,6 +16,7 @@ use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Services\PtkService;
 use Database\Seeders\PeranDanIzinSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -206,6 +207,20 @@ class WaliKelasServiceTest extends TestCase
         $this->assertValidationError('tanggal_selesai', 'Tanggal tidak boleh sesudah hari ini (2026-11-26).', fn () => $this->service()->akhiri($this->operator, $wali, ['tanggal_selesai' => '2026-12-01', 'catatan' => 'Cuti']));
 
         $this->assertNull($wali->fresh()->tanggal_selesai);
+    }
+
+    public function test_setting_locks_school_year_rombel_teacher_then_the_homeroom_rows(): void
+    {
+        $terkunci = [];
+        DB::listen(function (QueryExecuted $query) use (&$terkunci): void {
+            if (preg_match('/ from `(\w+)`.*(for update|lock in share mode)$/is', $query->sql, $cocok) === 1) {
+                $terkunci[] = $cocok[1];
+            }
+        });
+
+        $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->hafida->id, 'tanggal_mulai' => '2026-07-13']);
+
+        $this->assertSame(['tahun_ajaran', 'rombel', 'ptk', 'wali_kelas'], array_values(array_unique($terkunci)));
     }
 
     public function test_an_earlier_school_year_is_read_only(): void

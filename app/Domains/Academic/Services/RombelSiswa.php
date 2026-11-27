@@ -165,6 +165,38 @@ class RombelSiswa
     }
 
     /**
+     * For lists: load each student's placement in school year
+     * $tahunAjaranId (with its rombel) in one query, to be read with
+     * rombelTermuatDi() for the same school year.
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @param  Builder<TModel>  $query  students, or rows with a siswa relation when $relasi is given
+     * @return Builder<TModel>
+     */
+    public function denganRombelDi(Builder $query, int $tahunAjaranId, string $relasi = ''): Builder
+    {
+        $kunci = $relasi === '' ? 'penempatanRombel' : "{$relasi}.penempatanRombel";
+
+        return $query->with([$kunci => fn ($penempatan) => $penempatan
+            ->where('tahun_ajaran_id', $tahunAjaranId)
+            ->with('rombel')]);
+    }
+
+    /**
+     * The rombel loaded by denganRombelDi() for $tahunAjaranId. Without that
+     * loading it falls back to rombelDi().
+     */
+    public function rombelTermuatDi(Siswa $siswa, int $tahunAjaranId): ?Rombel
+    {
+        if (! $siswa->relationLoaded('penempatanRombel')) {
+            return $this->rombelDi($siswa, $tahunAjaranId);
+        }
+
+        return $siswa->penempatanRombel->firstWhere('tahun_ajaran_id', $tahunAjaranId)?->rombel;
+    }
+
+    /**
      * Everyone placed in the rombel, students who left included, by name.
      *
      * @return Collection<int, Siswa>

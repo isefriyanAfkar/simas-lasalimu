@@ -9,6 +9,7 @@ use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
+use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Models\WaliKelas;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
@@ -20,6 +21,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 
 /**
  * The only place that writes teaching assignments (penugasan_mengajar).
@@ -50,8 +52,8 @@ use Illuminate\Validation\ValidationException;
  * - an assignment may be deleted only while nothing uses it
  *   (pemakaian(); class journals will be counted there)
  *
- * Every write locks, in this order: the semester (shared), the rombel
- * (shared), the subjects (shared, by id), the teachers (shared, by id), then
+ * Every write locks, in this order: the school year (shared), the
+ * semester (shared), the rombel (shared), the subjects (shared, by id), the teachers (shared, by id), then
  * the assignments of that semester, rombel and subjects (for update). No
  * identity lock: this is no identity data. PtkService locks the account
  * lock and then PTK rows and never assignments; RombelService::delete and
@@ -292,9 +294,37 @@ class PenugasanMengajarService
      */
     public function semesterTerbuka(Semester $semester): bool
     {
-        $aktif = $this->periodeAkademik->semesterAktif();
+        return self::terbukaTerhadap($semester, $this->periodeAkademik->semesterAktif());
+    }
 
+    /**
+     * The same test against an active semester already read, for lists that
+     * check many rows.
+     */
+    public static function terbukaTerhadap(Semester $semester, ?Semester $aktif): bool
+    {
         return $aktif !== null && $semester->tanggal_mulai->gte($aktif->tanggal_mulai);
+    }
+
+    /**
+     * For lists: a check of semesterTerbuka() that reads the active semester
+     * once, on the first row, however many rows it is asked about.
+     *
+     * @return Closure(Semester): bool
+     */
+    public function pemeriksaSemesterTerbuka(): Closure
+    {
+        $aktif = null;
+        $dibaca = false;
+
+        return function (Semester $semester) use (&$aktif, &$dibaca): bool {
+            if (! $dibaca) {
+                $aktif = $this->periodeAkademik->semesterAktif();
+                $dibaca = true;
+            }
+
+            return self::terbukaTerhadap($semester, $aktif);
+        };
     }
 
     /**
@@ -314,7 +344,7 @@ class PenugasanMengajarService
         }
 
         if ($kunci) {
-            $tujuan = Semester::query()->whereKey($tujuan->getKey())->sharedLock()->firstOrFail();
+            $tujuan = $this->kunciSemester((int) $tujuan->getKey()) ?? throw new LogicException('Semester tujuan tidak ada.');
         }
 
         if (! $this->semesterTerbuka($tujuan)) {
@@ -505,6 +535,25 @@ class PenugasanMengajarService
     }
 
     /**
+     * The semester's school year (shared), then the semester (shared): the
+     * assignment row refers to both, and a write that holds the school year
+     * (activation, semester dates) then writes semesters, so the school year
+     * always comes first.
+     */
+    private function kunciSemester(int $semesterId): ?Semester
+    {
+        $tahunAjaranId = Semester::query()->whereKey($semesterId)->value('tahun_ajaran_id');
+
+        if ($tahunAjaranId === null) {
+            return null;
+        }
+
+        TahunAjaran::query()->whereKey($tahunAjaranId)->sharedLock()->first(['id']);
+
+        return Semester::query()->whereKey($semesterId)->sharedLock()->first();
+    }
+
+    /**
      * @throws ValidationException
      */
     private function kunciSemesterTerbuka(mixed $semesterId): Semester
@@ -515,7 +564,7 @@ class PenugasanMengajarService
             throw ValidationException::withMessages(['semester_id' => PelanggaranAturanAkademik::belumAdaSemesterAktif()->getMessage()]);
         }
 
-        $semester = is_numeric($semesterId) ? Semester::query()->whereKey((int) $semesterId)->sharedLock()->first() : null;
+        $semester = is_numeric($semesterId) ? $this->kunciSemester((int) $semesterId) : null;
 
         if ($semester === null) {
             throw ValidationException::withMessages(['semester_id' => 'Pilih semester.']);

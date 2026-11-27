@@ -37,6 +37,8 @@ class PenugasanMengajarsTable
 {
     public static function configure(Table $table): Table
     {
+        $terbuka = app(PenugasanMengajarService::class)->pemeriksaSemesterTerbuka();
+
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['semester.tahunAjaran', 'rombel', 'mataPelajaran', 'ptk.user']))
             ->defaultSort('id')
@@ -90,7 +92,7 @@ class PenugasanMengajarsTable
                     ->label('Ubah JP')
                     ->icon(Heroicon::OutlinedPencilSquare)
                     ->authorize('update')
-                    ->visible(fn (PenugasanMengajar $record): bool => self::terbuka($record) && $record->tanggal_selesai === null)
+                    ->visible(fn (PenugasanMengajar $record): bool => $terbuka($record->semester) && $record->tanggal_selesai === null)
                     ->fillForm(fn (PenugasanMengajar $record): array => ['jp' => $record->jp])
                     ->schema([
                         TextInput::make('jp')->label('JP rencana per minggu')->integer()->minValue(1)->maxValue(60)->required(),
@@ -113,7 +115,7 @@ class PenugasanMengajarsTable
                     ->icon(Heroicon::OutlinedStopCircle)
                     ->color('warning')
                     ->authorize('update')
-                    ->visible(fn (PenugasanMengajar $record): bool => self::terbuka($record) && $record->tanggal_selesai === null)
+                    ->visible(fn (PenugasanMengajar $record): bool => $terbuka($record->semester) && $record->tanggal_selesai === null)
                     ->modalDescription('Penugasan tetap tercatat sebagai riwayat. Guru pengganti ditambahkan sebagai penugasan baru.')
                     ->schema([
                         DatePicker::make('tanggal_selesai')->label('Tanggal selesai')->required(),
@@ -139,7 +141,7 @@ class PenugasanMengajarsTable
                     ->requiresConfirmation()
                     ->modalDescription(fn (PenugasanMengajar $record): string => 'Penugasan '.AktivitasAkademik::label($record).' akan dihapus. Kalau guru berhenti mengajar, pakai Akhiri supaya riwayatnya tetap ada.')
                     ->authorize('delete')
-                    ->visible(fn (PenugasanMengajar $record): bool => self::terbuka($record))
+                    ->visible(fn (PenugasanMengajar $record): bool => $terbuka($record->semester))
                     ->action(function (PenugasanMengajar $record): void {
                         try {
                             app(PenugasanMengajarService::class)->hapus(self::pelaku(), $record);
@@ -152,11 +154,6 @@ class PenugasanMengajarsTable
                         Notification::make()->success()->title('Penugasan dihapus')->send();
                     }),
             ]);
-    }
-
-    private static function terbuka(PenugasanMengajar $record): bool
-    {
-        return app(PenugasanMengajarService::class)->semesterTerbuka($record->semester);
     }
 
     private static function pelaku(): User

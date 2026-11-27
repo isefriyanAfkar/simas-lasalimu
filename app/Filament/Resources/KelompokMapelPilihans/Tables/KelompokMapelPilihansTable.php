@@ -10,6 +10,7 @@ use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Services\AktivitasAkademik;
 use App\Domains\Academic\Services\KelompokMapelPilihanService;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
+use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\Foundation\Models\User;
 use App\Filament\Resources\PenugasanMengajars\Schemas\PenugasanMengajarForm;
@@ -32,8 +33,10 @@ class KelompokMapelPilihansTable
 {
     public static function configure(Table $table): Table
     {
+        $terbuka = app(PenugasanMengajarService::class)->pemeriksaSemesterTerbuka();
+
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['semester.tahunAjaran', 'mataPelajaran', 'ptk.user']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => app(KelompokMapelPilihanService::class)->denganJumlahAnggotaAktif($query->with(['semester.tahunAjaran', 'mataPelajaran', 'ptk.user'])))
             ->defaultSort(fn (Builder $query): Builder => $query->orderBy('tingkat')->orderBy('mata_pelajaran_id')->orderBy('nama'))
             ->columns([
                 TextColumn::make('nama')
@@ -52,7 +55,7 @@ class KelompokMapelPilihansTable
                 TextColumn::make('anggota')
                     ->label('Anggota aktif')
                     ->state(function (KelompokMapelPilihan $record): string {
-                        $jumlah = app(KelompokMapelPilihanService::class)->jumlahAnggotaAktif($record);
+                        $jumlah = (int) $record->getAttribute('anggota_aktif');
 
                         return $record->kapasitas === null ? "{$jumlah}, tanpa batas" : "{$jumlah} dari {$record->kapasitas}";
                     }),
@@ -85,7 +88,7 @@ class KelompokMapelPilihansTable
                     ->requiresConfirmation()
                     ->modalDescription(fn (KelompokMapelPilihan $record): string => 'Kelompok '.AktivitasAkademik::label($record).' akan dihapus.')
                     ->authorize('delete')
-                    ->visible(fn (KelompokMapelPilihan $record): bool => app(KelompokMapelPilihanService::class)->terbuka($record))
+                    ->visible(fn (KelompokMapelPilihan $record): bool => $terbuka($record->semester))
                     ->action(function (KelompokMapelPilihan $record): void {
                         /** @var User $pelaku */
                         $pelaku = Filament::auth()->user();

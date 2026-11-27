@@ -55,9 +55,15 @@ use Throwable;
  *   membership is removed. Every change is logged explicitly with the
  *   student as subject
  *
- * Locks, in this order: the semester (shared), the group (for update), the
- * student (shared), the student's placement (shared), then the members
- * (the locking count, and the student's memberships for the subject). No
+ * Locks, in this order: the semester (shared), the subject (shared), the
+ * teacher (shared, when one is chosen), the groups (for update: the
+ * subject's groups in that semester when names are checked, else the one
+ * group), the student (shared), the student's placement (shared), then the
+ * members (the locking count, and the student's memberships for the
+ * subject). The subject comes before the group because a member row
+ * refers to it and MataPelajaranService holds the subjects while it counts
+ * groups; the teacher comes before the groups because PtkService holds the
+ * teacher while it counts them. No
  * identity lock (KunciIdentitas): a membership is data about a student in
  * another table, the same as attendance; the student's own writes take the
  * identity lock, the student row and the placement and never a group, so
@@ -123,10 +129,9 @@ class KelompokMapelPilihanService
     public function ubah(User $pelaku, KelompokMapelPilihan $kelompok, array $data): KelompokMapelPilihan
     {
         return KeunikanDatabase::jaga(self::indeksNama(), fn (): KelompokMapelPilihan => DB::transaction(function () use ($kelompok, $data): KelompokMapelPilihan {
-            $terkunci = $this->kunciKelompokTerbuka($kelompok);
+            $terkunci = $this->kunciKelompokTerbuka($kelompok, $data['ptk_id'] ?? null, semuaKelompokMapel: true);
             $data = [...self::normalkan($data), 'semester_id' => $terkunci->semester_id, 'tingkat' => $terkunci->tingkat->value, 'mata_pelajaran_id' => $terkunci->mata_pelajaran_id];
-            $ptk = $this->kunciPtk($data['ptk_id'] ?? null);
-            KelompokMapelPilihan::query()->where('semester_id', $terkunci->semester_id)->where('mata_pelajaran_id', $terkunci->mata_pelajaran_id)->lockForUpdate()->get(['id']);
+            $ptk = is_numeric($data['ptk_id'] ?? null) ? Ptk::query()->find((int) $data['ptk_id']) : null;
 
             $validator = $this->validator($data, $terkunci->semester, $terkunci->mataPelajaran, $ptk, $terkunci, false);
             $validator->after(function (ValidatorInstance $validator) use ($data, $terkunci): void {
@@ -367,9 +372,9 @@ class KelompokMapelPilihanService
             ? $this->rombelSiswa->diTingkat($query, $kelompok->tingkat, $tahunAjaranId)
             : $this->rombelSiswa->diRombel($query, $rombelId);
 
-        return $query->orderBy('nis')->get()
+        return $this->rombelSiswa->denganRombelDi($query, $tahunAjaranId)->orderBy('nis')->get()
             ->mapWithKeys(function (Siswa $siswa) use ($tahunAjaranId): array {
-                $rombel = $this->rombelSiswa->rombelDi($siswa, $tahunAjaranId);
+                $rombel = $this->rombelSiswa->rombelTermuatDi($siswa, $tahunAjaranId);
 
                 return [(int) $siswa->getKey() => "{$siswa->nis} {$siswa->user->name}".($rombel === null ? '' : " ({$rombel->nama})")];
             })
@@ -385,6 +390,36 @@ class KelompokMapelPilihanService
         $aktif = $this->periodeAkademik->semesterAktif();
 
         return $aktif !== null && $kelompok->semester->tanggal_mulai->gte($aktif->tanggal_mulai);
+    }
+
+    /**
+     * For lists of groups: the number of active members of each group as
+     * anggota_aktif, in the same query.
+     *
+     * @param  Builder<KelompokMapelPilihan>  $query
+     * @return Builder<KelompokMapelPilihan>
+     */
+    public function denganJumlahAnggotaAktif(Builder $query): Builder
+    {
+        return $query->withCount(['anggota as anggota_aktif' => fn (Builder $anggota) => $anggota
+            ->whereHas('siswa', fn (Builder $siswa) => $siswa->where('status', StatusSiswa::Aktif->value))]);
+    }
+
+    /**
+     * For the member list of a group: how many groups of a subject of kind
+     * pilihan each member's student is in that semester, as jumlah_pilihan,
+     * in the same query.
+     *
+     * @param  Builder<AnggotaKelompokMapelPilihan>  $query
+     * @return Builder<AnggotaKelompokMapelPilihan>
+     */
+    public function denganJumlahPilihan(Builder $query): Builder
+    {
+        return $query->addSelect(['jumlah_pilihan' => AnggotaKelompokMapelPilihan::query()
+            ->from('anggota_kelompok_mapel_pilihan', 'lain')
+            ->selectRaw('count(*)')
+            ->whereColumn('lain.semester_id', 'anggota_kelompok_mapel_pilihan.semester_id')
+            ->whereColumn('lain.siswa_id', 'anggota_kelompok_mapel_pilihan.siswa_id')]);
     }
 
     /**
@@ -515,9 +550,19 @@ class KelompokMapelPilihanService
      *
      * @throws PelanggaranAturanAkademik
      */
-    private function kunciKelompokTerbuka(KelompokMapelPilihan $kelompok): KelompokMapelPilihan
+    private function kunciKelompokTerbuka(KelompokMapelPilihan $kelompok, mixed $ptkId = null, bool $semuaKelompokMapel = false): KelompokMapelPilihan
     {
         Semester::query()->whereKey($kelompok->semester_id)->sharedLock()->first(['id']);
+        MataPelajaran::query()->whereKey($kelompok->mata_pelajaran_id)->sharedLock()->first(['id']);
+
+        if ($ptkId !== null) {
+            $this->kunciPtk($ptkId);
+        }
+
+        if ($semuaKelompokMapel) {
+            KelompokMapelPilihan::query()->where('semester_id', $kelompok->semester_id)->where('mata_pelajaran_id', $kelompok->mata_pelajaran_id)->orderBy('id')->lockForUpdate()->get(['id']);
+        }
+
         $terkunci = KelompokMapelPilihan::query()->whereKey($kelompok->getKey())->lockForUpdate()->firstOrFail();
 
         if ($this->periodeAkademik->semesterAktif() === null) {
