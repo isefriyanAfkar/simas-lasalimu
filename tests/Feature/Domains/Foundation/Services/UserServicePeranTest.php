@@ -155,7 +155,7 @@ class UserServicePeranTest extends TestCase
         $operator = User::factory()->operator()->create();
 
         $this->assertRejected(
-            PelanggaranAturanPengguna::tidakBolehMencabutPeran(Peran::Operator->value),
+            PelanggaranAturanPengguna::tidakBolehMengelola(),
             fn () => $this->service()->update($operator, $operator, $this->updateData($operator, null)),
         );
 

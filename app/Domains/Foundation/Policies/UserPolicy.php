@@ -37,7 +37,7 @@ class UserPolicy
      */
     public function update(User $authUser, User $user): bool
     {
-        return $authUser->can('Update:User') && $this->userService->canManage($authUser, $user);
+        return $authUser->can('Update:User') && $this->userService->canManageAccount($authUser, $user);
     }
 
     /**
@@ -65,8 +65,7 @@ class UserPolicy
      * whoever may view that user, or that user's staff or student record. An
      * account without a staff or student record may also be seen by whoever
      * may link it on the Guru dan Staf form: allowed to create staff and to
-     * manage the account (operators cannot view users, but the form shows the
-     * photo).
+     * manage the account (the form shows the photo to whoever may link it).
      */
     public function viewFoto(User $authUser, User $user): bool
     {

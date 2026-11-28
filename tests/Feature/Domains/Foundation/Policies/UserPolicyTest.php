@@ -18,15 +18,15 @@ class UserPolicyTest extends TestCase
         $this->seed(PeranDanIzinSeeder::class);
     }
 
-    public function test_seeded_operator_is_denied_every_user_ability(): void
+    public function test_seeded_operator_views_and_updates_users_but_creates_none(): void
     {
         $operator = User::factory()->operator()->create();
         $userWithoutRole = User::factory()->create();
 
-        $this->assertFalse($operator->can('viewAny', User::class));
-        $this->assertFalse($operator->can('view', $userWithoutRole));
+        $this->assertTrue($operator->can('viewAny', User::class));
+        $this->assertTrue($operator->can('view', $userWithoutRole));
         $this->assertFalse($operator->can('create', User::class));
-        $this->assertFalse($operator->can('update', $userWithoutRole));
+        $this->assertTrue($operator->can('update', $userWithoutRole));
     }
 
     public function test_update_permission_lets_operator_update_only_users_it_may_manage(): void
@@ -35,7 +35,7 @@ class UserPolicyTest extends TestCase
         $operator->givePermissionTo('Update:User');
 
         $this->assertTrue($operator->can('update', User::factory()->create()));
-        $this->assertTrue($operator->can('update', $operator));
+        $this->assertFalse($operator->can('update', $operator));
         $this->assertFalse($operator->can('update', User::factory()->superAdmin()->create()));
         $this->assertFalse($operator->can('update', User::factory()->operator()->create()));
     }
@@ -92,14 +92,19 @@ class UserPolicyTest extends TestCase
      * record that they may manage on the Guru dan Staf form, which previews
      * its photo. Another operator's account stays closed.
      */
-    public function test_view_foto_follows_who_may_link_an_account_to_a_staff_record(): void
+    /**
+     * The seeded operator holds View:User, so it sees every photo; an
+     * account without that permission sees only what it may link.
+     */
+    public function test_view_foto_follows_who_may_view_or_link_the_account(): void
     {
         $operator = User::factory()->operator()->create();
         $tanpaRole = User::factory()->create();
         $operatorLain = User::factory()->operator()->create();
 
         $this->assertTrue($operator->can('viewFoto', $tanpaRole));
-        $this->assertFalse($operator->can('viewFoto', $operatorLain));
+        $this->assertTrue($operator->can('viewFoto', $operatorLain));
+        $this->assertFalse(User::factory()->create()->can('viewFoto', $operatorLain));
     }
 
     public function test_view_nik_follows_the_view_nik_permission(): void

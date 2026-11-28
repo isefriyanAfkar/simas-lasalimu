@@ -6,6 +6,7 @@ use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PelanggaranAturanPengguna;
 use App\Domains\Foundation\Services\UserService;
+use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Domains\People\Models\WaliMurid;
 use App\Filament\Pages\Auth\Login;
@@ -82,11 +83,51 @@ class UserResourceTest extends TestCase
         $this->assertDatabaseMissing('users', ['username' => 'wali00007']);
     }
 
-    public function test_operator_without_user_permission_gets_403_on_the_user_list(): void
+    public function test_operator_opens_the_user_list_but_not_the_create_page(): void
     {
-        $this->actingAs(User::factory()->operator()->create())
-            ->get(UserResource::getUrl('index'))
-            ->assertForbidden();
+        $this->actingAs(User::factory()->operator()->create());
+
+        $this->get(UserResource::getUrl('index'))->assertOk();
+        $this->get(UserResource::getUrl('create'))->assertForbidden();
+    }
+
+    public function test_operator_cannot_open_the_edit_page_of_a_super_admin_another_operator_or_their_own(): void
+    {
+        $operator = User::factory()->operator()->create();
+        $this->actingAs($operator);
+
+        $this->get(UserResource::getUrl('edit', ['record' => User::factory()->superAdmin()->create()]))->assertForbidden();
+        $this->get(UserResource::getUrl('edit', ['record' => User::factory()->operator()->create()]))->assertForbidden();
+        $this->get(UserResource::getUrl('edit', ['record' => $operator]))->assertForbidden();
+    }
+
+    public function test_operator_gives_a_teacher_the_petugas_role_through_the_form(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        $guru = Ptk::factory()->create()->user;
+
+        Livewire::test(EditUser::class, ['record' => $guru->getRouteKey()])
+            ->assertFormFieldExists('peran', fn (Select $field): bool => $field->getOptions() === ['petugas_presensi' => 'Petugas Presensi', 'perangkat_presensi' => 'Perangkat Presensi'])
+            ->fillForm(['peran' => 'petugas_presensi'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertEqualsCanonicalizing(['guru', 'petugas_presensi'], $guru->fresh()->getRoleNames()->all());
+    }
+
+    public function test_operator_does_not_see_row_actions_for_another_operator_or_their_own_account(): void
+    {
+        $operator = User::factory()->operator()->create();
+        $lain = User::factory()->operator()->create();
+
+        $this->actingAs($operator);
+
+        foreach ([$lain, $operator] as $akun) {
+            Livewire::test(ListUsers::class)
+                ->assertActionHidden(TestAction::make('edit')->table($akun))
+                ->assertActionHidden(TestAction::make('nonaktifkan')->table($akun))
+                ->assertActionHidden(TestAction::make('aturUlangKataSandi')->table($akun));
+        }
     }
 
     public function test_offers_no_delete_action_even_to_super_admin(): void

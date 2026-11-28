@@ -83,14 +83,14 @@ class FotoPenggunaTest extends TestCase
         $user = $this->userWithPhoto();
         $user->assignRole('operator');
 
-        $this->actingAs(User::factory()->operator()->create())
+        $this->actingAs(User::factory()->create())
             ->get(route('pengguna.foto', $user))
             ->assertForbidden();
     }
 
     /**
      * The Guru dan Staf form previews the photo of an account chosen to be
-     * linked; operators cannot view users, but may link this account.
+     * linked; whoever may link the account sees its photo.
      */
     public function test_someone_who_may_link_an_account_sees_its_photo(): void
     {

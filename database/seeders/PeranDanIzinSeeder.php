@@ -13,8 +13,9 @@ use Spatie\Permission\PermissionRegistrar;
  * roles guru and tendik, the student role siswa and the parent role wali,
  * which hold no permission and never open the admin panel) and the
  * permissions. Safe to run repeatedly.
- * The operator role deliberately receives no User permission for now except
- * ViewNik:User, every TahunAjaran and Rombel permission except Delete, and
+ * The operator role receives ViewAny, View and Update:User (Kelola Pengguna,
+ * fenced by UserService::canManageAccount: never an account holding
+ * super_admin or operator) and ViewNik:User, but no Create:User; every TahunAjaran and Rombel permission except Delete, and
  * every MataPelajaran, PenugasanMengajar, KelompokMapelPilihan, Ptk, Siswa and WaliMurid permission,
  * and every attendance calendar permission (WaktuPresensi, HariLibur,
  * PengecualianWaktuPresensi), and every permission of Petugas Presensi.
@@ -220,6 +221,9 @@ class PeranDanIzinSeeder extends Seeder
      * @var list<string>
      */
     public const array OPERATOR_PERMISSIONS = [
+        'ViewAny:User',
+        'View:User',
+        'Update:User',
         'ViewNik:User',
         ...self::PTK_PERMISSIONS,
         ...self::SISWA_PERMISSIONS,

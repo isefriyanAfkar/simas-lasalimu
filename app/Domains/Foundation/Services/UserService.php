@@ -36,7 +36,9 @@ use Spatie\Activitylog\Models\Activity;
  * - a user cannot deactivate their own account
  * - the last active super_admin cannot be deactivated or lose the super_admin role
  * - a non super_admin cannot change, (de)activate or reset the password of a
- *   super_admin or of another operator
+ *   super_admin or of another operator; in Kelola Pengguna (update,
+ *   activate, deactivate, resetPassword) not of its own operator account
+ *   either (canManageAccount): its own account goes through the Profil page
  * - a non super_admin cannot grant or take away the super_admin or operator role;
  *   an operator may grant and take away petugas_presensi and
  *   perangkat_presensi
@@ -278,7 +280,7 @@ class UserService
      */
     public function update(User $pelaku, User $user, array $data): User
     {
-        $this->ensureCanManage($pelaku, $user);
+        $this->ensureCanManageAccount($pelaku, $user);
 
         return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): User => DB::transaction(function () use ($pelaku, $user, $data): User {
             $data = $this->validateAccountData($data, $user);
@@ -376,7 +378,7 @@ class UserService
 
     public function activate(User $pelaku, User $user): User
     {
-        $this->ensureCanManage($pelaku, $user);
+        $this->ensureCanManageAccount($pelaku, $user);
 
         return DB::transaction(function () use ($pelaku, $user): User {
             if ($user->waliMurid()->exists()) {
@@ -391,7 +393,7 @@ class UserService
 
     public function deactivate(User $pelaku, User $user): User
     {
-        $this->ensureCanManage($pelaku, $user);
+        $this->ensureCanManageAccount($pelaku, $user);
 
         return DB::transaction(function () use ($pelaku, $user): User {
             $this->ensureNotLastActiveSuperAdmin($user);
@@ -411,7 +413,7 @@ class UserService
      */
     public function resetPassword(User $pelaku, User $user, string $kataSandiBaru): User
     {
-        $this->ensureCanManage($pelaku, $user);
+        $this->ensureCanManageAccount($pelaku, $user);
 
         return DB::transaction(function () use ($pelaku, $user, $kataSandiBaru): User {
             $user->update(['password' => $kataSandiBaru]);
@@ -936,6 +938,24 @@ class UserService
         }
 
         return ! ($user->hasRole(Peran::Operator->value) && ! $pelaku->is($user));
+    }
+
+    /**
+     * Whether $pelaku may change $user in Kelola Pengguna (update,
+     * activate, deactivate, reset the password): canManage(), and a non
+     * super_admin never touches an account holding super_admin or operator,
+     * its own included. An operator changes its own name, password and
+     * biodata on the Profil page (updateOwnProfile). Also used by
+     * UserPolicy::update so the screen hides what this service rejects.
+     */
+    public function canManageAccount(User $pelaku, User $user): bool
+    {
+        if ($pelaku->isSuperAdmin()) {
+            return true;
+        }
+
+        return $this->canManage($pelaku, $user)
+            && ! $user->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value]);
     }
 
     /**
@@ -1602,6 +1622,13 @@ class UserService
         $entry = $logger->log($aksi->label());
 
         return $entry instanceof Activity ? $entry : null;
+    }
+
+    private function ensureCanManageAccount(User $pelaku, User $user): void
+    {
+        if (! $this->canManageAccount($pelaku, $user)) {
+            throw PelanggaranAturanPengguna::tidakBolehMengelola();
+        }
     }
 
     private function ensureCanManage(User $pelaku, User $user): void

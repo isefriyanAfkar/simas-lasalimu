@@ -300,19 +300,19 @@ class UserBiodataResourceTest extends TestCase
             ->assertActionVisible('cariNik');
     }
 
-    public function test_tampilkan_nik_is_hidden_for_a_user_the_operator_may_not_manage(): void
+    public function test_operator_sees_tampilkan_nik_only_once_the_user_has_a_nik(): void
     {
         $operator = User::factory()->operator()->create();
-        $operator->givePermissionTo(['ViewAny:User', 'View:User', 'Update:User']);
+        $user = User::factory()->create();
         $this->actingAs($operator);
 
-        Livewire::test(EditUser::class, ['record' => $operator->getRouteKey()])
+        Livewire::test(EditUser::class, ['record' => $user->getRouteKey()])
             ->assertActionHidden('tampilkanNik');
 
-        $operator->isiNik(self::NIK);
-        $operator->save();
+        $user->isiNik(self::NIK);
+        $user->save();
 
-        Livewire::test(EditUser::class, ['record' => $operator->getRouteKey()])
+        Livewire::test(EditUser::class, ['record' => $user->getRouteKey()])
             ->assertActionVisible('tampilkanNik');
     }
 
