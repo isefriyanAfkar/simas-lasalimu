@@ -37,7 +37,11 @@ use Spatie\Activitylog\Models\Activity;
  * - the last active super_admin cannot be deactivated or lose the super_admin role
  * - a non super_admin cannot change, (de)activate or reset the password of a
  *   super_admin or of another operator
- * - a non super_admin cannot grant or take away the super_admin or operator role
+ * - a non super_admin cannot grant or take away the super_admin or operator role;
+ *   an operator may grant and take away petugas_presensi and
+ *   perangkat_presensi
+ * - perangkat_presensi (the gate laptop's account) is refused for an account
+ *   with a staff record; a teacher gets petugas_presensi instead
  * - create() and update() manage only the panel role: peran is super_admin,
  *   operator, or null (no panel access), and the key must be sent. The staff
  *   roles guru and tendik and the student role siswa are never added or
@@ -152,6 +156,8 @@ class UserService
     public const string PESAN_USERNAME_WALI = 'Username wali dibuat otomatis dan tidak bisa diubah.';
 
     public const string PESAN_PERAN_WALI = 'Akun wali hanya boleh memiliki role wali.';
+
+    public const string PESAN_PERAN_PERANGKAT = 'Role Perangkat Presensi hanya untuk akun laptop presensi, bukan akun guru atau staf. Buat akun tersendiri untuk perangkatnya.';
 
     public const string PESAN_USERNAME_DICADANGKAN = 'Username ini dicadangkan untuk akun siswa atau wali.';
 
@@ -289,6 +295,10 @@ class UserService
                 if ($peran !== null) {
                     throw ValidationException::withMessages(['peran' => self::PESAN_PERAN_SISWA]);
                 }
+            }
+
+            if ($peran === Peran::PerangkatPresensi && $user->ptk()->exists()) {
+                throw ValidationException::withMessages(['peran' => self::PESAN_PERAN_PERANGKAT]);
             }
 
             $wali = $user->waliMurid()->first();
@@ -929,13 +939,19 @@ class UserService
     }
 
     /**
-     * Panel roles are granted (and taken away) only by a super_admin. The
-     * staff roles guru and tendik may be granted by anyone allowed to manage
-     * the user; that check belongs to the caller.
+     * Panel roles are granted (and taken away) by a super_admin; an
+     * operator may grant and take away only the attendance roles
+     * (petugas_presensi, perangkat_presensi). The staff roles guru and
+     * tendik may be granted by anyone allowed to manage the user; that check
+     * belongs to the caller.
      */
     public function canGrantRole(User $pelaku, Peran $peran): bool
     {
-        return ! $peran->aksesPanel() || $pelaku->isSuperAdmin();
+        if (! $peran->aksesPanel() || $pelaku->isSuperAdmin()) {
+            return true;
+        }
+
+        return in_array($peran, Peran::peranPresensi(), true) && $pelaku->hasRole(Peran::Operator->value);
     }
 
     /**

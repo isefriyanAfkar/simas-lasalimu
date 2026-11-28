@@ -362,6 +362,22 @@ class PtkServiceTest extends TestCase
         $this->assertTrue($operator->canAccessPanel(Filament::getPanel('admin')));
     }
 
+    public function test_a_device_account_may_not_become_a_staff_record(): void
+    {
+        $perangkat = User::factory()->create(['username' => 'gerbang1']);
+        $perangkat->assignRole(Peran::PerangkatPresensi->value);
+
+        try {
+            $this->service()->create(User::factory()->superAdmin()->create(), $this->data(['akun' => 'ada', 'user_id' => $perangkat->id, 'username' => 'gerbang1', 'nik' => null]));
+            $this->fail('A device account became a staff record.');
+        } catch (ValidationException $exception) {
+            $this->assertSame([PtkService::PESAN_AKUN_PERANGKAT], $exception->errors()['user_id'] ?? null);
+        }
+
+        $this->assertSame(0, Ptk::query()->count());
+        $this->assertSame(['perangkat_presensi'], $perangkat->fresh()->getRoleNames()->all());
+    }
+
     public function test_operator_may_link_an_account_without_a_panel_role(): void
     {
         $operator = User::factory()->operator()->create();

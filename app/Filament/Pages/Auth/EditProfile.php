@@ -7,6 +7,7 @@ use App\Domains\Foundation\Services\UserService;
 use App\Filament\Resources\Users\Schemas\UserForm;
 use App\Filament\Support\GalatValidasi;
 use Filament\Auth\Pages\EditProfile as BaseEditProfile;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
@@ -26,6 +27,17 @@ use SensitiveParameter;
  */
 class EditProfile extends BaseEditProfile
 {
+    /**
+     * A device account (perangkat_presensi) has no profile to edit: its
+     * password is set and reset by an administrator in Kelola Pengguna.
+     */
+    public static function canAccess(): bool
+    {
+        $user = Filament::auth()->user();
+
+        return $user instanceof User && ! $user->adalahPerangkatPresensi();
+    }
+
     public function form(Schema $schema): Schema
     {
         return $schema

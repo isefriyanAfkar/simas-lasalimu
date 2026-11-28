@@ -4,6 +4,7 @@ namespace App\Domains\People\Services;
 
 use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Foundation\Enums\JenisKunciIdentitas;
+use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\Foundation\Services\KunciIdentitas;
@@ -65,6 +66,8 @@ class PtkService
     public const string PESAN_AKUN_SISWA = 'Pengguna ini akun siswa dan tidak bisa dihubungkan sebagai guru/staf.';
 
     public const string PESAN_AKUN_WALI = 'Pengguna ini akun wali murid dan tidak bisa dihubungkan sebagai guru/staf.';
+
+    public const string PESAN_AKUN_PERANGKAT = 'Pengguna ini akun perangkat presensi dan tidak bisa dihubungkan sebagai guru/staf.';
 
     private const int ATTEMPTS = 3;
 
@@ -309,6 +312,10 @@ class PtkService
 
         if ($user->waliMurid()->exists()) {
             return [null, self::PESAN_AKUN_WALI];
+        }
+
+        if ($user->hasRole(Peran::PerangkatPresensi->value)) {
+            return [null, self::PESAN_AKUN_PERANGKAT];
         }
 
         if (! $this->userService->canManage($pelaku, $user)) {

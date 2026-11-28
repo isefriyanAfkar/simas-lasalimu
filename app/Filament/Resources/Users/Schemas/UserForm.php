@@ -59,7 +59,7 @@ class UserForm
                             ->label('Role')
                             ->options(fn (?User $record): array => self::roleOptions($record))
                             ->placeholder('Tanpa akses panel')
-                            ->helperText('Tanpa role, pengguna tidak bisa masuk panel admin. Role guru dan tendik diatur lewat layar Guru dan Staf.'),
+                            ->helperText('Tanpa role, pengguna tidak bisa masuk panel admin. Petugas Presensi untuk akun guru yang bertugas di presensi; Perangkat Presensi hanya untuk akun laptop piket. Role guru dan tendik diatur lewat layar Guru dan Staf.'),
                         TextInput::make('password')
                             ->label('Kata sandi')
                             ->password()

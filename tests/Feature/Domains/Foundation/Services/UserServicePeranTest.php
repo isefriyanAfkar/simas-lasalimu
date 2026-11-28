@@ -32,10 +32,10 @@ class UserServicePeranTest extends TestCase
         $this->seed(PeranDanIzinSeeder::class);
     }
 
-    public function test_the_seeder_creates_the_staff_student_and_parent_roles(): void
+    public function test_the_seeder_creates_the_panel_staff_student_and_parent_roles(): void
     {
         $this->assertEqualsCanonicalizing(
-            ['super_admin', 'operator', 'guru', 'tendik', 'siswa', 'wali'],
+            ['super_admin', 'operator', 'petugas_presensi', 'perangkat_presensi', 'guru', 'tendik', 'siswa', 'wali'],
             Role::query()->pluck('name')->all(),
         );
     }
@@ -189,7 +189,7 @@ class UserServicePeranTest extends TestCase
         $superAdmin = User::factory()->superAdmin()->create();
 
         $this->assertSame(
-            ['super_admin' => 'Super Admin', 'operator' => 'Operator'],
+            ['super_admin' => 'Super Admin', 'operator' => 'Operator', 'petugas_presensi' => 'Petugas Presensi', 'perangkat_presensi' => 'Perangkat Presensi'],
             $this->service()->grantableRoleOptions($superAdmin),
         );
     }

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 use App\Domains\Foundation\Models\User;
+use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\KelolaPengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanSekolah;
 use App\Filament\Pages\RekapBebanMengajar;
@@ -19,7 +20,6 @@ use App\Filament\Resources\TahunAjarans\TahunAjaranResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Resources\WaliMurids\WaliMuridResource;
 use BezhanSalleh\FilamentShield\Resources\Roles\RoleResource;
-use Filament\Pages\Dashboard;
 use Filament\Widgets\AccountWidget;
 use Filament\Widgets\FilamentInfoWidget;
 

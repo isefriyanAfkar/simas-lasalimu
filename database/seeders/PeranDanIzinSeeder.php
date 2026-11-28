@@ -17,7 +17,9 @@ use Spatie\Permission\PermissionRegistrar;
  * ViewNik:User, every TahunAjaran and Rombel permission except Delete, and
  * every MataPelajaran, PenugasanMengajar, KelompokMapelPilihan, Ptk, Siswa and WaliMurid permission,
  * and every attendance calendar permission (WaktuPresensi, HariLibur,
- * PengecualianWaktuPresensi).
+ * PengecualianWaktuPresensi), and every permission of Petugas Presensi.
+ * Petugas Presensi holds PETUGAS_PRESENSI_PERMISSIONS only, Perangkat
+ * Presensi PERANGKAT_PRESENSI_PERMISSIONS only (synced on every run).
  */
 class PeranDanIzinSeeder extends Seeder
 {
@@ -183,6 +185,34 @@ class PeranDanIzinSeeder extends Seeder
     ];
 
     /**
+     * What a Petugas Presensi does: the kiosk (Pindai), daily attendance
+     * (manual entry is Create, a correction Update) and cards. The operator
+     * holds them too.
+     *
+     * @var list<string>
+     */
+    public const array PETUGAS_PRESENSI_PERMISSIONS = [
+        'Pindai:PresensiHarian',
+        'ViewAny:PresensiHarian',
+        'View:PresensiHarian',
+        'Create:PresensiHarian',
+        'Update:PresensiHarian',
+        'ViewAny:KartuPresensi',
+        'View:KartuPresensi',
+        'Create:KartuPresensi',
+        'Update:KartuPresensi',
+    ];
+
+    /**
+     * A Perangkat Presensi (the gate laptop) only receives scans.
+     *
+     * @var list<string>
+     */
+    public const array PERANGKAT_PRESENSI_PERMISSIONS = [
+        'Pindai:PresensiHarian',
+    ];
+
+    /**
      * Permissions the operator role holds. Deleting a school year or a rombel
      * is left to the super_admin. ViewNik:User (reveal a NIK in full, logged)
      * is used on the Guru dan Staf screen, where operators manage biodata.
@@ -208,6 +238,7 @@ class PeranDanIzinSeeder extends Seeder
         ...self::WAKTU_PRESENSI_PERMISSIONS,
         ...self::HARI_LIBUR_PERMISSIONS,
         ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS,
+        ...self::PETUGAS_PRESENSI_PERMISSIONS,
     ];
 
     public function run(): void
@@ -218,11 +249,13 @@ class PeranDanIzinSeeder extends Seeder
             Role::findOrCreate($peran->value, 'web');
         }
 
-        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS] as $permission) {
+        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS, ...self::PETUGAS_PRESENSI_PERMISSIONS] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }
 
         Role::findByName(Peran::Operator->value, 'web')->givePermissionTo(self::OPERATOR_PERMISSIONS);
+        Role::findByName(Peran::PetugasPresensi->value, 'web')->syncPermissions(self::PETUGAS_PRESENSI_PERMISSIONS);
+        Role::findByName(Peran::PerangkatPresensi->value, 'web')->syncPermissions(self::PERANGKAT_PRESENSI_PERMISSIONS);
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
     }

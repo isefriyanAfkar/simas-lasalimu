@@ -3,9 +3,14 @@
 namespace App\Domains\Foundation\Enums;
 
 /**
- * Two kinds of role:
- * - panel roles (super_admin, operator) open the admin panel and are managed
- *   in Kelola Pengguna, at most one per user;
+ * Kinds of role:
+ * - panel roles (super_admin, operator, petugas_presensi,
+ *   perangkat_presensi) open the admin panel and are managed in Kelola
+ *   Pengguna, at most one per user. petugas_presensi is given to a
+ *   teacher's own account (next to its guru role) and opens only the
+ *   attendance screens; perangkat_presensi is the account of the gate
+ *   laptop and opens only the kiosk. A staff account may hold any panel
+ *   role but perangkat_presensi;
  * - staff roles (guru, tendik) follow the staff record (PTK), never open the
  *   admin panel, and are never touched by Kelola Pengguna;
  * - the student role (siswa) follows the student record, never opens the
@@ -19,6 +24,8 @@ enum Peran: string
 {
     case SuperAdmin = 'super_admin';
     case Operator = 'operator';
+    case PetugasPresensi = 'petugas_presensi';
+    case PerangkatPresensi = 'perangkat_presensi';
     case Guru = 'guru';
     case Tendik = 'tendik';
     case Siswa = 'siswa';
@@ -29,6 +36,8 @@ enum Peran: string
         return match ($this) {
             self::SuperAdmin => 'Super Admin',
             self::Operator => 'Operator',
+            self::PetugasPresensi => 'Petugas Presensi',
+            self::PerangkatPresensi => 'Perangkat Presensi',
             self::Guru => 'Guru',
             self::Tendik => 'Tendik',
             self::Siswa => 'Siswa',
@@ -42,7 +51,7 @@ enum Peran: string
     public function aksesPanel(): bool
     {
         return match ($this) {
-            self::SuperAdmin, self::Operator => true,
+            self::SuperAdmin, self::Operator, self::PetugasPresensi, self::PerangkatPresensi => true,
             self::Guru, self::Tendik, self::Siswa, self::Wali => false,
         };
     }
@@ -73,6 +82,16 @@ enum Peran: string
     public static function peranStaf(): array
     {
         return [self::Guru, self::Tendik];
+    }
+
+    /**
+     * The panel roles of attendance, which an operator may grant too.
+     *
+     * @return list<self>
+     */
+    public static function peranPresensi(): array
+    {
+        return [self::PetugasPresensi, self::PerangkatPresensi];
     }
 
     /**
