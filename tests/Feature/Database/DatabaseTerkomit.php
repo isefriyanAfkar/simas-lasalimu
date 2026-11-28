@@ -27,7 +27,7 @@ trait DatabaseTerkomit
      *
      * @var list<string>
      */
-    protected array $exceptTables = ['kunci_identitas', 'status_kepegawaian', 'settings'];
+    protected array $exceptTables = ['kunci_identitas', 'status_kepegawaian', 'settings', 'waktu_presensi'];
 
     /**
      * Stops the test unless $koneksi is connected to a test database, as

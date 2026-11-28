@@ -151,11 +151,13 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 - Stack terkunci: PHP 8.4, Laravel 13, MariaDB 11.8, mengikuti Hostinger, Filament 5, Livewire 4, Tailwind 4,
   PHPUnit, Pint. Jangan menambah paket tanpa persetujuan.
-- Lingkup saat ini hanya fondasi: Foundation (pengguna, role, pengaturan, audit),
+- Lingkup saat ini: Foundation (pengguna, role, pengaturan, audit),
   Academic (tahun ajaran, semester, kelas, rombel, mapel, penugasan guru),
-  People (guru, siswa, wali murid). Jangan membuat tabel atau kode untuk presensi,
-  jurnal, poin, perpustakaan, atau notifikasi.
-- Struktur: app/Domains/{Foundation,Academic,People}/{Models,Services,Enums}.
+  People (guru, siswa, wali murid), dan Attendance (presensi gerbang masuk
+  dan pulang: jadwal, kalender, kartu, scan, rekap harian, laporan). Jangan
+  membuat tabel atau kode untuk presensi kegiatan, presensi kelas, jurnal,
+  poin, perpustakaan, atau notifikasi.
+- Struktur: app/Domains/{Foundation,Academic,People,Attendance}/{Models,Services,Enums}.
   Kelas pengaturan (spatie/laravel-settings) di app/Domains/Foundation/Settings;
   settings migration di database/settings.
   Tampilan Filament di app/Filament. Policy di app/Domains/{Domain}/Policies.
@@ -172,6 +174,14 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - Tahun ajaran dan semester aktif selalu dibaca lewat
   App\Domains\Academic\Services\PeriodeAkademik (tahunAjaranAktif, semesterAktif,
   dan varian AtauGagal), jangan query status_aktif sendiri.
+- Zona waktu aplikasi adalah zona waktu sekolah (Pengaturan Sekolah, WIB,
+  WITA, atau WIT), diterapkan saat boot lewat
+  PengaturanSekolahService::terapkanZonaWaktu, dengan APP_TIMEZONE sebagai
+  cadangan. Jam dan tanggal presensi selalu dibaca lewat
+  App\Domains\Attendance\Services\WaktuSekolah (sekarang, hariIni), dan jam
+  yang berlaku untuk suatu tanggal lewat JadwalPresensi::untuk. Jangan
+  menghitung jam presensi sendiri dari now() atau dari tabel
+  waktu_presensi, hari_libur, atau pengecualian_waktu_presensi.
 - Tabel yang kelak merujuk tahun_ajaran atau semester memakai restrictOnDelete,
   supaya tahun ajaran yang sudah dipakai tidak bisa terhapus.
 - Rombel siswa di tahun ajaran aktif dan anggota sebuah rombel tidak pernah

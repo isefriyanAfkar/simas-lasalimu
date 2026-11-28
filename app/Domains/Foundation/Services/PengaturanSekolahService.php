@@ -4,6 +4,7 @@ namespace App\Domains\Foundation\Services;
 
 use App\Domains\Foundation\Enums\AksiPengaturan;
 use App\Domains\Foundation\Enums\Jenjang;
+use App\Domains\Foundation\Enums\ZonaWaktu;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use BackedEnum;
@@ -23,6 +24,11 @@ use Spatie\LaravelSettings\Exceptions\MissingSettings;
  * Rules:
  * - only a super_admin may save them
  * - nama_sekolah is required when saving; npsn, when filled, is exactly 8 digits
+ * - zona_waktu is WIB, WITA or WIT (ZonaWaktu); a save without it keeps the
+ *   stored zone. After the commit the zone becomes the application's time
+ *   zone (terapkanZonaWaktu), as it does at every boot. Times stored earlier
+ *   as TIMESTAMP or DATETIME are not converted: after a zone change they
+ *   show as they were written
  * - every change is logged (log "pengaturan") with old and new values, in the
  *   same transaction as the save
  * - a logo path is accepted only if it is the current one, or lies inside
@@ -46,7 +52,7 @@ class PengaturanSekolahService
     /**
      * @var list<string>
      */
-    private const array FIELDS = ['nama_sekolah', 'npsn', 'jenjang', 'alamat', 'telepon', 'email', 'logo'];
+    private const array FIELDS = ['nama_sekolah', 'npsn', 'jenjang', 'alamat', 'telepon', 'email', 'logo', 'zona_waktu'];
 
     /**
      * @param  array<string, mixed>  $data
@@ -69,8 +75,10 @@ class PengaturanSekolahService
             $settings->fill([
                 ...$validated,
                 'jenjang' => filled($validated['jenjang']) ? Jenjang::from($validated['jenjang']) : null,
+                'zona_waktu' => $validated['zona_waktu'] === null ? $settings->zona_waktu : ZonaWaktu::from($validated['zona_waktu']),
             ]);
             $settings->save();
+            DB::afterCommit(fn () => $this->terapkanZonaWaktu());
 
             $after = $this->snapshot($settings);
             $changed = array_filter($after, fn (mixed $value, string $key): bool => $value !== $before[$key], ARRAY_FILTER_USE_BOTH);
@@ -109,15 +117,35 @@ class PengaturanSekolahService
     }
 
     /**
+     * Make the school's time zone the application's: config app.timezone
+     * (Carbon's now() and today(), the scheduler) and PHP's default zone.
+     * Called at boot (AppServiceProvider) and after a save. Before the
+     * settings table or the zone setting exists, the configured
+     * APP_TIMEZONE stays.
+     */
+    public function terapkanZonaWaktu(): void
+    {
+        $zona = $this->readSafely(fn (PengaturanSekolah $settings): ZonaWaktu => $settings->zona_waktu);
+
+        if ($zona === null) {
+            return;
+        }
+
+        config(['app.timezone' => $zona->value]);
+        date_default_timezone_set($zona->value);
+    }
+
+    /**
      * @param  array<string, mixed>  $data
-     * @return array{nama_sekolah: string, npsn: ?string, jenjang: ?string, alamat: ?string, telepon: ?string, email: ?string, logo: ?string}
+     * @return array{nama_sekolah: string, npsn: ?string, jenjang: ?string, alamat: ?string, telepon: ?string, email: ?string, logo: ?string, zona_waktu: ?string}
      */
     private function validate(array $data, ?string $currentLogo): array
     {
         $data = array_intersect_key($data, array_flip(self::FIELDS));
 
-        /** @var array{nama_sekolah: string, npsn?: ?string, jenjang?: ?string, alamat?: ?string, telepon?: ?string, email?: ?string, logo?: ?string} $validated */
+        /** @var array{nama_sekolah: string, npsn?: ?string, jenjang?: ?string, alamat?: ?string, telepon?: ?string, email?: ?string, logo?: ?string, zona_waktu?: string} $validated */
         $validated = Validator::make($data, [
+            'zona_waktu' => ['sometimes', 'required', 'string', Rule::enum(ZonaWaktu::class)],
             'nama_sekolah' => ['required', 'string', 'max:255'],
             'npsn' => ['nullable', 'string', 'regex:/^\d{8}$/'],
             'jenjang' => ['nullable', Rule::enum(Jenjang::class)],
@@ -144,6 +172,7 @@ class PengaturanSekolahService
             'telepon' => $validated['telepon'] ?? null,
             'email' => $validated['email'] ?? null,
             'logo' => $validated['logo'] ?? null,
+            'zona_waktu' => $validated['zona_waktu'] ?? null,
         ];
     }
 

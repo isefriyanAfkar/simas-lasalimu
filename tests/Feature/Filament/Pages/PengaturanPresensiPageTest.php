@@ -1,0 +1,91 @@
+<?php
+
+namespace Tests\Feature\Filament\Pages;
+
+use App\Domains\Attendance\Enums\FormatRfid;
+use App\Domains\Attendance\Enums\Hari;
+use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
+use App\Filament\Pages\KelolaPengaturanPresensi;
+use Database\Seeders\PeranDanIzinSeeder;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class PengaturanPresensiPageTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(PeranDanIzinSeeder::class);
+        Filament::setCurrentPanel('admin');
+        app()->setLocale('id');
+    }
+
+    public function test_operator_opens_the_page_and_sees_the_week_of_each_group(): void
+    {
+        $this->actingAs(User::factory()->operator()->create())
+            ->get(KelolaPengaturanPresensi::getUrl())
+            ->assertOk()
+            ->assertSeeText('Pengaturan Presensi');
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertCanSeeTableRecords(WaktuPresensi::query()->get())
+            ->assertCountTableRecords(14);
+    }
+
+    public function test_a_user_without_role_gets_403(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->get(KelolaPengaturanPresensi::getUrl())
+            ->assertForbidden();
+    }
+
+    public function test_operator_changes_the_times_of_a_day(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        $senin = $this->siswaSenin();
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->callAction(TestAction::make('ubah')->table($senin), ['hari_sekolah' => true, 'mulai_masuk' => '06:30', 'batas_masuk' => '07:00', 'mulai_pulang' => '13:30', 'batas_pulang' => '16:00'])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(['06:30:00', '07:00:00', '13:30:00', '16:00:00'], array_values($senin->refresh()->only(['mulai_masuk', 'batas_masuk', 'mulai_pulang', 'batas_pulang'])));
+    }
+
+    public function test_a_rule_broken_in_the_service_shows_on_its_field(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        $senin = $this->siswaSenin();
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->callAction(TestAction::make('ubah')->table($senin), ['hari_sekolah' => true, 'mulai_masuk' => '07:00', 'batas_masuk' => '06:00', 'mulai_pulang' => '13:30', 'batas_pulang' => '16:00'])
+            ->assertHasFormErrors(['batas_masuk']);
+
+        $this->assertSame('07:15:00', $senin->refresh()->batas_masuk);
+    }
+
+    public function test_operator_saves_the_start_date_and_the_rfid_format(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->callAction('ubahPengaturan', ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'heksadesimal'])
+            ->assertHasNoFormErrors();
+
+        app()->forgetInstance(PengaturanPresensi::class);
+        $this->assertSame('2026-12-01', app(PengaturanPresensi::class)->mulai_berlaku);
+        $this->assertSame(FormatRfid::Heksadesimal, app(PengaturanPresensi::class)->format_rfid);
+    }
+
+    private function siswaSenin(): WaktuPresensi
+    {
+        return WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Senin->value)->sole();
+    }
+}

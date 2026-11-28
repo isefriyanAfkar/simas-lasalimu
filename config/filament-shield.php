@@ -2,11 +2,14 @@
 
 declare(strict_types=1);
 use App\Domains\Foundation\Models\User;
+use App\Filament\Pages\KelolaPengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanSekolah;
 use App\Filament\Pages\RekapBebanMengajar;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
+use App\Filament\Resources\HariLiburs\HariLiburResource;
 use App\Filament\Resources\KelompokMapelPilihans\KelompokMapelPilihanResource;
 use App\Filament\Resources\MataPelajarans\MataPelajaranResource;
+use App\Filament\Resources\PengecualianWaktuPresensis\PengecualianWaktuPresensiResource;
 use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
 use App\Filament\Resources\Ptks\PtkResource;
 use App\Filament\Resources\Rombels\RombelResource;
@@ -220,6 +223,8 @@ return [
             PtkResource::class,
             SiswaResource::class,
             WaliMuridResource::class,
+            HariLiburResource::class,
+            PengecualianWaktuPresensiResource::class,
         ],
     ],
 
@@ -241,6 +246,7 @@ return [
             Dashboard::class,
             KelolaPengaturanSekolah::class,
             RekapBebanMengajar::class,
+            KelolaPengaturanPresensi::class,
         ],
     ],
 

@@ -8,6 +8,10 @@ use App\Domains\Academic\Services\MataPelajaranService;
 use App\Domains\Academic\Services\PenempatanRombelService;
 use App\Domains\Academic\Services\RombelService;
 use App\Domains\Academic\Services\TahunAjaranService;
+use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Attendance\Services\HariLiburService;
+use App\Domains\Attendance\Services\PengaturanPresensiService;
+use App\Domains\Attendance\Services\WaktuPresensiService;
 use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
@@ -92,6 +96,27 @@ class ActivityLogResourceTest extends TestCase
             ->assertTableColumnStateSet('objek', 'Pengaturan sekolah', $activity)
             ->assertTableColumnFormattedStateSet('event', 'Pengaturan sekolah diubah', $activity)
             ->assertTableColumnStateSet('rincian', 'nama_sekolah: — → SMA Negeri 1 Lasalimu', $activity);
+    }
+
+    public function test_attendance_entries_name_their_object(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin);
+        app(PengaturanPresensiService::class)->simpan($superAdmin, ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'desimal']);
+        $senin = WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', 1)->sole();
+        app(WaktuPresensiService::class)->ubah($senin, ['hari_sekolah' => true, 'mulai_masuk' => '06:00', 'batas_masuk' => '07:30', 'mulai_pulang' => '14:00', 'batas_pulang' => '17:00']);
+        $libur = app(HariLiburService::class)->tambah(['nama' => 'Hari Guru', 'tanggal_mulai' => '2026-11-25']);
+        app(HariLiburService::class)->hapus($libur);
+
+        $pengaturanLog = Activity::query()->where('event', 'pengaturan_presensi_diubah')->sole();
+        $waktuLog = Activity::query()->where('subject_type', $senin->getMorphClass())->sole();
+        $liburDihapus = Activity::query()->where('log_name', 'presensi')->where('event', 'deleted')->sole();
+
+        Livewire::test(ListActivityLogs::class)
+            ->assertTableColumnStateSet('objek', 'Pengaturan presensi', $pengaturanLog)
+            ->assertTableColumnStateSet('objek', 'Waktu presensi Siswa, Senin', $waktuLog)
+            ->assertTableColumnStateSet('rincian', 'batas_masuk: 07:15:00 → 07:30:00', $waktuLog)
+            ->assertTableColumnStateSet('objek', 'Hari Guru (2026-11-25)', $liburDihapus);
     }
 
     public function test_school_year_and_semester_entries_name_their_object(): void

@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Domains\Foundation\Policies\ActivityPolicy;
+use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Filament\Support\GalatKonkurensi;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\ParallelTesting;
@@ -27,6 +28,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Activity::class, ActivityPolicy::class);
         GalatKonkurensi::daftarkan();
         $this->folderSementaraPerProsesTest();
+        $this->app->booted(fn () => app(PengaturanSekolahService::class)->terapkanZonaWaktu());
     }
 
     /**

@@ -10,6 +10,9 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Services\AktivitasAkademik;
+use App\Domains\Attendance\Models\HariLibur;
+use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
+use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Foundation\Enums\AksiPengguna;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
@@ -141,8 +144,16 @@ class ActivityLogsTable
             return $subject->nama_lengkap;
         }
 
+        if ($subject instanceof WaktuPresensi || $subject instanceof HariLibur || $subject instanceof PengecualianWaktuPresensi) {
+            return $subject->labelLog();
+        }
+
         if ($activity->log_name === 'pengaturan') {
             return 'Pengaturan sekolah';
+        }
+
+        if ($activity->log_name === 'presensi' && $activity->subject_type === null) {
+            return 'Pengaturan presensi';
         }
 
         if ($activity->subject_type === null) {

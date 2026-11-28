@@ -15,7 +15,9 @@ use Spatie\Permission\PermissionRegistrar;
  * permissions. Safe to run repeatedly.
  * The operator role deliberately receives no User permission for now except
  * ViewNik:User, every TahunAjaran and Rombel permission except Delete, and
- * every MataPelajaran, PenugasanMengajar, KelompokMapelPilihan, Ptk, Siswa and WaliMurid permission.
+ * every MataPelajaran, PenugasanMengajar, KelompokMapelPilihan, Ptk, Siswa and WaliMurid permission,
+ * and every attendance calendar permission (WaktuPresensi, HariLibur,
+ * PengecualianWaktuPresensi).
  */
 class PeranDanIzinSeeder extends Seeder
 {
@@ -148,6 +150,39 @@ class PeranDanIzinSeeder extends Seeder
     ];
 
     /**
+     * The weekly attendance times; Update also covers the attendance
+     * settings (start date, RFID format).
+     *
+     * @var list<string>
+     */
+    public const array WAKTU_PRESENSI_PERMISSIONS = [
+        'ViewAny:WaktuPresensi',
+        'Update:WaktuPresensi',
+    ];
+
+    /**
+     * @var list<string>
+     */
+    public const array HARI_LIBUR_PERMISSIONS = [
+        'ViewAny:HariLibur',
+        'View:HariLibur',
+        'Create:HariLibur',
+        'Update:HariLibur',
+        'Delete:HariLibur',
+    ];
+
+    /**
+     * @var list<string>
+     */
+    public const array PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS = [
+        'ViewAny:PengecualianWaktuPresensi',
+        'View:PengecualianWaktuPresensi',
+        'Create:PengecualianWaktuPresensi',
+        'Update:PengecualianWaktuPresensi',
+        'Delete:PengecualianWaktuPresensi',
+    ];
+
+    /**
      * Permissions the operator role holds. Deleting a school year or a rombel
      * is left to the super_admin. ViewNik:User (reveal a NIK in full, logged)
      * is used on the Guru dan Staf screen, where operators manage biodata.
@@ -170,6 +205,9 @@ class PeranDanIzinSeeder extends Seeder
         'Update:Rombel',
         ...self::PENUGASAN_MENGAJAR_PERMISSIONS,
         ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS,
+        ...self::WAKTU_PRESENSI_PERMISSIONS,
+        ...self::HARI_LIBUR_PERMISSIONS,
+        ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS,
     ];
 
     public function run(): void
@@ -180,7 +218,7 @@ class PeranDanIzinSeeder extends Seeder
             Role::findOrCreate($peran->value, 'web');
         }
 
-        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS] as $permission) {
+        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }
 

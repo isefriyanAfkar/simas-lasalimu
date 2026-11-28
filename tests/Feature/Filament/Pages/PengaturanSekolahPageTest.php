@@ -150,6 +150,21 @@ class PengaturanSekolahPageTest extends TestCase
         $this->assertSame(1, Activity::query()->where('event', 'pengaturan_sekolah_diubah')->count());
     }
 
+    public function test_the_form_shows_and_saves_the_school_time_zone(): void
+    {
+        $this->actingAs(User::factory()->superAdmin()->create());
+
+        Livewire::test(KelolaPengaturanSekolah::class)
+            ->assertFormSet(['zona_waktu' => 'Asia/Makassar'])
+            ->fillForm(['nama_sekolah' => 'SMA Negeri 1 Lasalimu', 'zona_waktu' => 'Asia/Jayapura'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        app()->forgetInstance(PengaturanSekolah::class);
+        $this->assertSame('Asia/Jayapura', app(PengaturanSekolah::class)->zona_waktu->value);
+        $this->assertSame('Asia/Jayapura', config('app.timezone'));
+    }
+
     public function test_form_rejects_an_empty_school_name(): void
     {
         $this->actingAs(User::factory()->superAdmin()->create());

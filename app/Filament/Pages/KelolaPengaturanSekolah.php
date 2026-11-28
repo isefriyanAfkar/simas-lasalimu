@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Domains\Foundation\Enums\Jenjang;
+use App\Domains\Foundation\Enums\ZonaWaktu;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
@@ -60,6 +61,12 @@ class KelolaPengaturanSekolah extends SettingsPage
                 Select::make('jenjang')
                     ->label('Jenjang')
                     ->options(Jenjang::options()),
+                Select::make('zona_waktu')
+                    ->label('Zona waktu')
+                    ->options(ZonaWaktu::options())
+                    ->selectablePlaceholder(false)
+                    ->required()
+                    ->helperText('Dipakai untuk tanggal hari ini, jam presensi, dan jadwal tugas. Waktu yang sudah tercatat tidak dikonversi, jadi setelah zona diganti, waktu lama tampil seperti saat ditulis.'),
                 TextInput::make('telepon')
                     ->label('Telepon')
                     ->tel()

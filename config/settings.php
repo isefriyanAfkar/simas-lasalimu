@@ -1,5 +1,6 @@
 <?php
 
+use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use Spatie\LaravelData\Data;
 use Spatie\LaravelSettings\SettingsCasts\DataCast;
@@ -16,6 +17,7 @@ return [
      */
     'settings' => [
         PengaturanSekolah::class,
+        PengaturanPresensi::class,
     ],
 
     /*

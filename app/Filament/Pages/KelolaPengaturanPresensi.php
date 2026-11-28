@@ -1,0 +1,188 @@
+<?php
+
+namespace App\Filament\Pages;
+
+use App\Domains\Attendance\Enums\FormatRfid;
+use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Attendance\Services\PengaturanPresensiService;
+use App\Domains\Attendance\Services\WaktuPresensiService;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
+use App\Filament\Support\GalatValidasi;
+use BackedEnum;
+use Carbon\CarbonImmutable;
+use Filament\Actions\Action;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TimePicker;
+use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Filament\Schemas\Components\EmbeddedTable;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Concerns\InteractsWithTable;
+use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Grouping\Group;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Validation\ValidationException;
+use UnitEnum;
+
+/**
+ * The weekly attendance times of both groups (one row per group and day,
+ * each changed through WaktuPresensiService), and the attendance settings
+ * (start date, RFID reader format) through PengaturanPresensiService. Open
+ * to whoever may see the attendance times (operator, super_admin);
+ * excluded from Shield's page permissions.
+ */
+class KelolaPengaturanPresensi extends Page implements HasTable
+{
+    use InteractsWithTable;
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClock;
+
+    protected static string|UnitEnum|null $navigationGroup = 'Presensi';
+
+    protected static ?string $navigationLabel = 'Pengaturan Presensi';
+
+    protected static ?string $title = 'Pengaturan Presensi';
+
+    protected static ?string $slug = 'pengaturan-presensi';
+
+    public static function canAccess(): bool
+    {
+        $user = Filament::auth()->user();
+
+        return $user instanceof User && $user->can('viewAny', WaktuPresensi::class);
+    }
+
+    public function getSubheading(): string
+    {
+        $pengaturan = app(PengaturanPresensi::class);
+        $mulai = $pengaturan->mulai_berlaku === null
+            ? 'belum ditetapkan (penutupan hari belum berjalan)'
+            : CarbonImmutable::parse($pengaturan->mulai_berlaku)->translatedFormat('j F Y');
+
+        return "Presensi berlaku mulai: {$mulai}. Pembaca RFID: {$pengaturan->format_rfid->label()}.";
+    }
+
+    public function content(Schema $schema): Schema
+    {
+        return $schema->components([
+            EmbeddedTable::make(),
+        ]);
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('ubahPengaturan')
+                ->label('Ubah pengaturan')
+                ->icon(Heroicon::OutlinedCog6Tooth)
+                ->authorize(fn (): bool => $this->pelaku()->can('Update:WaktuPresensi'))
+                ->fillForm(fn (): array => [
+                    'mulai_berlaku' => app(PengaturanPresensi::class)->mulai_berlaku,
+                    'format_rfid' => app(PengaturanPresensi::class)->format_rfid->value,
+                ])
+                ->schema([
+                    DatePicker::make('mulai_berlaku')
+                        ->label('Presensi berlaku mulai')
+                        ->helperText('Hari sebelum tanggal ini tidak pernah ditutup dan tidak menghasilkan alpa. Kosongkan kalau presensi belum dimulai.'),
+                    Select::make('format_rfid')
+                        ->label('Format pembaca RFID')
+                        ->options(FormatRfid::options())
+                        ->selectablePlaceholder(false)
+                        ->required()
+                        ->helperText('Lihat angka yang diketik pembaca saat kartu ditempelkan ke kolom teks.'),
+                ])
+                ->action(function (array $data, Action $action): void {
+                    try {
+                        app(PengaturanPresensiService::class)->simpan($this->pelaku(), $data);
+                    } catch (ValidationException $exception) {
+                        throw GalatValidasi::prefix($exception, 'mountedActions.'.($action->getNestingIndex() ?? 0).'.data');
+                    }
+
+                    app()->forgetInstance(PengaturanPresensi::class);
+                    Notification::make()->success()->title('Pengaturan presensi disimpan')->send();
+                }),
+        ];
+    }
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(fn () => WaktuPresensi::query()->orderByRaw("kelompok = 'ptk'")->orderBy('hari'))
+            ->paginated(false)
+            ->defaultGroup(Group::make('kelompok')
+                ->label('Kelompok')
+                ->titlePrefixedWithLabel(false)
+                ->orderQueryUsing(fn (Builder $query): Builder => $query)
+                ->getTitleFromRecordUsing(fn (WaktuPresensi $record): string => $record->kelompok->label()))
+            ->groupingSettingsHidden()
+            ->columns([
+                TextColumn::make('hari')
+                    ->label('Hari')
+                    ->formatStateUsing(fn (WaktuPresensi $record): string => $record->hari->label()),
+                IconColumn::make('hari_sekolah')
+                    ->label('Hari sekolah')
+                    ->boolean(),
+                TextColumn::make('mulai_masuk')->label('Mulai masuk')->formatStateUsing(self::jam(...))->placeholder('—'),
+                TextColumn::make('batas_masuk')->label('Batas masuk')->formatStateUsing(self::jam(...))->placeholder('—'),
+                TextColumn::make('mulai_pulang')->label('Mulai pulang')->formatStateUsing(self::jam(...))->placeholder('—'),
+                TextColumn::make('batas_pulang')->label('Batas pulang')->formatStateUsing(self::jam(...))->placeholder('—'),
+            ])
+            ->recordActions([
+                Action::make('ubah')
+                    ->label('Ubah')
+                    ->icon(Heroicon::OutlinedPencilSquare)
+                    ->authorize('update')
+                    ->modalHeading(fn (WaktuPresensi $record): string => "Waktu presensi {$record->kelompok->label()}, {$record->hari->label()}")
+                    ->fillForm(fn (WaktuPresensi $record): array => [
+                        'hari_sekolah' => $record->hari_sekolah,
+                        'mulai_masuk' => $record->mulai_masuk,
+                        'batas_masuk' => $record->batas_masuk,
+                        'mulai_pulang' => $record->mulai_pulang,
+                        'batas_pulang' => $record->batas_pulang,
+                    ])
+                    ->schema([
+                        Toggle::make('hari_sekolah')
+                            ->label('Hari sekolah')
+                            ->live(),
+                        TimePicker::make('mulai_masuk')->label('Mulai masuk')->seconds(false)->helperText('Scan sebelum jam ini ditolak.')->visible(fn (Get $get): bool => (bool) $get('hari_sekolah'))->required(),
+                        TimePicker::make('batas_masuk')->label('Batas masuk')->seconds(false)->helperText('Scan sesudah jam ini dicatat terlambat.')->visible(fn (Get $get): bool => (bool) $get('hari_sekolah'))->required(),
+                        TimePicker::make('mulai_pulang')->label('Mulai pulang')->seconds(false)->helperText('Scan pulang sebelum jam ini ditolak.')->visible(fn (Get $get): bool => (bool) $get('hari_sekolah'))->required(),
+                        TimePicker::make('batas_pulang')->label('Batas pulang')->seconds(false)->helperText('Sesudah jam ini hari ditutup: yang tidak datang dicatat alpa.')->visible(fn (Get $get): bool => (bool) $get('hari_sekolah'))->required(),
+                    ])
+                    ->action(function (WaktuPresensi $record, array $data, Action $action): void {
+                        try {
+                            app(WaktuPresensiService::class)->ubah($record, $data);
+                        } catch (ValidationException $exception) {
+                            throw GalatValidasi::prefix($exception, 'mountedActions.'.($action->getNestingIndex() ?? 0).'.data');
+                        }
+
+                        Notification::make()->success()->title("Waktu presensi {$record->kelompok->label()}, {$record->hari->label()} disimpan")->send();
+                    }),
+            ]);
+    }
+
+    /**
+     * "07:15:00" → "07:15".
+     */
+    private static function jam(?string $state): ?string
+    {
+        return $state === null ? null : substr($state, 0, 5);
+    }
+
+    private function pelaku(): User
+    {
+        /** @var User $pelaku */
+        $pelaku = Filament::auth()->user();
+
+        return $pelaku;
+    }
+}

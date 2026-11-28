@@ -1,0 +1,81 @@
+<?php
+
+namespace App\Domains\Attendance\Services;
+
+use App\Domains\Attendance\Enums\AksiPresensi;
+use App\Domains\Attendance\Enums\FormatRfid;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * The only place that writes the attendance settings
+ * (App\Domains\Foundation\Settings\PengaturanPresensi).
+ *
+ * Rules:
+ * - only a user with Update:WaktuPresensi (operator, and super_admin
+ *   through Gate::before) may save them
+ * - mulai_berlaku is empty or a Y-m-d date
+ * - format_rfid is desimal or heksadesimal
+ * - a change is logged (log "presensi", event pengaturan_presensi_diubah)
+ *   with old and new values, in the same transaction; a save without
+ *   changes logs nothing
+ */
+class PengaturanPresensiService
+{
+    /**
+     * @param  array<string, mixed>  $data
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function simpan(User $pelaku, array $data): PengaturanPresensi
+    {
+        if (! $pelaku->can('Update:WaktuPresensi')) {
+            throw new AuthorizationException('Anda tidak boleh mengubah pengaturan presensi.');
+        }
+
+        /** @var array{mulai_berlaku?: string|null, format_rfid: string} $valid */
+        $valid = Validator::make($data, [
+            'mulai_berlaku' => ['nullable', 'date_format:Y-m-d'],
+            'format_rfid' => ['required', 'string', Rule::enum(FormatRfid::class)],
+        ], [], ['mulai_berlaku' => 'mulai berlaku', 'format_rfid' => 'format pembaca RFID'])->validate();
+
+        return DB::transaction(function () use ($pelaku, $valid): PengaturanPresensi {
+            $pengaturan = app(PengaturanPresensi::class);
+            $sebelum = $this->snapshot($pengaturan);
+
+            $pengaturan->mulai_berlaku = filled($valid['mulai_berlaku'] ?? null) ? (string) $valid['mulai_berlaku'] : null;
+            $pengaturan->format_rfid = FormatRfid::from($valid['format_rfid']);
+            $pengaturan->save();
+
+            $sesudah = $this->snapshot($pengaturan);
+            $berubah = array_filter($sesudah, fn (?string $nilai, string $kunci): bool => $nilai !== $sebelum[$kunci], ARRAY_FILTER_USE_BOTH);
+
+            if ($berubah !== []) {
+                activity('presensi')
+                    ->causedBy($pelaku)
+                    ->event(AksiPresensi::PengaturanDiubah->value)
+                    ->withChanges(['attributes' => $berubah, 'old' => array_intersect_key($sebelum, $berubah)])
+                    ->log(AksiPresensi::PengaturanDiubah->label());
+            }
+
+            return $pengaturan;
+        });
+    }
+
+    /**
+     * @return array{mulai_berlaku: string|null, format_rfid: string}
+     */
+    private function snapshot(PengaturanPresensi $pengaturan): array
+    {
+        return [
+            'mulai_berlaku' => $pengaturan->mulai_berlaku,
+            'format_rfid' => $pengaturan->format_rfid->value,
+        ];
+    }
+}
