@@ -8,6 +8,7 @@ use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\AnggotaKelompokMapelPilihan;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
@@ -319,6 +320,38 @@ class KelompokMapelPilihanService
             ->pluck('kelompok_id');
 
         return KelompokMapelPilihan::query()->whereKey($kelompokId)->orderBy('nama')->pluck('nama')->all();
+    }
+
+    /**
+     * For RombelService, inside its transaction after it locked the rombel
+     * rows: how many of the rombel's students (those who left included,
+     * read through RombelSiswa) are in a group of an open semester (the
+     * active one or later) of the rombel's school year, and the names of
+     * those groups. Read under a shared lock on the memberships; the groups'
+     * rows are not locked. Without an active semester nobody counts.
+     *
+     * @return array{jumlah_siswa: int, kelompok: list<string>}
+     */
+    public function keanggotaanTerbukaRombelTerkunci(Rombel $rombel): array
+    {
+        $aktif = $this->periodeAkademik->semesterAktif();
+
+        if ($aktif === null) {
+            return ['jumlah_siswa' => 0, 'kelompok' => []];
+        }
+
+        $anggota = AnggotaKelompokMapelPilihan::query()
+            ->whereIn('siswa_id', $this->rombelSiswa->queryAnggota($rombel)->reorder()->select('penempatan_rombel.siswa_id'))
+            ->whereIn('semester_id', Semester::query()->select('id')
+                ->where('tahun_ajaran_id', $rombel->tahun_ajaran_id)
+                ->whereDate('tanggal_mulai', '>=', $aktif->tanggal_mulai->toDateString()))
+            ->sharedLock()
+            ->get(['siswa_id', 'kelompok_id']);
+
+        return [
+            'jumlah_siswa' => $anggota->pluck('siswa_id')->unique()->count(),
+            'kelompok' => KelompokMapelPilihan::query()->whereKey($anggota->pluck('kelompok_id')->unique()->all())->orderBy('nama')->pluck('nama')->all(),
+        ];
     }
 
     /**

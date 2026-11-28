@@ -413,6 +413,32 @@ class KelompokMapelPilihanServiceTest extends TestCase
         $this->assertSame(['semester', 'mata_pelajaran', 'ptk', 'kelompok_mapel_pilihan', 'anggota_kelompok_mapel_pilihan'], array_values(array_unique($terkunci)));
     }
 
+    public function test_the_tingkat_of_a_rombel_whose_students_are_in_groups_stays(): void
+    {
+        $bio = $this->service()->buat($this->operator, $this->data(['nama' => 'BIO 1']));
+        $kim = $this->service()->buat($this->operator, $this->data(['nama' => 'KIM 1', 'mata_pelajaran_id' => $this->kimia->id]));
+        $budi = $this->siswa('Budi', $this->xia);
+        $this->service()->tambahAnggota($this->operator, $bio, $budi);
+        $this->service()->tambahAnggota($this->operator, $kim, $budi);
+        $this->service()->tambahAnggota($this->operator, $kim, $this->siswa('Citra', $this->xia));
+        $this->siswa('Dewi', $this->xia);
+        $this->siswa('Eko', $this->xib);
+        $rombel = app(RombelService::class);
+
+        try {
+            $rombel->update($this->xia, ['tahun_ajaran_id' => $this->tahunAjaran->id, 'tingkat' => 10, 'penanda' => 'C', 'kapasitas' => null]);
+            $this->fail('The tingkat of a rombel with group members was changed.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['2 siswa XI-A masih anggota kelompok BIO 1, KIM 1. Keluarkan dulu dari kelompoknya.'], $exception->errors()['tingkat']);
+        }
+
+        $this->assertSame(Tingkat::XI, $this->xia->fresh()->tingkat);
+
+        $rombel->update($this->xia, ['tahun_ajaran_id' => $this->tahunAjaran->id, 'tingkat' => 11, 'penanda' => 'D', 'kapasitas' => 36]);
+        $rombel->update($this->xib, ['tahun_ajaran_id' => $this->tahunAjaran->id, 'tingkat' => 12, 'penanda' => 'B', 'kapasitas' => null]);
+        $this->assertSame(['XI-D', Tingkat::XII], [$this->xia->fresh()->nama, $this->xib->fresh()->tingkat]);
+    }
+
     public function test_a_school_year_with_groups_cannot_be_deleted(): void
     {
         $lain = $this->tahunAjaran('2027/2028');

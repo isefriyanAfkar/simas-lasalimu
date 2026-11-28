@@ -45,7 +45,10 @@ class RombelService
 
     public const string PESAN_PENANDA = 'Penanda rombel harus 1 sampai 3 huruf atau angka, misalnya A atau 1.';
 
-    public function __construct(private RombelSiswa $rombelSiswa) {}
+    public function __construct(
+        private RombelSiswa $rombelSiswa,
+        private KelompokMapelPilihanService $kelompokMapelPilihan,
+    ) {}
 
     /**
      * Two first saves into an empty table can deadlock on the gap lock; the
@@ -208,7 +211,9 @@ class RombelService
     /**
      * A rombel with placements, teaching assignments or a homeroom history
      * keeps its school year (they copy it; a foreign key on both columns
-     * refuses the change too), and its
+     * refuses the change too); its tingkat stays while any of its students is
+     * in a group of a subject of kind pilihan for an open semester (the
+     * group belongs to that tingkat); and its
      * capacity may not drop below its active students. Runs with the rombel
      * rows locked, and every placement locks its rombel row first. Both
      * counts are locking reads, so they see the latest committed rows
@@ -236,6 +241,16 @@ class RombelService
 
                     break;
                 }
+            }
+        }
+
+        $tingkat = $data['tingkat'] ?? null;
+
+        if (! $validator->errors()->has('tingkat') && is_numeric($tingkat) && (int) $tingkat !== $rombel->tingkat->value) {
+            $keanggotaan = $this->kelompokMapelPilihan->keanggotaanTerbukaRombelTerkunci($rombel);
+
+            if ($keanggotaan['jumlah_siswa'] > 0) {
+                $validator->errors()->add('tingkat', "{$keanggotaan['jumlah_siswa']} siswa {$rombel->nama} masih anggota kelompok ".implode(', ', $keanggotaan['kelompok']).'. Keluarkan dulu dari kelompoknya.');
             }
         }
 
