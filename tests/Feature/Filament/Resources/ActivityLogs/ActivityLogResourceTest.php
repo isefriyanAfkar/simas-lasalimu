@@ -10,6 +10,7 @@ use App\Domains\Academic\Services\RombelService;
 use App\Domains\Academic\Services\TahunAjaranService;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\HariLiburService;
+use App\Domains\Attendance\Services\KartuPresensiService;
 use App\Domains\Attendance\Services\PengaturanPresensiService;
 use App\Domains\Attendance\Services\WaktuPresensiService;
 use App\Domains\Foundation\Enums\Jenjang;
@@ -117,6 +118,19 @@ class ActivityLogResourceTest extends TestCase
             ->assertTableColumnStateSet('objek', 'Waktu presensi Siswa, Senin', $waktuLog)
             ->assertTableColumnStateSet('rincian', 'batas_masuk: 07:15:00 → 07:30:00', $waktuLog)
             ->assertTableColumnStateSet('objek', 'Hari Guru (2026-11-25)', $liburDihapus);
+    }
+
+    public function test_card_entries_name_the_card_and_its_holder(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin);
+        $siswa = Siswa::factory()->create(['nis' => '2026000123']);
+        $siswa->user->update(['name' => 'Budi Santoso']);
+        app(KartuPresensiService::class)->tambah($superAdmin, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0012345678']);
+        $dibuat = Activity::query()->where('log_name', 'presensi')->where('event', 'created')->sole();
+
+        Livewire::test(ListActivityLogs::class)
+            ->assertTableColumnStateSet('objek', 'Kartu RFID BC614E milik Budi Santoso (NIS 2026000123)', $dibuat);
     }
 
     public function test_school_year_and_semester_entries_name_their_object(): void

@@ -8,6 +8,7 @@ use App\Filament\Pages\KelolaPengaturanSekolah;
 use App\Filament\Pages\RekapBebanMengajar;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
 use App\Filament\Resources\HariLiburs\HariLiburResource;
+use App\Filament\Resources\KartuPresensis\KartuPresensiResource;
 use App\Filament\Resources\KelompokMapelPilihans\KelompokMapelPilihanResource;
 use App\Filament\Resources\MataPelajarans\MataPelajaranResource;
 use App\Filament\Resources\PengecualianWaktuPresensis\PengecualianWaktuPresensiResource;
@@ -225,6 +226,7 @@ return [
             WaliMuridResource::class,
             HariLiburResource::class,
             PengecualianWaktuPresensiResource::class,
+            KartuPresensiResource::class,
         ],
     ],
 

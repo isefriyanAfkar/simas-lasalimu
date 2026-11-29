@@ -9,11 +9,15 @@ namespace App\Domains\Attendance\Enums;
 enum AksiPresensi: string
 {
     case PengaturanDiubah = 'pengaturan_presensi_diubah';
+    case KartuDinonaktifkan = 'kartu_dinonaktifkan';
+    case KartuDiganti = 'kartu_diganti';
 
     public function label(): string
     {
         return match ($this) {
             self::PengaturanDiubah => 'Pengaturan presensi diubah',
+            self::KartuDinonaktifkan => 'Kartu presensi dinonaktifkan',
+            self::KartuDiganti => 'Kartu presensi diganti',
         };
     }
 }

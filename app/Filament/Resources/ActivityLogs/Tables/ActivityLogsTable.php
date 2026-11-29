@@ -11,6 +11,7 @@ use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Services\AktivitasAkademik;
 use App\Domains\Attendance\Models\HariLibur;
+use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Foundation\Enums\AksiPengguna;
@@ -55,7 +56,7 @@ class ActivityLogsTable
                 'causer',
                 'subject' => function (Relation $relation): void {
                     if ($relation instanceof MorphTo) {
-                        $relation->morphWith([Semester::class => ['tahunAjaran'], Rombel::class => ['tahunAjaran'], Ptk::class => ['user'], Siswa::class => ['user'], WaliMurid::class => ['user']]);
+                        $relation->morphWith([Semester::class => ['tahunAjaran'], Rombel::class => ['tahunAjaran'], Ptk::class => ['user'], Siswa::class => ['user'], WaliMurid::class => ['user'], KartuPresensi::class => ['siswa.user', 'ptk.user']]);
                     }
                 },
             ]))
@@ -144,7 +145,7 @@ class ActivityLogsTable
             return $subject->nama_lengkap;
         }
 
-        if ($subject instanceof WaktuPresensi || $subject instanceof HariLibur || $subject instanceof PengecualianWaktuPresensi) {
+        if ($subject instanceof WaktuPresensi || $subject instanceof HariLibur || $subject instanceof PengecualianWaktuPresensi || $subject instanceof KartuPresensi) {
             return $subject->labelLog();
         }
 

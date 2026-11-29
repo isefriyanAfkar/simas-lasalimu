@@ -5,6 +5,7 @@ namespace Tests\Feature\Filament;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
+use App\Filament\Resources\KartuPresensis\KartuPresensiResource;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -47,7 +48,17 @@ class AksesPanelPresensiTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_a_petugas_opens_the_dashboard_and_the_profile_but_no_master_data(): void
+    /**
+     * The attendance screens a Petugas Presensi works in; every other
+     * resource stays closed.
+     *
+     * @var list<class-string>
+     */
+    private const array RESOURCE_PETUGAS = [
+        KartuPresensiResource::class,
+    ];
+
+    public function test_a_petugas_opens_the_dashboard_the_profile_and_the_attendance_screens_but_no_master_data(): void
     {
         $guru = Ptk::factory()->create()->user;
         $guru->assignRole(Peran::PetugasPresensi->value);
@@ -57,7 +68,7 @@ class AksesPanelPresensiTest extends TestCase
         $this->get(Filament::getPanel('admin')->getProfileUrl())->assertOk();
 
         foreach (Filament::getPanel('admin')->getResources() as $resource) {
-            $this->get($resource::getUrl('index'))->assertForbidden();
+            $this->get($resource::getUrl('index'))->assertStatus(in_array($resource, self::RESOURCE_PETUGAS, true) ? 200 : 403);
         }
     }
 
