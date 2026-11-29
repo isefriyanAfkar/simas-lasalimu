@@ -3,9 +3,11 @@
 namespace Tests\Feature\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\FormatRfid;
+use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Services\PengaturanPresensiService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -24,6 +26,14 @@ class PengaturanPresensiServiceTest extends TestCase
 
         $this->seed(PeranDanIzinSeeder::class);
         app()->setLocale('id');
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Makassar'));
+    }
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
     }
 
     public function test_attendance_starts_with_no_start_date_and_decimal_rfid_readers(): void
@@ -94,6 +104,58 @@ class PengaturanPresensiServiceTest extends TestCase
         $this->expectException(AuthorizationException::class);
 
         $this->service()->simpan(User::factory()->create(), ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'desimal']);
+    }
+
+    public function test_the_start_date_cannot_be_before_today(): void
+    {
+        $operator = User::factory()->operator()->create();
+
+        try {
+            $this->service()->simpan($operator, ['mulai_berlaku' => '2026-11-30', 'format_rfid' => 'desimal']);
+            $this->fail('A start date in the past was saved.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['mulai_berlaku' => ['Presensi berlaku mulai tidak boleh sebelum hari ini (2026-12-01).']], $exception->errors());
+        }
+
+        $this->assertNull($this->segar()->mulai_berlaku);
+        $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'desimal']);
+        $this->assertSame('2026-12-01', $this->segar()->mulai_berlaku);
+    }
+
+    public function test_a_start_date_already_past_is_kept_when_other_settings_change(): void
+    {
+        $this->aturMulai('2026-11-02');
+
+        $this->service()->simpan(User::factory()->operator()->create(), ['mulai_berlaku' => '2026-11-02', 'format_rfid' => 'heksadesimal']);
+
+        $this->assertSame(['2026-11-02', FormatRfid::Heksadesimal], [$this->segar()->mulai_berlaku, $this->segar()->format_rfid]);
+    }
+
+    public function test_the_start_date_cannot_be_moved_earlier_once_a_day_is_closed(): void
+    {
+        $operator = User::factory()->operator()->create();
+        $this->aturMulai('2026-12-12');
+        $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-10', 'format_rfid' => 'desimal']);
+        $this->assertSame('2026-12-10', $this->segar()->mulai_berlaku);
+        PenutupanPresensi::query()->create(['tanggal' => '2026-11-20', 'kelompok' => 'siswa', 'hari_sekolah' => true, 'jumlah_alpa' => 0, 'jumlah_tanpa_pulang' => 0, 'ditutup_pada' => '2026-11-20 17:01:00']);
+
+        try {
+            $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-05', 'format_rfid' => 'desimal']);
+            $this->fail('The start date was moved earlier.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['mulai_berlaku' => ['Presensi berlaku mulai tidak boleh dimundurkan karena sudah ada hari presensi yang ditutup. Untuk hari yang terlewat, isi presensi manual.']], $exception->errors());
+        }
+
+        $this->assertSame('2026-12-10', $this->segar()->mulai_berlaku);
+        $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-15', 'format_rfid' => 'desimal']);
+        $this->assertSame('2026-12-15', $this->segar()->mulai_berlaku);
+    }
+
+    private function aturMulai(string $tanggal): void
+    {
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->mulai_berlaku = $tanggal;
+        $pengaturan->save();
     }
 
     private function segar(): PengaturanPresensi

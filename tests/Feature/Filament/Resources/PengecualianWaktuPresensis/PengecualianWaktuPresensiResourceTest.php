@@ -4,6 +4,7 @@ namespace Tests\Feature\Filament\Resources\PengecualianWaktuPresensis;
 
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
+use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Foundation\Models\User;
 use App\Filament\Resources\PengecualianWaktuPresensis\Pages\CreatePengecualianWaktuPresensi;
 use App\Filament\Resources\PengecualianWaktuPresensis\Pages\EditPengecualianWaktuPresensi;
@@ -89,6 +90,19 @@ class PengecualianWaktuPresensiResourceTest extends TestCase
 
         Livewire::test(ListPengecualianWaktuPresensis::class)
             ->callAction(TestAction::make('hapus')->table($pengecualian));
+
+        $this->assertSame(0, PengecualianWaktuPresensi::query()->count());
+    }
+
+    public function test_an_exception_refused_for_a_closed_day_shows_as_a_notification(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        PenutupanPresensi::query()->create(['tanggal' => '2026-12-05', 'kelompok' => 'siswa', 'hari_sekolah' => false, 'jumlah_alpa' => 0, 'jumlah_tanpa_pulang' => 0, 'ditutup_pada' => '2026-12-07 06:00:00']);
+
+        Livewire::test(CreatePengecualianWaktuPresensi::class)
+            ->fillForm([...$this->dataSah(), 'tanggal' => '2026-12-05', 'kelompok' => 'siswa'])
+            ->call('create')
+            ->assertNotified('Presensi Siswa tanggal 2026-12-05 sudah ditutup sebagai hari tanpa sekolah, jadi tidak bisa dijadikan hari sekolah lagi. Kalau memang ada sekolah pada tanggal itu, isi presensi manual.');
 
         $this->assertSame(0, PengecualianWaktuPresensi::query()->count());
     }

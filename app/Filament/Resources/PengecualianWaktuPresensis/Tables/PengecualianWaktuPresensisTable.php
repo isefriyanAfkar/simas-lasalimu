@@ -4,6 +4,7 @@ namespace App\Filament\Resources\PengecualianWaktuPresensis\Tables;
 
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
+use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\PengecualianWaktuPresensiService;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -54,7 +55,13 @@ class PengecualianWaktuPresensisTable
                     ->requiresConfirmation()
                     ->authorize('delete')
                     ->action(function (PengecualianWaktuPresensi $record): void {
-                        app(PengecualianWaktuPresensiService::class)->hapus($record);
+                        try {
+                            app(PengecualianWaktuPresensiService::class)->hapus($record);
+                        } catch (PelanggaranAturanPresensi $exception) {
+                            Notification::make()->danger()->title($exception->getMessage())->send();
+
+                            return;
+                        }
 
                         Notification::make()->success()->title('Pengecualian jam dihapus')->send();
                     }),

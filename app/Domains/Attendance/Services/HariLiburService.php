@@ -4,6 +4,7 @@ namespace App\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\HariLibur;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -21,43 +22,94 @@ use Illuminate\Validation\ValidationException;
  * - holidays may overlap; JadwalPresensi only asks whether a date falls in
  *   any of them
  *
- * A holiday never produces an absence. Changes are logged by the model's
- * LogsActivity trait (log "presensi"), with the holiday's label kept for
- * when it is deleted.
+ * A holiday never produces an absence. For days already closed, every
+ * change goes through PenutupanPresensiService::sesuaikanHariTertutup in
+ * the same transaction: a holiday added over closed school days removes
+ * their automatic absences; deleting or shortening a holiday over a closed
+ * day is refused (PelanggaranAturanPresensi). Changes are logged by the
+ * model's LogsActivity trait (log "presensi"), with the holiday's label
+ * kept for when it is deleted.
  */
 class HariLiburService
 {
+    public function __construct(private PenutupanPresensiService $penutupan) {}
+
     /**
      * @param  array<string, mixed>  $data
      *
      * @throws ValidationException
+     * @throws PelanggaranAturanPresensi
      */
     public function tambah(array $data): HariLibur
     {
         $valid = $this->validasi($data);
 
-        return DB::transaction(fn (): HariLibur => HariLibur::create($valid));
+        return DB::transaction(function () use ($valid): HariLibur {
+            $libur = HariLibur::create($valid);
+            $this->sesuaikan($libur, [$libur]);
+
+            return $libur;
+        });
     }
 
     /**
      * @param  array<string, mixed>  $data
      *
      * @throws ValidationException
+     * @throws PelanggaranAturanPresensi
      */
     public function ubah(HariLibur $hariLibur, array $data): HariLibur
     {
         $valid = $this->validasi($data);
 
         return DB::transaction(function () use ($hariLibur, $valid): HariLibur {
-            HariLibur::query()->lockForUpdate()->findOrFail($hariLibur->getKey())->update($valid);
+            $terkunci = HariLibur::query()->lockForUpdate()->findOrFail($hariLibur->getKey());
+            $sebelum = clone $terkunci;
+            $terkunci->update($valid);
+            $this->sesuaikan($terkunci, [$sebelum, $terkunci]);
 
             return $hariLibur->refresh();
         });
     }
 
+    /**
+     * @throws PelanggaranAturanPresensi
+     */
     public function hapus(HariLibur $hariLibur): void
     {
-        DB::transaction(fn () => HariLibur::query()->lockForUpdate()->findOrFail($hariLibur->getKey())->delete());
+        DB::transaction(function () use ($hariLibur): void {
+            $terkunci = HariLibur::query()->lockForUpdate()->findOrFail($hariLibur->getKey());
+            $terkunci->delete();
+            $this->sesuaikan($terkunci, [$terkunci]);
+        });
+    }
+
+    /**
+     * Every date and group the holidays in $rentang cover (before and after
+     * a change), handed to the closing service.
+     *
+     * @param  list<HariLibur>  $rentang
+     *
+     * @throws PelanggaranAturanPresensi
+     */
+    private function sesuaikan(HariLibur $libur, array $rentang): void
+    {
+        $tanggal = [];
+        $kelompok = [];
+
+        foreach ($rentang as $satu) {
+            $sampai = $satu->tanggal_selesai->toDateString();
+
+            for ($hari = CarbonImmutable::parse($satu->tanggal_mulai->toDateString()); $hari->toDateString() <= $sampai; $hari = $hari->addDay()) {
+                $tanggal[] = $hari->toDateString();
+            }
+
+            foreach ($satu->kelompok === null ? KelompokPresensi::cases() : [$satu->kelompok] as $untuk) {
+                $kelompok[$untuk->value] = $untuk;
+            }
+        }
+
+        $this->penutupan->sesuaikanHariTertutup($libur, array_values(array_unique($tanggal)), array_values($kelompok));
     }
 
     /**

@@ -92,7 +92,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                 ->schema([
                     DatePicker::make('mulai_berlaku')
                         ->label('Presensi berlaku mulai')
-                        ->helperText('Hari sebelum tanggal ini tidak pernah ditutup dan tidak menghasilkan alpa. Kosongkan kalau presensi belum dimulai.'),
+                        ->helperText('Hari sebelum tanggal ini tidak pernah ditutup dan tidak menghasilkan alpa. Tidak boleh sebelum hari ini, dan tidak bisa dimundurkan setelah ada hari yang ditutup. Kosongkan kalau presensi belum dimulai.'),
                     Select::make('format_rfid')
                         ->label('Format pembaca RFID')
                         ->options(FormatRfid::options())

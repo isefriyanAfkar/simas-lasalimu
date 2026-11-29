@@ -5,6 +5,7 @@ namespace App\Domains\Attendance\Services;
 use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\Academic\Services\RombelSiswa;
+use App\Domains\Attendance\Enums\AksiPresensi;
 use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Enums\JenisKejadianPresensi;
 use App\Domains\Attendance\Enums\KelompokPresensi;
@@ -16,6 +17,8 @@ use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -44,6 +47,9 @@ use Illuminate\Support\Facades\DB;
  * - every new absence is announced with PresensiTercatat (alpa) after the
  *   commit
  * The status used is the one at closing time, not on the date caught up.
+ *
+ * A holiday or a time exception changed later for a closed day is brought in
+ * line by sesuaikanHariTertutup.
  * Students, staff and placements are read without locks, and no identity
  * lock is taken.
  */
@@ -104,6 +110,84 @@ class PenutupanPresensiService
         }
 
         return $hasil;
+    }
+
+    /**
+     * Called by the holiday and time exception services inside their own
+     * transaction, after the change is written, with every date and group it
+     * touched (before and after the change). For each of those days already
+     * closed, compares the closing with the schedule now (JadwalPresensi):
+     * - closed as a school day and now without school (a holiday added, an
+     *   exception of a weekend removed): the automatic absences of that day
+     *   and group are deleted, the closing becomes a day without school, and
+     *   the deletion is logged (log "presensi", event alpa_otomatis_dihapus)
+     *   on $penyebab. Absences entered manually or by correction, and every
+     *   other record, stay
+     * - closed without school and now a school day (a holiday deleted or
+     *   shortened, an exception for a closed weekend): refused, since nobody
+     *   was made absent that day; a petugas enters the records manually
+     *   instead. Throwing rolls the caller's change back
+     *
+     * @param  list<string>  $tanggal  Y-m-d
+     * @param  list<KelompokPresensi>  $kelompok
+     *
+     * @throws PelanggaranAturanPresensi
+     */
+    public function sesuaikanHariTertutup(Model $penyebab, array $tanggal, array $kelompok): void
+    {
+        if ($tanggal === [] || $kelompok === []) {
+            return;
+        }
+
+        DB::transaction(function () use ($penyebab, $tanggal, $kelompok): void {
+            $tertutup = PenutupanPresensi::query()
+                ->whereIn('tanggal', array_values(array_unique($tanggal)))
+                ->whereIn('kelompok', array_map(fn (KelompokPresensi $satu): string => $satu->value, $kelompok))
+                ->orderBy('tanggal')
+                ->orderByDesc('kelompok')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($tertutup as $hari) {
+                $tanggalHari = $hari->tanggal->toDateString();
+                $hariSekolah = $this->jadwalPresensi->untuk($hari->kelompok, $tanggalHari)->hariSekolah();
+
+                if (! $hari->hari_sekolah && $hariSekolah) {
+                    throw PelanggaranAturanPresensi::hariTertutupJadiHariSekolah($tanggalHari, $hari->kelompok);
+                }
+
+                if ($hari->hari_sekolah && ! $hariSekolah) {
+                    $this->hapusAlpaOtomatis($penyebab, $hari);
+                }
+            }
+        });
+    }
+
+    private function hapusAlpaOtomatis(Model $penyebab, PenutupanPresensi $hari): void
+    {
+        $tanggal = $hari->tanggal->toDateString();
+        $ids = PresensiHarian::query()
+            ->where('tanggal', $tanggal)
+            ->where('kelompok', $hari->kelompok->value)
+            ->where('status', StatusPresensi::Alpa->value)
+            ->where('sumber', SumberPresensi::Otomatis->value)
+            ->whereNotExists(fn (QueryBuilder $query): QueryBuilder => $query->from('scan_presensi')->whereColumn('scan_presensi.presensi_harian_id', 'presensi_harian.id'))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->pluck('id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
+
+        PresensiHarian::query()->whereKey($ids)->delete();
+        $hari->update(['hari_sekolah' => false, 'jumlah_alpa' => 0]);
+
+        if ($ids !== []) {
+            activity('presensi')
+                ->performedOn($penyebab)
+                ->event(AksiPresensi::AlpaOtomatisDihapus->value)
+                ->withProperties(['tanggal' => $tanggal, 'kelompok' => $hari->kelompok->value, 'jumlah' => count($ids), 'presensi_harian_id' => $ids])
+                ->log(AksiPresensi::AlpaOtomatisDihapus->label());
+        }
     }
 
     /**

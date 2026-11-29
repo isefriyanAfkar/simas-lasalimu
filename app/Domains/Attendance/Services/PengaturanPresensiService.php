@@ -4,6 +4,7 @@ namespace App\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\AksiPresensi;
 use App\Domains\Attendance\Enums\FormatRfid;
+use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -19,7 +20,10 @@ use Illuminate\Validation\ValidationException;
  * Rules:
  * - only a user with Update:WaktuPresensi (operator, and super_admin
  *   through Gate::before) may save them
- * - mulai_berlaku is empty or a Y-m-d date
+ * - mulai_berlaku is empty or a Y-m-d date; a new one is not before today
+ *   (WaktuSekolah), and once any day is closed it is not moved earlier, so
+ *   the closing never makes past days absent at once. A date already past
+ *   is kept as it is when other settings change
  * - format_rfid is desimal or heksadesimal
  * - a change is logged (log "presensi", event pengaturan_presensi_diubah)
  *   with old and new values, in the same transaction; a save without
@@ -49,7 +53,10 @@ class PengaturanPresensiService
             $pengaturan = app(PengaturanPresensi::class);
             $sebelum = $this->snapshot($pengaturan);
 
-            $pengaturan->mulai_berlaku = filled($valid['mulai_berlaku'] ?? null) ? (string) $valid['mulai_berlaku'] : null;
+            $mulaiBerlaku = filled($valid['mulai_berlaku'] ?? null) ? (string) $valid['mulai_berlaku'] : null;
+            $this->periksaMulaiBerlaku($pengaturan->mulai_berlaku, $mulaiBerlaku);
+
+            $pengaturan->mulai_berlaku = $mulaiBerlaku;
             $pengaturan->format_rfid = FormatRfid::from($valid['format_rfid']);
             $pengaturan->save();
 
@@ -66,6 +73,26 @@ class PengaturanPresensiService
 
             return $pengaturan;
         });
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function periksaMulaiBerlaku(?string $lama, ?string $baru): void
+    {
+        if ($baru === null || $baru === $lama) {
+            return;
+        }
+
+        $hariIni = app(WaktuSekolah::class)->hariIni();
+
+        if ($baru < $hariIni) {
+            throw ValidationException::withMessages(['mulai_berlaku' => "Presensi berlaku mulai tidak boleh sebelum hari ini ({$hariIni})."]);
+        }
+
+        if ($lama !== null && $baru < $lama && PenutupanPresensi::query()->exists()) {
+            throw ValidationException::withMessages(['mulai_berlaku' => 'Presensi berlaku mulai tidak boleh dimundurkan karena sudah ada hari presensi yang ditutup. Untuk hari yang terlewat, isi presensi manual.']);
+        }
     }
 
     /**

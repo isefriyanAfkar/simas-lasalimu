@@ -14,6 +14,7 @@ enum AksiPresensi: string
     case HariWajibPtkDiubah = 'hari_wajib_ptk_diubah';
     case PresensiManual = 'presensi_manual';
     case PresensiDikoreksi = 'presensi_dikoreksi';
+    case AlpaOtomatisDihapus = 'alpa_otomatis_dihapus';
 
     public function label(): string
     {
@@ -24,6 +25,7 @@ enum AksiPresensi: string
             self::HariWajibPtkDiubah => 'Hari wajib presensi diubah',
             self::PresensiManual => 'Presensi dicatat manual',
             self::PresensiDikoreksi => 'Presensi dikoreksi',
+            self::AlpaOtomatisDihapus => 'Alpa otomatis dihapus',
         };
     }
 }

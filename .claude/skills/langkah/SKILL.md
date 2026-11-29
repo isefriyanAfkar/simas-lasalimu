@@ -100,8 +100,12 @@ Urutannya:
   harus sudah disebut di rencana sebelum mulai (tahap 1), bukan baru di
   laporan. Test yang hanya menambah cakupan untuk perilaku yang sudah ada
   boleh langsung lolos; sebutkan sebagai cakupan, bukan perilaku baru.
-- **Uji mutasi** tetap dijalankan untuk aturan yang penting, tetapi bukan
-  pengganti test yang terlihat gagal lebih dulu.
+- **Tanpa merah, tanpa commit.** Kalau test untuk perilaku baru tidak
+  dijalankan dan dilihat gagal sebelum kodenya ditulis, commit **tidak boleh
+  dibuat**. Berhenti dan laporkan, walaupun tugasnya diminta dikerjakan
+  tanpa berhenti. Menulis test lebih dulu tanpa menjalankannya tidak cukup.
+- **Uji mutasi** tetap dijalankan untuk aturan yang penting, tetapi tidak
+  pernah menggantikan test yang terlihat gagal lebih dulu.
 - **Composer:** jangan pernah mengalirkan keluarannya ke `head`, `tail`,
   atau alat pemotong lain, dan jangan membuang stderr-nya, karena bisa
   menghentikan instalasi di tengah jalan atau menyembunyikan galat. Kalau

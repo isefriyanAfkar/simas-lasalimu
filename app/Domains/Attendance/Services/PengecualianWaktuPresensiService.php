@@ -26,9 +26,17 @@ use Illuminate\Validation\ValidationException;
  * happens into a field error. Changes are logged by the model's
  * LogsActivity trait (log "presensi"), with the label kept for when it is
  * deleted.
+ *
+ * For days already closed, every change goes through
+ * PenutupanPresensiService::sesuaikanHariTertutup in the same transaction:
+ * an exception that makes a closed day without school a school day is
+ * refused (PelanggaranAturanPresensi); removing the exception of a closed
+ * weekend school day removes that day's automatic absences.
  */
 class PengecualianWaktuPresensiService
 {
+    public function __construct(private PenutupanPresensiService $penutupan) {}
+
     private const int ATTEMPTS = 3;
 
     /**
@@ -42,33 +50,67 @@ class PengecualianWaktuPresensiService
      * @param  array<string, mixed>  $data
      *
      * @throws ValidationException
+     * @throws PelanggaranAturanPresensi
      */
     public function tambah(array $data): PengecualianWaktuPresensi
     {
-        return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): PengecualianWaktuPresensi => DB::transaction(
-            fn (): PengecualianWaktuPresensi => PengecualianWaktuPresensi::create($this->validasi($data, null)),
-            self::ATTEMPTS,
-        ));
+        return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): PengecualianWaktuPresensi => DB::transaction(function () use ($data): PengecualianWaktuPresensi {
+            $pengecualian = PengecualianWaktuPresensi::create($this->validasi($data, null));
+            $this->sesuaikan($pengecualian, [$pengecualian]);
+
+            return $pengecualian;
+        }, self::ATTEMPTS));
     }
 
     /**
      * @param  array<string, mixed>  $data
      *
      * @throws ValidationException
+     * @throws PelanggaranAturanPresensi
      */
     public function ubah(PengecualianWaktuPresensi $pengecualian, array $data): PengecualianWaktuPresensi
     {
         return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): PengecualianWaktuPresensi => DB::transaction(function () use ($pengecualian, $data): PengecualianWaktuPresensi {
             $terkunci = PengecualianWaktuPresensi::query()->lockForUpdate()->findOrFail($pengecualian->getKey());
+            $sebelum = clone $terkunci;
             $terkunci->update($this->validasi($data, $terkunci));
+            $this->sesuaikan($terkunci, [$sebelum, $terkunci]);
 
             return $pengecualian->refresh();
         }, self::ATTEMPTS));
     }
 
+    /**
+     * @throws PelanggaranAturanPresensi
+     */
     public function hapus(PengecualianWaktuPresensi $pengecualian): void
     {
-        DB::transaction(fn () => PengecualianWaktuPresensi::query()->lockForUpdate()->findOrFail($pengecualian->getKey())->delete());
+        DB::transaction(function () use ($pengecualian): void {
+            $terkunci = PengecualianWaktuPresensi::query()->lockForUpdate()->findOrFail($pengecualian->getKey());
+            $terkunci->delete();
+            $this->sesuaikan($terkunci, [$terkunci]);
+        });
+    }
+
+    /**
+     * The dates and groups of the exceptions in $sebelumSesudah (before and
+     * after a change), handed to the closing service.
+     *
+     * @param  list<PengecualianWaktuPresensi>  $sebelumSesudah
+     *
+     * @throws PelanggaranAturanPresensi
+     */
+    private function sesuaikan(PengecualianWaktuPresensi $pengecualian, array $sebelumSesudah): void
+    {
+        $tanggal = [];
+        $kelompok = [];
+
+        foreach ($sebelumSesudah as $satu) {
+            $tanggal[] = $satu->tanggal->toDateString();
+            $kelompok[$satu->kelompok->value] = $satu->kelompok;
+        }
+
+        $this->penutupan->sesuaikanHariTertutup($pengecualian, array_values(array_unique($tanggal)), array_values($kelompok));
     }
 
     /**
