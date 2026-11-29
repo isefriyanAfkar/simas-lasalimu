@@ -2,29 +2,36 @@
 
 namespace App\Filament\Pages\Auth;
 
+use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\Pages\Login as BaseLogin;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
 /**
  * Signing in by username. An attendance device account (Perangkat Presensi)
  * is always remembered, whatever the "Ingat saya" box says, so the gate
- * kiosk signs itself in again after its session runs out. Only the
- * username is looked up before the usual checks; the answer to a wrong
- * password does not change.
+ * kiosk signs itself in again after its session runs out. The look-up is
+ * one query, run the same way whatever the username (empty, unknown,
+ * known), so neither its time nor the answer to a wrong password tells
+ * whether an account exists.
  */
 class Login extends BaseLogin
 {
     public function authenticate(): ?LoginResponse
     {
         $username = User::normalizeUsername((string) ($this->data['username'] ?? ''));
+        $akunPerangkat = User::query()
+            ->where('username', $username)
+            ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', Peran::PerangkatPresensi->value))
+            ->exists();
 
-        if ($username !== '' && User::query()->where('username', $username)->first()?->adalahPerangkatPresensi() === true) {
+        if ($akunPerangkat) {
             $this->data['remember'] = true;
         }
 

@@ -472,9 +472,6 @@ class PresensiGerbangService
     }
 
     /**
-     * "07:15" or "07:15:30" → "07:15:00".
-     */
-    /**
      * A time from the correction form (HH:MM), or null when emptied. The
      * form shows the stored time without seconds, so a time given back with
      * the same minute keeps the stored one with its seconds.
@@ -490,6 +487,9 @@ class PresensiGerbangService
         return $tersimpan !== null && substr($tersimpan, 0, 5) === substr($jam, 0, 5) ? $tersimpan : $jam;
     }
 
+    /**
+     * "07:15" or "07:15:30" → "07:15:00".
+     */
     private static function jamNormal(string $jam): string
     {
         return substr(trim($jam), 0, 5).':00';

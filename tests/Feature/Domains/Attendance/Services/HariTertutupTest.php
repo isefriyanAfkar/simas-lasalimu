@@ -25,6 +25,7 @@ use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
@@ -91,6 +92,24 @@ class HariTertutupTest extends TestCase
         );
         $this->assertInstanceOf(HariLibur::class, $log[0]->subject);
         $this->assertTrue($log[0]->causer->is(auth()->user()));
+    }
+
+    /**
+     * An automatic absence that a scan points to (a refused scan of that
+     * day) cannot be deleted; the closing then counts the absences left.
+     */
+    public function test_the_closing_counts_the_automatic_absences_that_stay(): void
+    {
+        $ani = $this->siswa('Ani');
+        $this->tutup('2026-12-01 18:00:00');
+        $alpaAni = PresensiHarian::query()->where('siswa_id', $ani->id)->sole();
+        DB::table('scan_presensi')->insert(['jenis' => 'gerbang', 'dipindai_pada' => '2026-12-01 17:30:00', 'tanggal' => '2026-12-01', 'kode_dibaca' => '1', 'metode' => 'rfid', 'hasil' => 'ditolak', 'pesan' => 'Uji', 'siswa_id' => $ani->id, 'presensi_harian_id' => $alpaAni->id, 'created_at' => '2026-12-01 17:30:00']);
+
+        app(HariLiburService::class)->tambah(['nama' => 'Libur', 'tanggal_mulai' => '2026-12-01', 'kelompok' => 'siswa']);
+
+        $this->assertSame([], $this->tanggalAlpa($this->budi->id, 'siswa_id'));
+        $this->assertSame(['2026-12-01'], $this->tanggalAlpa($ani->id, 'siswa_id'));
+        $this->assertSame(1, PenutupanPresensi::query()->where('kelompok', 'siswa')->sole()->jumlah_alpa);
     }
 
     public function test_a_holiday_on_days_not_closed_yet_touches_no_record(): void

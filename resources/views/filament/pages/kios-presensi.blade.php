@@ -15,6 +15,7 @@
         .kios-ajakan { font-size: 3rem; font-weight: 700; color: #94a3b8; }
         .kios-hasil { border-radius: 1.5rem; padding: 2rem 3rem; min-width: 60%; }
         .kios-hasil.diterima { background: #14532d; }
+        .kios-hasil.ganda { background: #1e3a8a; }
         .kios-hasil.ditolak { background: #7f1d1d; }
         .kios-foto { width: 12rem; height: 12rem; object-fit: cover; border-radius: 1rem; background: #1e293b; margin: 0 auto 1rem; }
         .kios-nama { font-size: 3.5rem; font-weight: 800; line-height: 1.1; }
@@ -62,7 +63,7 @@
         </div>
 
         @if ($hasil !== null)
-            <div x-show="tampil && ! galat" x-cloak @class(['kios-hasil', 'diterima' => $hasil['diterima'], 'ditolak' => ! $hasil['diterima']])>
+            <div x-show="tampil && ! galat" x-cloak @class(['kios-hasil', 'diterima' => $hasil['diterima'] && $hasil['hasil'] !== 'ganda', 'ganda' => $hasil['hasil'] === 'ganda', 'ditolak' => ! $hasil['diterima']])>
                 @if ($hasil['foto'] !== null)
                     <img class="kios-foto" src="{{ $hasil['foto'] }}" alt="Foto {{ $hasil['nama'] }}" />
                 @endif

@@ -183,7 +183,13 @@ class PenutupanPresensiService
             ->all();
 
         PresensiHarian::query()->whereKey($ids)->delete();
-        $hari->update(['hari_sekolah' => false, 'jumlah_alpa' => 0]);
+        $tersisa = PresensiHarian::query()
+            ->where('tanggal', $tanggal)
+            ->where('kelompok', $hari->kelompok->value)
+            ->where('status', StatusPresensi::Alpa->value)
+            ->where('sumber', SumberPresensi::Otomatis->value)
+            ->count();
+        $hari->update(['hari_sekolah' => false, 'jumlah_alpa' => $tersisa]);
 
         if ($ids !== []) {
             activity('presensi')

@@ -19,6 +19,7 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
@@ -112,6 +113,28 @@ class KiosPresensiPageTest extends TestCase
         $this->assertNotNull($this->perangkat->refresh()->remember_token);
     }
 
+    /**
+     * The look-up of the device account runs the same queries whether the
+     * username exists or not, so a wrong sign-in does not tell them apart.
+     */
+    public function test_the_device_look_up_is_the_same_for_a_known_and_an_unknown_username(): void
+    {
+        $hitung = function (string $username): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            Livewire::test(Login::class)
+                ->fillForm(['username' => $username, 'password' => 'salah-sekali-123'])
+                ->call('authenticate')
+                ->assertHasFormErrors(['username']);
+            $jumlah = count(DB::getQueryLog());
+            DB::disableQueryLog();
+
+            return $jumlah;
+        };
+
+        $this->assertSame($hitung('tidak-ada'), $hitung('gerbang1'));
+    }
+
     public function test_a_device_lands_on_the_kiosk_after_signing_in_and_others_on_the_dashboard(): void
     {
         Livewire::test(Login::class)
@@ -163,10 +186,13 @@ class KiosPresensiPageTest extends TestCase
         Livewire::test(KiosPresensi::class)
             ->call('pindai', '0012345678')
             ->assertReturned('diterima')
+            ->assertSeeHtml('class="kios-hasil diterima"')
             ->call('pindai', '0012345678')
             ->assertReturned('ganda')
+            ->assertSeeHtml('class="kios-hasil ganda"')
             ->call('pindai', '99999')
             ->assertReturned('ditolak')
+            ->assertSeeHtml('class="kios-hasil ditolak"')
             ->call('pindai', '  ')
             ->assertReturned(null);
     }
