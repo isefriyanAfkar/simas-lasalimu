@@ -1,77 +1,11 @@
 <div
     class="kios"
     wire:poll.300s="tetapHidup"
-    x-data="{
-        kode: '',
-        tampil: false,
-        sibuk: false,
-        pemutar: null,
-        penghapus: null,
-        ulangi: false,
-        mulai() {
-            try {
-                this.ulangi = sessionStorage.getItem('kios-ulangi') === '1';
-                sessionStorage.removeItem('kios-ulangi');
-            } catch (e) {}
-            this.fokus();
-            setInterval(() => this.fokus(), 1000);
-        },
-        fokus() {
-            if (document.activeElement !== this.$refs.kode) {
-                this.$refs.kode.focus();
-            }
-        },
-        async kirim() {
-            const kode = this.kode.trim();
-            this.kode = '';
-
-            if (kode === '' || this.sibuk) {
-                return;
-            }
-
-            this.sibuk = true;
-            this.ulangi = false;
-
-            try {
-                const diterima = await $wire.pindai(kode);
-
-                if (diterima !== null) {
-                    this.bunyi(diterima);
-                    this.tampil = true;
-                    clearTimeout(this.penghapus);
-                    this.penghapus = setTimeout(() => this.tampil = false, 6000);
-                }
-            } finally {
-                this.sibuk = false;
-                this.fokus();
-            }
-        },
-        bunyi(diterima) {
-            try {
-                this.pemutar ??= new (window.AudioContext || window.webkitAudioContext)();
-                const nada = diterima ? [880, 1320] : [220, 180, 220];
-
-                nada.forEach((frekuensi, urutan) => {
-                    const osilator = this.pemutar.createOscillator();
-                    const penguat = this.pemutar.createGain();
-                    const mulai = this.pemutar.currentTime + urutan * 0.16;
-                    osilator.type = diterima ? 'sine' : 'square';
-                    osilator.frequency.value = frekuensi;
-                    penguat.gain.value = 0.2;
-                    osilator.connect(penguat);
-                    penguat.connect(this.pemutar.destination);
-                    osilator.start(mulai);
-                    osilator.stop(mulai + 0.14);
-                });
-            } catch (e) {}
-        },
-        layarPenuh() {
-            document.documentElement.requestFullscreen?.();
-            this.fokus();
-        },
-    }"
+    x-data="kiosPresensi()"
     x-init="mulai()"
 >
+    @include('filament.pages.kios-presensi.skrip')
+
     <style>
         .kios { position: fixed; inset: 0; display: flex; flex-direction: column; background: #0f172a; color: #f8fafc; font-family: inherit; }
         .kios-atas { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; font-size: 1.25rem; }
@@ -115,13 +49,20 @@
             aria-label="Kode kartu"
         />
 
-        <div x-show="! tampil" class="kios-ajakan">
+        <div x-show="! tampil && ! sibuk" class="kios-ajakan">
             <div>Tempelkan kartu atau pindai QR</div>
             <div x-show="ulangi" x-cloak class="kios-pesan">Sesi diperbarui. Ulangi scan.</div>
         </div>
 
+        <div x-show="sibuk && ! tampil" x-cloak class="kios-ajakan">Memproses…</div>
+
+        <div x-show="tampil && galat" x-cloak class="kios-hasil ditolak">
+            <div class="kios-status">Gagal</div>
+            <div class="kios-pesan" x-text="galat"></div>
+        </div>
+
         @if ($hasil !== null)
-            <div x-show="tampil" x-cloak @class(['kios-hasil', 'diterima' => $hasil['diterima'], 'ditolak' => ! $hasil['diterima']])>
+            <div x-show="tampil && ! galat" x-cloak @class(['kios-hasil', 'diterima' => $hasil['diterima'], 'ditolak' => ! $hasil['diterima']])>
                 @if ($hasil['foto'] !== null)
                     <img class="kios-foto" src="{{ $hasil['foto'] }}" alt="Foto {{ $hasil['nama'] }}" />
                 @endif
@@ -142,24 +83,3 @@
         @endif
     </div>
 </div>
-
-@script
-<script>
-    // An expired page (419, for example after the laptop slept past the
-    // session) reloads by itself; the "remember me" cookie signs the device
-    // in again, and the page asks for the scan once more.
-    Livewire.interceptRequest(({ onError }) => {
-        onError(({ response, preventDefault }) => {
-            if (response.status === 419) {
-                preventDefault();
-
-                try {
-                    sessionStorage.setItem('kios-ulangi', '1');
-                } catch (e) {}
-
-                window.location.reload();
-            }
-        });
-    });
-</script>
-@endscript

@@ -129,6 +129,26 @@ class KiosPresensiPageTest extends TestCase
         $this->assertStringContainsString('signature=', $foto);
     }
 
+    public function test_the_scan_answers_with_the_kind_of_result_for_the_sound(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 07:10:00', 'Asia/Makassar'));
+        $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
+        $siswa = Siswa::factory()->create();
+        PenempatanRombel::factory()->for($siswa)->for(Rombel::factory()->for($tahunAjaran)->create())->create();
+        KartuPresensi::factory()->create(['kode' => 'BC614E', 'siswa_id' => $siswa->id]);
+        $this->actingAs($this->perangkat);
+
+        Livewire::test(KiosPresensi::class)
+            ->call('pindai', '0012345678')
+            ->assertReturned('diterima')
+            ->call('pindai', '0012345678')
+            ->assertReturned('ganda')
+            ->call('pindai', '99999')
+            ->assertReturned('ditolak')
+            ->call('pindai', '  ')
+            ->assertReturned(null);
+    }
+
     public function test_a_refused_scan_shows_the_reason(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 07:00:00', 'Asia/Makassar'));

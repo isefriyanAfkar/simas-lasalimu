@@ -104,6 +104,16 @@ Urutannya:
   dijalankan dan dilihat gagal sebelum kodenya ditulis, commit **tidak boleh
   dibuat**. Berhenti dan laporkan, walaupun tugasnya diminta dikerjakan
   tanpa berhenti. Menulis test lebih dulu tanpa menjalankannya tidak cukup.
+- **JavaScript browser** yang tidak bisa diuji dengan PHPUnit (misalnya
+  logika Alpine kios) adalah satu-satunya pengecualian, dan hanya kalau
+  sudah dinyatakan di rencana sebelum mulai. Syaratnya:
+  - logikanya dikumpulkan di satu file dengan docblock perilaku, tidak
+    tersebar di template;
+  - ada daftar uji manual di `docs/` (langkah dan hasil yang diharapkan,
+    termasuk keadaan gagal seperti koneksi putus), dan hasilnya dilaporkan;
+  - bagian PHP dari tugas yang sama tetap test-dulu.
+  Test yang hanya memeriksa keberadaan teks di halaman tidak dihitung
+  sebagai test untuk perilaku JavaScript.
 - **Uji mutasi** tetap dijalankan untuk aturan yang penting, tetapi tidak
   pernah menggantikan test yang terlihat gagal lebih dulu.
 - **Composer:** jangan pernah mengalirkan keluarannya ke `head`, `tail`,

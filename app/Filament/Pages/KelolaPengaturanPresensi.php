@@ -15,6 +15,7 @@ use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
@@ -98,7 +99,13 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                         ->options(FormatRfid::options())
                         ->selectablePlaceholder(false)
                         ->required()
+                        ->live()
                         ->helperText('Lihat angka yang diketik pembaca saat kartu ditempelkan ke kolom teks.'),
+                    TextInput::make('kartu_uji')
+                        ->label('Kartu uji')
+                        ->autocomplete(false)
+                        ->visible(fn (Get $get): bool => $get('format_rfid') !== app(PengaturanPresensi::class)->format_rfid->value)
+                        ->helperText('Klik kolom ini, lalu tempelkan satu kartu yang sudah terdaftar ke alat pembaca. Format baru hanya disimpan kalau kartu itu dikenali.'),
                 ])
                 ->action(function (array $data, Action $action): void {
                     try {
@@ -155,7 +162,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                             ->live(),
                         TimePicker::make('mulai_masuk')->label('Mulai masuk')->seconds(false)->helperText('Scan sebelum jam ini ditolak.')->visible(fn (Get $get): bool => (bool) $get('hari_sekolah'))->required(),
                         TimePicker::make('batas_masuk')->label('Batas masuk')->seconds(false)->helperText('Scan sesudah jam ini dicatat terlambat.')->visible(fn (Get $get): bool => (bool) $get('hari_sekolah'))->required(),
-                        TimePicker::make('mulai_pulang')->label('Mulai pulang')->seconds(false)->helperText('Scan pulang sebelum jam ini ditolak.')->visible(fn (Get $get): bool => (bool) $get('hari_sekolah'))->required(),
+                        TimePicker::make('mulai_pulang')->label('Mulai pulang')->seconds(false)->helperText('Mulai jam ini scan dicatat sebagai pulang. Sebelumnya scan dicatat sebagai masuk, dan scan ulang hanya menampilkan sudah tercatat.')->visible(fn (Get $get): bool => (bool) $get('hari_sekolah'))->required(),
                         TimePicker::make('batas_pulang')->label('Batas pulang')->seconds(false)->helperText('Sesudah jam ini hari ditutup: yang tidak datang dicatat alpa.')->visible(fn (Get $get): bool => (bool) $get('hari_sekolah'))->required(),
                     ])
                     ->action(function (WaktuPresensi $record, array $data, Action $action): void {

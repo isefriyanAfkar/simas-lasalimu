@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Domains\Attendance\Enums\HasilScan;
 use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Attendance\Services\WaktuSekolah;
 use App\Domains\Foundation\Models\User;
@@ -16,7 +17,10 @@ use UnitEnum;
  * The gate kiosk: full screen, without the panel's menu. A card reader or a
  * USB QR scanner types the code into the always-focused field and Enter
  * sends it to PresensiGerbangService::pindai(); the result (name, photo,
- * time, status) shows in large type with a sound for accepted and refused.
+ * time, status) shows in large type with a sound per kind of result. The
+ * browser side (queue, hiding the previous result, sounds, errors, focus)
+ * is in resources/views/filament/pages/kios-presensi/skrip.blade.php and is
+ * tested by hand with docs/uji-manual-kios.md.
  *
  * Open to whoever holds Pindai:PresensiHarian (the device account, Petugas
  * Presensi, operator); excluded from Shield's page permissions. The device
@@ -71,10 +75,11 @@ class KiosPresensi extends Page
     }
 
     /**
-     * Whether the scan was accepted, for the sound; null for an empty
-     * reading, which is ignored.
+     * The kind of result, for the sound: diterima (arrival or leaving
+     * recorded), ganda (already recorded, nothing changed) or ditolak; null
+     * for an empty reading, which is ignored.
      */
-    public function pindai(string $kode): ?bool
+    public function pindai(string $kode): ?string
     {
         if (trim($kode) === '') {
             return null;
@@ -95,7 +100,11 @@ class KiosPresensi extends Page
         ];
         $this->tetapHidup();
 
-        return $hasil->diterima;
+        return match (true) {
+            ! $hasil->diterima => 'ditolak',
+            $hasil->hasil === HasilScan::Ganda => 'ganda',
+            default => 'diterima',
+        };
     }
 
     /**

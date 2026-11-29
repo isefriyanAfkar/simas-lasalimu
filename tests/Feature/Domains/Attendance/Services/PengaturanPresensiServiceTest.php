@@ -3,6 +3,8 @@
 namespace Tests\Feature\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\FormatRfid;
+use App\Domains\Attendance\Enums\JenisKartu;
+use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Services\PengaturanPresensiService;
 use App\Domains\Foundation\Models\User;
@@ -149,6 +151,47 @@ class PengaturanPresensiServiceTest extends TestCase
         $this->assertSame('2026-12-10', $this->segar()->mulai_berlaku);
         $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-15', 'format_rfid' => 'desimal']);
         $this->assertSame('2026-12-15', $this->segar()->mulai_berlaku);
+    }
+
+    public function test_changing_the_rfid_format_needs_a_registered_card_read_in_the_new_format(): void
+    {
+        $operator = User::factory()->operator()->create();
+        KartuPresensi::factory()->create(['kode' => 'BC614E']);
+        KartuPresensi::factory()->nonaktif()->create(['kode' => 'ABCDEF']);
+
+        $this->assertDitolakFormat($operator, ['format_rfid' => 'heksadesimal'], 'Tempelkan satu kartu yang sudah terdaftar untuk memeriksa format baru.');
+        $this->assertDitolakFormat($operator, ['format_rfid' => 'heksadesimal', 'kartu_uji' => '0012345678'], 'Kartu tidak dikenali dengan format ini. Pastikan format sesuai alat pembaca.');
+        $this->assertDitolakFormat($operator, ['format_rfid' => 'heksadesimal', 'kartu_uji' => 'abcdef'], 'Kartu tidak dikenali dengan format ini. Pastikan format sesuai alat pembaca.');
+
+        $this->service()->simpan($operator, ['mulai_berlaku' => null, 'format_rfid' => 'heksadesimal', 'kartu_uji' => ' bc614e ']);
+
+        $this->assertSame(FormatRfid::Heksadesimal, $this->segar()->format_rfid);
+        $this->assertSame('BC614E', KartuPresensi::query()->whereNull('dinonaktifkan_pada')->sole()->kode);
+    }
+
+    public function test_the_format_changes_without_a_reading_while_no_active_rfid_card_exists(): void
+    {
+        KartuPresensi::factory()->nonaktif()->create(['kode' => 'BC614E']);
+        KartuPresensi::factory()->create(['jenis' => JenisKartu::Qr, 'kode' => '0123456789ABCDEFGHJKMNPQRS']);
+
+        $this->service()->simpan(User::factory()->operator()->create(), ['mulai_berlaku' => null, 'format_rfid' => 'heksadesimal']);
+
+        $this->assertSame(FormatRfid::Heksadesimal, $this->segar()->format_rfid);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function assertDitolakFormat(User $operator, array $data, string $pesan): void
+    {
+        try {
+            $this->service()->simpan($operator, ['mulai_berlaku' => null, ...$data]);
+            $this->fail('The RFID format was changed.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['kartu_uji' => [$pesan]], $exception->errors());
+        }
+
+        $this->assertSame(FormatRfid::Desimal, $this->segar()->format_rfid);
     }
 
     private function aturMulai(string $tanggal): void

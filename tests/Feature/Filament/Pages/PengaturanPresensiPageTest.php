@@ -4,10 +4,12 @@ namespace Tests\Feature\Filament\Pages;
 
 use App\Domains\Attendance\Enums\FormatRfid;
 use App\Domains\Attendance\Enums\Hari;
+use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanPresensi;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -73,6 +75,7 @@ class PengaturanPresensiPageTest extends TestCase
 
     public function test_operator_saves_the_start_date_and_the_rfid_format(): void
     {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-29 10:00:00', 'Asia/Makassar'));
         $this->actingAs(User::factory()->operator()->create());
 
         Livewire::test(KelolaPengaturanPresensi::class)
@@ -81,6 +84,23 @@ class PengaturanPresensiPageTest extends TestCase
 
         app()->forgetInstance(PengaturanPresensi::class);
         $this->assertSame('2026-12-01', app(PengaturanPresensi::class)->mulai_berlaku);
+        $this->assertSame(FormatRfid::Heksadesimal, app(PengaturanPresensi::class)->format_rfid);
+        CarbonImmutable::setTestNow();
+    }
+
+    public function test_a_new_rfid_format_is_checked_with_a_registered_card(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        KartuPresensi::factory()->create(['kode' => 'BC614E']);
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->callAction('ubahPengaturan', ['mulai_berlaku' => null, 'format_rfid' => 'heksadesimal', 'kartu_uji' => '0012345678'])
+            ->assertHasFormErrors(['kartu_uji']);
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->callAction('ubahPengaturan', ['mulai_berlaku' => null, 'format_rfid' => 'heksadesimal', 'kartu_uji' => 'BC614E'])
+            ->assertHasNoFormErrors();
+
+        app()->forgetInstance(PengaturanPresensi::class);
         $this->assertSame(FormatRfid::Heksadesimal, app(PengaturanPresensi::class)->format_rfid);
     }
 
