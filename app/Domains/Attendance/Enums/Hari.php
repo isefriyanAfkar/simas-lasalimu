@@ -32,7 +32,7 @@ enum Hari: int
             self::Selasa => 'Selasa',
             self::Rabu => 'Rabu',
             self::Kamis => 'Kamis',
-            self::Jumat => "Jum'at",
+            self::Jumat => 'Jumat',
             self::Sabtu => 'Sabtu',
             self::Minggu => 'Minggu',
         };

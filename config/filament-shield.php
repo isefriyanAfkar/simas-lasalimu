@@ -3,6 +3,7 @@
 declare(strict_types=1);
 use App\Domains\Foundation\Models\User;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\KelolaHariWajibPtk;
 use App\Filament\Pages\KelolaPengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanSekolah;
 use App\Filament\Pages\RekapBebanMengajar;
@@ -249,6 +250,7 @@ return [
             KelolaPengaturanSekolah::class,
             RekapBebanMengajar::class,
             KelolaPengaturanPresensi::class,
+            KelolaHariWajibPtk::class,
         ],
     ],
 

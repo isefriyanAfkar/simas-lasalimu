@@ -176,6 +176,11 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("Tahun ajaran {$tahunAjaran} sudah lewat. Wali kelasnya hanya bisa dilihat.");
     }
 
+    public static function rombelDipakaiPresensi(string $namaRombel, int $jumlah): self
+    {
+        return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} catatan presensi dan tidak bisa dihapus.");
+    }
+
     public static function rombelDipakaiWaliKelas(string $namaRombel, int $jumlah): self
     {
         return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} riwayat wali kelas dan tidak bisa dihapus.");
