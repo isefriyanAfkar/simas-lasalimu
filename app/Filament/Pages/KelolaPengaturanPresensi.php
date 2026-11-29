@@ -4,8 +4,10 @@ namespace App\Filament\Pages;
 
 use App\Domains\Attendance\Enums\FormatRfid;
 use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Attendance\Services\JadwalPresensi;
 use App\Domains\Attendance\Services\PengaturanPresensiService;
 use App\Domains\Attendance\Services\WaktuPresensiService;
+use App\Domains\Attendance\Services\WaktuSekolah;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Filament\Support\GalatValidasi;
@@ -35,8 +37,11 @@ use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
 /**
- * The weekly attendance times of both groups (one row per group and day,
- * each changed through WaktuPresensiService), and the attendance settings
+ * The weekly attendance times of both groups: every version of each group
+ * and day, marked Berlaku (in force today), Terjadwal (from a later date)
+ * or Lama (replaced). Ubah on a current or scheduled version schedules new
+ * times from a chosen date through WaktuPresensiService; a replaced version
+ * stays as it was. Also the attendance settings
  * (start date, RFID reader format) through PengaturanPresensiService. Open
  * to whoever may see the attendance times (operator, super_admin);
  * excluded from Shield's page permissions.
@@ -123,7 +128,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn () => WaktuPresensi::query()->orderByRaw("kelompok = 'ptk'")->orderBy('hari'))
+            ->query(fn () => WaktuPresensi::query()->orderByRaw("kelompok = 'ptk'")->orderBy('hari')->orderBy('berlaku_kunci'))
             ->paginated(false)
             ->defaultGroup(Group::make('kelompok')
                 ->label('Kelompok')
@@ -135,6 +140,19 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                 TextColumn::make('hari')
                     ->label('Hari')
                     ->formatStateUsing(fn (WaktuPresensi $record): string => $record->hari->label()),
+                TextColumn::make('berlaku_mulai')
+                    ->label('Berlaku mulai')
+                    ->formatStateUsing(fn (WaktuPresensi $record): string => $record->berlaku_mulai?->translatedFormat('j M Y') ?? 'Sejak awal')
+                    ->default('Sejak awal'),
+                TextColumn::make('status')
+                    ->label('Status')
+                    ->state(fn (WaktuPresensi $record): string => self::status($record))
+                    ->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        'Berlaku' => 'success',
+                        'Terjadwal' => 'info',
+                        default => 'gray',
+                    }),
                 IconColumn::make('hari_sekolah')
                     ->label('Hari sekolah')
                     ->boolean(),
@@ -148,8 +166,10 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                     ->label('Ubah')
                     ->icon(Heroicon::OutlinedPencilSquare)
                     ->authorize('update')
+                    ->visible(fn (WaktuPresensi $record): bool => self::status($record) !== 'Lama')
                     ->modalHeading(fn (WaktuPresensi $record): string => "Waktu presensi {$record->kelompok->label()}, {$record->hari->label()}")
                     ->fillForm(fn (WaktuPresensi $record): array => [
+                        'berlaku_mulai' => self::status($record) === 'Terjadwal' ? $record->berlaku_mulai?->toDateString() : app(JadwalPresensi::class)->tanggalBerlakuTerawal(),
                         'hari_sekolah' => $record->hari_sekolah,
                         'mulai_masuk' => $record->mulai_masuk,
                         'batas_masuk' => $record->batas_masuk,
@@ -157,6 +177,10 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                         'batas_pulang' => $record->batas_pulang,
                     ])
                     ->schema([
+                        DatePicker::make('berlaku_mulai')
+                            ->label('Berlaku mulai')
+                            ->required()
+                            ->helperText('Waktu baru berlaku mulai tanggal ini; hari-hari sebelumnya tetap memakai waktu lama. Paling cepat hari ini sebelum jam Mulai masuk, atau besok. Tanggal yang sudah punya versi terjadwal mengubah versi itu.'),
                         Toggle::make('hari_sekolah')
                             ->label('Hari sekolah')
                             ->live(),
@@ -172,9 +196,24 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                             throw GalatValidasi::prefix($exception, 'mountedActions.'.($action->getNestingIndex() ?? 0).'.data');
                         }
 
-                        Notification::make()->success()->title("Waktu presensi {$record->kelompok->label()}, {$record->hari->label()} disimpan")->send();
+                        Notification::make()->success()->title("Waktu presensi {$record->kelompok->label()}, {$record->hari->label()} dijadwalkan mulai {$data['berlaku_mulai']}")->send();
                     }),
             ]);
+    }
+
+    /**
+     * Berlaku when the version is the one in force today, Terjadwal when it
+     * starts after today, else Lama.
+     */
+    private static function status(WaktuPresensi $record): string
+    {
+        $hariIni = app(WaktuSekolah::class)->hariIni();
+
+        if ($record->berlaku_mulai !== null && $record->berlaku_mulai->toDateString() > $hariIni) {
+            return 'Terjadwal';
+        }
+
+        return app(JadwalPresensi::class)->versiMingguan($record->kelompok, $record->hari, $hariIni)->is($record) ? 'Berlaku' : 'Lama';
     }
 
     /**

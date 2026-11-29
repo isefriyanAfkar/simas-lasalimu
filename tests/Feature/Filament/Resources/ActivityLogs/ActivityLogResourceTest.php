@@ -28,6 +28,7 @@ use App\Domains\People\Services\StatusKepegawaianService;
 use App\Domains\People\Services\WaliMuridService;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
 use App\Filament\Resources\ActivityLogs\Pages\ListActivityLogs;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -101,11 +102,13 @@ class ActivityLogResourceTest extends TestCase
 
     public function test_attendance_entries_name_their_object(): void
     {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-29 10:00:00', 'Asia/Makassar'));
         $superAdmin = User::factory()->superAdmin()->create();
         $this->actingAs($superAdmin);
         app(PengaturanPresensiService::class)->simpan($superAdmin, ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'desimal']);
         $senin = WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', 1)->sole();
-        app(WaktuPresensiService::class)->ubah($senin, ['hari_sekolah' => true, 'mulai_masuk' => '06:00', 'batas_masuk' => '07:30', 'mulai_pulang' => '14:00', 'batas_pulang' => '17:00']);
+        app(WaktuPresensiService::class)->ubah($senin, ['hari_sekolah' => true, 'mulai_masuk' => '06:00', 'batas_masuk' => '07:30', 'mulai_pulang' => '14:00', 'batas_pulang' => '17:00', 'berlaku_mulai' => '2026-12-07']);
+        CarbonImmutable::setTestNow();
         $libur = app(HariLiburService::class)->tambah(['nama' => 'Hari Guru', 'tanggal_mulai' => '2026-11-25']);
         app(HariLiburService::class)->hapus($libur);
 
@@ -115,8 +118,7 @@ class ActivityLogResourceTest extends TestCase
 
         Livewire::test(ListActivityLogs::class)
             ->assertTableColumnStateSet('objek', 'Pengaturan presensi', $pengaturanLog)
-            ->assertTableColumnStateSet('objek', 'Waktu presensi Siswa, Senin', $waktuLog)
-            ->assertTableColumnStateSet('rincian', 'batas_masuk: 07:15:00 → 07:30:00', $waktuLog)
+            ->assertTableColumnStateSet('objek', 'Waktu presensi Siswa, Senin, mulai 2026-12-07', $waktuLog)
             ->assertTableColumnStateSet('objek', 'Hari Guru (2026-11-25)', $liburDihapus);
     }
 

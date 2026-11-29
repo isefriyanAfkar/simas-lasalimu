@@ -5,6 +5,7 @@ namespace App\Domains\Attendance\Models;
 use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Policies\WaktuPresensiPolicy;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\UsePolicy;
@@ -13,14 +14,16 @@ use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 
 /**
- * The attendance times of one group on one day of the week. The 14 rows
- * (2 groups x 7 days) are written by their migration; afterwards they are
- * only changed through WaktuPresensiService, never created or deleted.
- * Times are "HH:MM:SS" strings on the school's clock; on a day that is not a
- * school day they are all null.
+ * One version of the attendance times of one group on one day of the week,
+ * in force from berlaku_mulai (null: from the start; the 14 first versions
+ * come from their migration). Written only through WaktuPresensiService:
+ * never deleted, and never changed once in force. Which version holds on a
+ * date is read through JadwalPresensi. Times are "HH:MM:SS" strings on the
+ * school's clock; on a day that is not a school day they are all null.
  *
  * @property KelompokPresensi $kelompok
  * @property Hari $hari
+ * @property CarbonInterface|null $berlaku_mulai
  * @property bool $hari_sekolah
  * @property string|null $mulai_masuk
  * @property string|null $batas_masuk
@@ -28,28 +31,31 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $batas_pulang
  */
 #[Table('waktu_presensi')]
-#[Fillable(['hari_sekolah', 'mulai_masuk', 'batas_masuk', 'mulai_pulang', 'batas_pulang'])]
+#[Fillable(['kelompok', 'hari', 'berlaku_mulai', 'hari_sekolah', 'mulai_masuk', 'batas_masuk', 'mulai_pulang', 'batas_pulang'])]
 #[UsePolicy(WaktuPresensiPolicy::class)]
 class WaktuPresensi extends Model
 {
     use LogsActivity;
 
     /**
-     * "Waktu presensi Siswa, Senin".
+     * "Waktu presensi Siswa, Senin, mulai 2026-12-07" (or "sejak awal").
      */
     public function labelLog(): string
     {
-        return "Waktu presensi {$this->kelompok->label()}, {$this->hari->label()}";
+        $mulai = $this->berlaku_mulai === null ? 'sejak awal' : "mulai {$this->berlaku_mulai->toDateString()}";
+
+        return "Waktu presensi {$this->kelompok->label()}, {$this->hari->label()}, {$mulai}";
     }
 
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
             ->useLogName('presensi')
-            ->logOnly(['hari_sekolah', 'mulai_masuk', 'batas_masuk', 'mulai_pulang', 'batas_pulang'])
+            ->logOnly(['berlaku_mulai', 'hari_sekolah', 'mulai_masuk', 'batas_masuk', 'mulai_pulang', 'batas_pulang'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges()
             ->setDescriptionForEvent(fn (string $eventName): string => match ($eventName) {
+                'created' => 'Waktu presensi baru dijadwalkan',
                 'updated' => 'Waktu presensi diubah',
                 default => "Waktu presensi {$eventName}",
             });
@@ -63,6 +69,7 @@ class WaktuPresensi extends Model
         return [
             'kelompok' => KelompokPresensi::class,
             'hari' => Hari::class,
+            'berlaku_mulai' => 'date:Y-m-d',
             'hari_sekolah' => 'boolean',
         ];
     }

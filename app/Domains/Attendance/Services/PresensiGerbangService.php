@@ -306,9 +306,12 @@ class PresensiGerbangService
     /**
      * A correction by a petugas, with a reason (alasan, required): any
      * status (bolos included), and the arrival and leaving times. A key
-     * that is not sent keeps its value. The minutes late are counted again
-     * from the arrival time and that date's arrival limit; without an
-     * arrival time there are none. The leaving time is not before the
+     * that is not sent keeps its value. While the arrival time stays the
+     * same (also when given back without its seconds), the minutes late
+     * stay as counted at the time; a new arrival time is counted against
+     * that date's arrival limit (JadwalPresensi, the weekly version in force
+     * on that date); without an arrival time there are none. The leaving
+     * time is not before the
      * arrival time. A correction that changes nothing is refused.
      *
      * The record's sumber becomes koreksi and diubah_oleh the petugas. Logged
@@ -350,12 +353,16 @@ class PresensiGerbangService
                 throw ValidationException::withMessages(['jam_pulang' => 'Jam pulang tidak boleh sebelum jam masuk.']);
             }
 
-            $jamPresensi = $this->jadwalPresensi->untuk($terkunci->kelompok, $terkunci->tanggal->toDateString())->jam;
+            $jamPresensi = $jamMasuk === $terkunci->jam_masuk ? null : $this->jadwalPresensi->untuk($terkunci->kelompok, $terkunci->tanggal->toDateString())->jam;
             $baru = [
                 'status' => StatusPresensi::from((string) $data['status'])->value,
                 'jam_masuk' => $jamMasuk,
                 'jam_pulang' => $jamPulang,
-                'menit_terlambat' => $jamMasuk === null || $jamPresensi === null ? null : max(0, intdiv(self::detik($jamMasuk) - self::detik($jamPresensi->batasMasuk), 60)),
+                'menit_terlambat' => match (true) {
+                    $jamMasuk === $terkunci->jam_masuk => $terkunci->menit_terlambat,
+                    $jamMasuk === null || $jamPresensi === null => null,
+                    default => max(0, intdiv(self::detik($jamMasuk) - self::detik($jamPresensi->batasMasuk), 60)),
+                },
             ];
             $lama = [
                 'status' => $terkunci->status->value,

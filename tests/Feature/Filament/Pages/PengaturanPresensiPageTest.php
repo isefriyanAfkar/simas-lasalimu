@@ -49,16 +49,28 @@ class PengaturanPresensiPageTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_operator_changes_the_times_of_a_day(): void
+    public function test_operator_schedules_new_times_for_a_day_from_a_date(): void
     {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Makassar'));
         $this->actingAs(User::factory()->operator()->create());
         $senin = $this->siswaSenin();
 
         Livewire::test(KelolaPengaturanPresensi::class)
-            ->callAction(TestAction::make('ubah')->table($senin), ['hari_sekolah' => true, 'mulai_masuk' => '06:30', 'batas_masuk' => '07:00', 'mulai_pulang' => '13:30', 'batas_pulang' => '16:00'])
+            ->mountAction(TestAction::make('ubah')->table($senin))
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-02']);
+
+        $halaman = Livewire::test(KelolaPengaturanPresensi::class)
+            ->callAction(TestAction::make('ubah')->table($senin), ['hari_sekolah' => true, 'mulai_masuk' => '06:30', 'batas_masuk' => '07:00', 'mulai_pulang' => '13:30', 'batas_pulang' => '16:00', 'berlaku_mulai' => '2026-12-07'])
             ->assertHasNoFormErrors();
 
-        $this->assertSame(['06:30:00', '07:00:00', '13:30:00', '16:00:00'], array_values($senin->refresh()->only(['mulai_masuk', 'batas_masuk', 'mulai_pulang', 'batas_pulang'])));
+        $baru = WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Senin->value)->whereNotNull('berlaku_mulai')->sole();
+        $this->assertSame(['06:30:00', '07:00:00', '13:30:00', '16:00:00'], array_values($baru->only(['mulai_masuk', 'batas_masuk', 'mulai_pulang', 'batas_pulang'])));
+        $this->assertSame('07:15:00', $senin->refresh()->batas_masuk);
+        $halaman->assertCountTableRecords(15)
+            ->assertTableColumnFormattedStateSet('berlaku_mulai', 'Sejak awal', $senin)
+            ->assertTableColumnFormattedStateSet('status', 'Berlaku', $senin)
+            ->assertTableColumnFormattedStateSet('status', 'Terjadwal', $baru);
+        CarbonImmutable::setTestNow();
     }
 
     public function test_a_rule_broken_in_the_service_shows_on_its_field(): void
@@ -67,7 +79,7 @@ class PengaturanPresensiPageTest extends TestCase
         $senin = $this->siswaSenin();
 
         Livewire::test(KelolaPengaturanPresensi::class)
-            ->callAction(TestAction::make('ubah')->table($senin), ['hari_sekolah' => true, 'mulai_masuk' => '07:00', 'batas_masuk' => '06:00', 'mulai_pulang' => '13:30', 'batas_pulang' => '16:00'])
+            ->callAction(TestAction::make('ubah')->table($senin), ['hari_sekolah' => true, 'mulai_masuk' => '07:00', 'batas_masuk' => '06:00', 'mulai_pulang' => '13:30', 'batas_pulang' => '16:00', 'berlaku_mulai' => '2099-01-05'])
             ->assertHasFormErrors(['batas_masuk']);
 
         $this->assertSame('07:15:00', $senin->refresh()->batas_masuk);

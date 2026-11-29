@@ -27,33 +27,49 @@ use Illuminate\Support\Collection;
  */
 class PresensiGerbang
 {
-    public function __construct(private RombelSiswa $rombelSiswa) {}
+    public function __construct(private RombelSiswa $rombelSiswa, private WaktuSekolah $waktuSekolah) {}
 
     /**
-     * Each rombel of the active school year on one date: active students,
-     * records per status, and those without a record yet (belum).
+     * Each rombel on one date, with its students, the records per status,
+     * and those without a record yet (belum).
+     * - today (or later): the rombel of the active school year and their
+     *   active students now (RombelSiswa), so belum shows who has not come
+     * - a past date: only what was recorded, each record in the rombel
+     *   stored on it; the students are those records and belum is 0. So a
+     *   past day does not change with today's placements, and a day without
+     *   school shows no rombel at all
      *
      * @return list<array{rombel_id: int, rombel: string, siswa: int, hadir: int, terlambat: int, izin: int, sakit: int, alpa: int, bolos: int, belum: int}>
      */
     public function harianPerRombel(string $tanggal): array
     {
-        $rombel = $this->rombelSiswa->opsiRombelTahunAjaranAktif();
-        $siswa = $this->rombelSiswa->penempatanSiswaAktifTahunAjaranAktif()
-            ->select('penempatan_rombel.rombel_id')
-            ->selectRaw('count(*) as jumlah')
-            ->groupBy('penempatan_rombel.rombel_id')
-            ->toBase()
-            ->pluck('jumlah', 'rombel_id');
+        $lampau = $tanggal < $this->waktuSekolah->hariIni();
+        $rombel = $lampau ? [] : $this->rombelSiswa->opsiRombelTahunAjaranAktif();
         $catatan = PresensiHarian::query()
             ->where('tanggal', $tanggal)
             ->where('kelompok', KelompokPresensi::Siswa->value)
-            ->whereIn('rombel_id', array_keys($rombel))
+            ->when($lampau, fn (Builder $query): Builder => $query->whereNotNull('rombel_id'), fn (Builder $query): Builder => $query->whereIn('rombel_id', array_keys($rombel)))
             ->select('rombel_id', 'status')
             ->selectRaw('count(*) as jumlah, sum(menit_terlambat > 0) as terlambat')
             ->groupBy('rombel_id', 'status')
             ->toBase()
             ->get()
             ->groupBy('rombel_id');
+
+        if ($lampau) {
+            $rombel = Rombel::query()->whereKey($catatan->keys()->all())->urutanTampilan()->get()
+                ->mapWithKeys(fn (Rombel $satu): array => [(int) $satu->getKey() => $satu->nama])
+                ->all();
+            $siswa = $catatan->map(fn (Collection $baris): int => (int) $baris->sum('jumlah'));
+        } else {
+            $siswa = $this->rombelSiswa->penempatanSiswaAktifTahunAjaranAktif()
+                ->select('penempatan_rombel.rombel_id')
+                ->selectRaw('count(*) as jumlah')
+                ->groupBy('penempatan_rombel.rombel_id')
+                ->toBase()
+                ->pluck('jumlah', 'rombel_id');
+        }
+
         $hasil = [];
 
         foreach ($rombel as $id => $nama) {

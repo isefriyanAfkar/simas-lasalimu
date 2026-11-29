@@ -104,6 +104,26 @@ class JadwalPresensiTest extends TestCase
     }
 
     /**
+     * Each date uses the weekly version in force on it: the latest one whose
+     * berlaku_mulai is on or before the date, or the first version.
+     */
+    public function test_a_date_uses_the_weekly_version_in_force_on_that_date(): void
+    {
+        $awal = WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Senin->value)->sole();
+        WaktuPresensi::query()->create([...$awal->only(['hari_sekolah', 'mulai_masuk', 'mulai_pulang', 'batas_pulang']), 'kelompok' => 'siswa', 'hari' => Hari::Senin->value, 'batas_masuk' => '07:30:00', 'berlaku_mulai' => '2026-12-14']);
+        WaktuPresensi::query()->create([...$awal->only(['hari_sekolah', 'mulai_masuk', 'mulai_pulang', 'batas_pulang']), 'kelompok' => 'siswa', 'hari' => Hari::Senin->value, 'batas_masuk' => '07:45:00', 'berlaku_mulai' => '2027-01-04']);
+        WaktuPresensi::query()->create(['kelompok' => 'siswa', 'hari' => Hari::Sabtu->value, 'hari_sekolah' => true, 'mulai_masuk' => '06:00:00', 'batas_masuk' => '07:00:00', 'mulai_pulang' => '11:00:00', 'batas_pulang' => '12:00:00', 'berlaku_mulai' => '2026-12-14']);
+
+        $this->assertSame('07:15:00', $this->jadwal(KelompokPresensi::Siswa, '2026-12-07')->jam?->batasMasuk);
+        $this->assertSame('07:30:00', $this->jadwal(KelompokPresensi::Siswa, '2026-12-14')->jam?->batasMasuk);
+        $this->assertSame('07:30:00', $this->jadwal(KelompokPresensi::Siswa, '2026-12-28')->jam?->batasMasuk);
+        $this->assertSame('07:45:00', $this->jadwal(KelompokPresensi::Siswa, '2027-01-04')->jam?->batasMasuk);
+        $this->assertSame('07:15:00', $this->jadwal(KelompokPresensi::Ptk, '2026-12-14')->jam?->batasMasuk);
+        $this->assertFalse($this->jadwal(KelompokPresensi::Siswa, '2026-12-12')->hariSekolah());
+        $this->assertTrue($this->jadwal(KelompokPresensi::Siswa, '2026-12-19')->hariSekolah());
+    }
+
+    /**
      * @return list<string>
      */
     private function jam(JadwalHarian $jadwal): array

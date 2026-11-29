@@ -7,6 +7,7 @@ use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\WaktuPresensiService;
 use App\Domains\Foundation\Models\User;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -14,6 +15,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
+/**
+ * Today is Tuesday 2026-12-01, 10:00; arrival opened at 06:00.
+ */
 class WaktuPresensiServiceTest extends TestCase
 {
     use LazilyRefreshDatabase;
@@ -23,16 +27,24 @@ class WaktuPresensiServiceTest extends TestCase
         parent::setUp();
 
         $this->seed(PeranDanIzinSeeder::class);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Makassar'));
     }
 
-    public function test_the_migration_writes_a_week_for_each_group_with_monday_to_friday_as_school_days(): void
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
+    public function test_the_migration_writes_a_week_for_each_group_in_force_from_the_start(): void
     {
         $baris = WaktuPresensi::query()->orderBy('kelompok')->orderBy('hari')->get()
-            ->map(fn (WaktuPresensi $waktu): array => [$waktu->kelompok->value, $waktu->hari->value, $waktu->hari_sekolah, $waktu->mulai_masuk, $waktu->batas_masuk, $waktu->mulai_pulang, $waktu->batas_pulang])
+            ->map(fn (WaktuPresensi $waktu): array => [$waktu->kelompok->value, $waktu->hari->value, $waktu->berlaku_mulai, $waktu->hari_sekolah, $waktu->mulai_masuk, $waktu->batas_masuk, $waktu->mulai_pulang, $waktu->batas_pulang])
             ->all();
 
-        $hariSekolah = fn (string $kelompok, int $hari): array => [$kelompok, $hari, true, '06:00:00', '07:15:00', '14:00:00', '17:00:00'];
-        $libur = fn (string $kelompok, int $hari): array => [$kelompok, $hari, false, null, null, null, null];
+        $hariSekolah = fn (string $kelompok, int $hari): array => [$kelompok, $hari, null, true, '06:00:00', '07:15:00', '14:00:00', '17:00:00'];
+        $libur = fn (string $kelompok, int $hari): array => [$kelompok, $hari, null, false, null, null, null, null];
 
         $this->assertSame([
             $hariSekolah('ptk', 1), $hariSekolah('ptk', 2), $hariSekolah('ptk', 3), $hariSekolah('ptk', 4), $hariSekolah('ptk', 5), $libur('ptk', 6), $libur('ptk', 7),
@@ -40,27 +52,83 @@ class WaktuPresensiServiceTest extends TestCase
         ], $baris);
     }
 
+    public function test_a_change_is_a_new_version_from_the_chosen_date_and_the_old_one_stays(): void
+    {
+        $senin = $this->awal(KelompokPresensi::Siswa, Hari::Senin);
+
+        $baru = $this->service()->ubah($senin, [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-07']);
+
+        $this->assertFalse($baru->is($senin));
+        $this->assertSame(['2026-12-07', '07:30:00'], [$baru->berlaku_mulai?->toDateString(), $baru->batas_masuk]);
+        $this->assertSame([null, '07:15:00'], [$senin->refresh()->berlaku_mulai, $senin->batas_masuk]);
+        $this->assertSame(2, WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Senin->value)->count());
+    }
+
+    public function test_saving_again_for_the_same_date_changes_that_version_while_it_has_not_started(): void
+    {
+        $senin = $this->awal(KelompokPresensi::Siswa, Hari::Senin);
+        $baru = $this->service()->ubah($senin, [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-07']);
+
+        $lagi = $this->service()->ubah($baru, [...$this->jamBiasa(), 'batas_masuk' => '07:40', 'berlaku_mulai' => '2026-12-07']);
+
+        $this->assertTrue($lagi->is($baru));
+        $this->assertSame('07:40:00', $lagi->batas_masuk);
+        $this->assertSame(2, WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Senin->value)->count());
+    }
+
+    /**
+     * @return array<string, array{string, string|null, string}>
+     */
+    public static function tanggalTerlalu(): array
+    {
+        return [
+            'kemarin' => ['2026-12-01 10:00:00', '2026-11-30', 'Waktu presensi baru berlaku paling cepat 2026-12-02.'],
+            'hari ini sesudah mulai masuk' => ['2026-12-01 06:00:00', '2026-12-01', 'Waktu presensi baru berlaku paling cepat 2026-12-02.'],
+            'kosong' => ['2026-12-01 10:00:00', null, 'Berlaku mulai wajib diisi.'],
+        ];
+    }
+
+    #[DataProvider('tanggalTerlalu')]
+    public function test_a_version_starts_today_before_arrival_opens_or_later(string $sekarang, ?string $tanggal, string $pesan): void
+    {
+        app()->setLocale('id');
+        CarbonImmutable::setTestNow(CarbonImmutable::parse($sekarang, 'Asia/Makassar'));
+        $selasa = $this->awal(KelompokPresensi::Siswa, Hari::Selasa);
+
+        try {
+            $this->service()->ubah($selasa, [...$this->jamBiasa(), 'berlaku_mulai' => $tanggal]);
+            $this->fail('A version starting too early was saved.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['berlaku_mulai' => [$pesan]], $exception->errors());
+        }
+
+        $this->assertSame(1, WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Selasa->value)->count());
+    }
+
+    public function test_a_version_may_start_today_before_arrival_opens(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:59:00', 'Asia/Makassar'));
+
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Selasa), [...$this->jamBiasa(), 'batas_masuk' => '07:00', 'berlaku_mulai' => '2026-12-01']);
+
+        $this->assertSame('2026-12-01', $baru->berlaku_mulai?->toDateString());
+    }
+
     public function test_a_school_day_is_saved_with_its_four_times(): void
     {
-        $sabtu = $this->baris(KelompokPresensi::Siswa, Hari::Sabtu);
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Sabtu), ['hari_sekolah' => true, 'mulai_masuk' => '06:30', 'batas_masuk' => '07:00', 'mulai_pulang' => '11:30:00', 'batas_pulang' => '13:00', 'berlaku_mulai' => '2026-12-05']);
 
-        $this->service()->ubah($sabtu, ['hari_sekolah' => true, 'mulai_masuk' => '06:30', 'batas_masuk' => '07:00', 'mulai_pulang' => '11:30:00', 'batas_pulang' => '13:00']);
-
-        $sabtu->refresh();
-        $this->assertTrue($sabtu->hari_sekolah);
-        $this->assertSame(['06:30:00', '07:00:00', '11:30:00', '13:00:00'], [$sabtu->mulai_masuk, $sabtu->batas_masuk, $sabtu->mulai_pulang, $sabtu->batas_pulang]);
-        $this->assertFalse($this->baris(KelompokPresensi::Ptk, Hari::Sabtu)->hari_sekolah);
+        $this->assertTrue($baru->hari_sekolah);
+        $this->assertSame(['06:30:00', '07:00:00', '11:30:00', '13:00:00'], [$baru->mulai_masuk, $baru->batas_masuk, $baru->mulai_pulang, $baru->batas_pulang]);
+        $this->assertFalse($this->awal(KelompokPresensi::Ptk, Hari::Sabtu)->hari_sekolah);
     }
 
     public function test_a_day_that_is_not_a_school_day_keeps_no_times(): void
     {
-        $senin = $this->baris(KelompokPresensi::Ptk, Hari::Senin);
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Ptk, Hari::Senin), ['hari_sekolah' => false, 'mulai_masuk' => '06:30', 'batas_masuk' => '07:00', 'mulai_pulang' => '11:30', 'batas_pulang' => '13:00', 'berlaku_mulai' => '2026-12-07']);
 
-        $this->service()->ubah($senin, ['hari_sekolah' => false, 'mulai_masuk' => '06:30', 'batas_masuk' => '07:00', 'mulai_pulang' => '11:30', 'batas_pulang' => '13:00']);
-
-        $senin->refresh();
-        $this->assertFalse($senin->hari_sekolah);
-        $this->assertSame([null, null, null, null], [$senin->mulai_masuk, $senin->batas_masuk, $senin->mulai_pulang, $senin->batas_pulang]);
+        $this->assertFalse($baru->hari_sekolah);
+        $this->assertSame([null, null, null, null], [$baru->mulai_masuk, $baru->batas_masuk, $baru->mulai_pulang, $baru->batas_pulang]);
     }
 
     /**
@@ -84,21 +152,20 @@ class WaktuPresensiServiceTest extends TestCase
     #[DataProvider('urutanJam')]
     public function test_the_four_times_must_follow_each_other(array $ubahan, ?string $field, ?string $pesan): void
     {
-        $senin = $this->baris(KelompokPresensi::Siswa, Hari::Senin);
-        $data = [...$this->jamBiasa(), ...$ubahan];
+        $data = [...$this->jamBiasa(), ...$ubahan, 'berlaku_mulai' => '2026-12-07'];
 
         try {
-            $this->service()->ubah($senin, $data);
+            $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Senin), $data);
         } catch (ValidationException $exception) {
             $this->assertNotNull($field, 'Valid times were rejected: '.json_encode($exception->errors()));
             $this->assertSame([$field => [$pesan]], $exception->errors());
-            $this->assertSame('07:15:00', $senin->refresh()->batas_masuk);
+            $this->assertSame(1, WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Senin->value)->count());
 
             return;
         }
 
         $this->assertNull($field, 'Times out of order were saved.');
-        $this->assertSame($data['mulai_pulang'].':00', $senin->refresh()->mulai_pulang);
+        $this->assertSame($data['mulai_pulang'].':00', $baru->mulai_pulang);
     }
 
     /**
@@ -119,7 +186,7 @@ class WaktuPresensiServiceTest extends TestCase
     public function test_a_time_must_be_written_as_hh_mm(mixed $jam): void
     {
         try {
-            $this->service()->ubah($this->baris(KelompokPresensi::Siswa, Hari::Senin), [...$this->jamBiasa(), 'batas_masuk' => $jam]);
+            $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Senin), [...$this->jamBiasa(), 'batas_masuk' => $jam, 'berlaku_mulai' => '2026-12-07']);
             $this->fail('An invalid time was saved.');
         } catch (ValidationException $exception) {
             $this->assertSame(['batas_masuk' => ['Batas masuk harus berformat JJ:MM, misalnya 07:15.']], $exception->errors());
@@ -129,26 +196,24 @@ class WaktuPresensiServiceTest extends TestCase
     public function test_a_school_day_needs_all_four_times(): void
     {
         try {
-            $this->service()->ubah($this->baris(KelompokPresensi::Siswa, Hari::Senin), ['hari_sekolah' => true, 'mulai_masuk' => '06:00', 'batas_masuk' => '07:00', 'mulai_pulang' => '']);
+            $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Senin), ['hari_sekolah' => true, 'mulai_masuk' => '06:00', 'batas_masuk' => '07:00', 'mulai_pulang' => '', 'berlaku_mulai' => '2026-12-07']);
             $this->fail('A school day without times was saved.');
         } catch (ValidationException $exception) {
             $this->assertSame(['mulai_pulang', 'batas_pulang'], array_keys($exception->errors()));
         }
     }
 
-    public function test_a_change_is_logged_with_old_and_new_times(): void
+    public function test_a_new_version_is_logged_with_its_date_and_times(): void
     {
         $this->actingAs($operator = User::factory()->operator()->create());
-        $senin = $this->baris(KelompokPresensi::Siswa, Hari::Senin);
 
-        $this->service()->ubah($senin, [...$this->jamBiasa(), 'batas_masuk' => '07:30']);
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Senin), [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-07']);
 
         $activity = Activity::query()->where('log_name', 'presensi')->sole();
         $this->assertTrue($activity->causer->is($operator));
-        $this->assertTrue($activity->subject->is($senin));
-        $this->assertSame('Waktu presensi diubah', $activity->description);
-        $this->assertSame(['batas_masuk' => '07:30:00'], $activity->attribute_changes['attributes']);
-        $this->assertSame(['batas_masuk' => '07:15:00'], $activity->attribute_changes['old']);
+        $this->assertTrue($activity->subject->is($baru));
+        $this->assertSame('Waktu presensi baru dijadwalkan', $activity->description);
+        $this->assertSame(['2026-12-07', '07:30:00'], [$activity->attribute_changes['attributes']['berlaku_mulai'], $activity->attribute_changes['attributes']['batas_masuk']]);
     }
 
     /**
@@ -159,9 +224,12 @@ class WaktuPresensiServiceTest extends TestCase
         return ['hari_sekolah' => true, 'mulai_masuk' => '06:00', 'batas_masuk' => '07:15', 'mulai_pulang' => '14:00', 'batas_pulang' => '17:00'];
     }
 
-    private function baris(KelompokPresensi $kelompok, Hari $hari): WaktuPresensi
+    /**
+     * The version written by the migration.
+     */
+    private function awal(KelompokPresensi $kelompok, Hari $hari): WaktuPresensi
     {
-        return WaktuPresensi::query()->where('kelompok', $kelompok->value)->where('hari', $hari->value)->sole();
+        return WaktuPresensi::query()->where('kelompok', $kelompok->value)->where('hari', $hari->value)->whereNull('berlaku_mulai')->sole();
     }
 
     private function service(): WaktuPresensiService

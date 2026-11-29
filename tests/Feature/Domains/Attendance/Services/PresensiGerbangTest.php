@@ -14,6 +14,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,7 @@ use Tests\TestCase;
 
 /**
  * The reports, read only through PresensiGerbang. X-A has Budi, Ani and
- * Citra; X-B has Dodi.
+ * Citra; X-B has Dodi. Today is 2026-12-01.
  */
 class PresensiGerbangTest extends TestCase
 {
@@ -41,6 +42,7 @@ class PresensiGerbangTest extends TestCase
         parent::setUp();
 
         $this->seed(PeranDanIzinSeeder::class);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Makassar'));
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
         $this->xa = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
         $this->xb = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'B']);
@@ -63,6 +65,31 @@ class PresensiGerbangTest extends TestCase
         $this->assertSame([
             ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'siswa' => 3, 'hadir' => 2, 'terlambat' => 1, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'belum' => 1],
             ['rombel_id' => $this->xb->id, 'rombel' => 'X-B', 'siswa' => 1, 'hadir' => 0, 'terlambat' => 0, 'izin' => 0, 'sakit' => 1, 'alpa' => 0, 'bolos' => 0, 'belum' => 0],
+        ], $laporan);
+    }
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
+    /**
+     * A past day counts each record in the rombel stored on it, not the
+     * placements of today: Dodi was in X-A on 2026-11-30 before moving to
+     * X-B, and Citra, who has no record that day, is not "belum".
+     */
+    public function test_the_daily_report_of_a_past_day_counts_by_the_rombel_stored_on_each_record(): void
+    {
+        $this->rekap('Budi', '2026-11-30', StatusPresensi::Hadir, 4);
+        $this->rekap('Dodi', '2026-11-30', StatusPresensi::Alpa);
+        PresensiHarian::query()->where('siswa_id', $this->siswa['Dodi']->id)->update(['rombel_id' => $this->xa->id]);
+
+        $laporan = app(PresensiGerbang::class)->harianPerRombel('2026-11-30');
+
+        $this->assertSame([
+            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'siswa' => 2, 'hadir' => 1, 'terlambat' => 1, 'izin' => 0, 'sakit' => 0, 'alpa' => 1, 'bolos' => 0, 'belum' => 0],
         ], $laporan);
     }
 

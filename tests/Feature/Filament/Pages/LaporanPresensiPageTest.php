@@ -73,7 +73,7 @@ class LaporanPresensiPageTest extends TestCase
             ->assertSet('tanggal', '2026-12-01')
             ->assertViewHas('perRombel', fn (array $baris): bool => $baris[0]['hadir'] === 1 && $baris[0]['terlambat'] === 1)
             ->set('tanggal', '2026-11-30')
-            ->assertViewHas('perRombel', fn (array $baris): bool => $baris[0]['hadir'] === 0 && $baris[0]['belum'] === 1);
+            ->assertViewHas('perRombel', []);
     }
 
     public function test_the_range_report_offers_month_semester_and_school_year(): void

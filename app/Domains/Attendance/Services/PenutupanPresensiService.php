@@ -101,7 +101,7 @@ class PenutupanPresensiService
                     continue;
                 }
 
-                $tertutup = $this->tutup($kelompok, $hari, $jadwal);
+                $tertutup = $this->tutup($kelompok, $hari);
 
                 if ($tertutup !== null) {
                     $hasil[] = $tertutup;
@@ -197,16 +197,22 @@ class PenutupanPresensiService
     /**
      * Close one day of one group; null when another run closed it first.
      *
+     * The closing row is inserted first and the schedule read after it, in
+     * the same transaction: a holiday or exception saved meanwhile either
+     * committed before (its locking read of penutupan_presensi made this
+     * insert wait), so it is read here, or finds this row and is brought in
+     * line by sesuaikanHariTertutup.
+     *
      * @return array{tanggal: string, kelompok: string, hari_sekolah: bool, alpa: int, tanpa_pulang: int}|null
      */
-    private function tutup(KelompokPresensi $kelompok, string $tanggal, JadwalHarian $jadwal): ?array
+    private function tutup(KelompokPresensi $kelompok, string $tanggal): ?array
     {
-        return DB::transaction(function () use ($kelompok, $tanggal, $jadwal): ?array {
+        return DB::transaction(function () use ($kelompok, $tanggal): ?array {
             $sekarang = $this->waktuSekolah->sekarang()->format('Y-m-d H:i:s');
             $baru = DB::table('penutupan_presensi')->insertOrIgnore([
                 'tanggal' => $tanggal,
                 'kelompok' => $kelompok->value,
-                'hari_sekolah' => $jadwal->hariSekolah(),
+                'hari_sekolah' => false,
                 'ditutup_pada' => $sekarang,
                 'created_at' => $sekarang,
                 'updated_at' => $sekarang,
@@ -216,20 +222,21 @@ class PenutupanPresensiService
                 return null;
             }
 
+            $hariSekolah = $this->jadwalPresensi->untuk($kelompok, $tanggal)->hariSekolah();
             $alpa = 0;
             $tanpaPulang = 0;
 
-            if ($jadwal->hariSekolah()) {
+            if ($hariSekolah) {
                 $alpa = $this->catatAlpa($kelompok, $tanggal);
                 $tanpaPulang = $this->catatTanpaPulang($kelompok, $tanggal);
 
                 PenutupanPresensi::query()
                     ->where('tanggal', $tanggal)
                     ->where('kelompok', $kelompok->value)
-                    ->update(['jumlah_alpa' => $alpa, 'jumlah_tanpa_pulang' => $tanpaPulang]);
+                    ->update(['hari_sekolah' => true, 'jumlah_alpa' => $alpa, 'jumlah_tanpa_pulang' => $tanpaPulang]);
             }
 
-            return ['tanggal' => $tanggal, 'kelompok' => $kelompok->value, 'hari_sekolah' => $jadwal->hariSekolah(), 'alpa' => $alpa, 'tanpa_pulang' => $tanpaPulang];
+            return ['tanggal' => $tanggal, 'kelompok' => $kelompok->value, 'hari_sekolah' => $hariSekolah, 'alpa' => $alpa, 'tanpa_pulang' => $tanpaPulang];
         });
     }
 

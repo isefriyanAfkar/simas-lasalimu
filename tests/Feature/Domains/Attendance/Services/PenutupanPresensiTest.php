@@ -12,6 +12,7 @@ use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Enums\SumberPresensi;
 use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Models\HariLibur;
+use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\HariWajibPtkService;
 use App\Domains\Attendance\Services\PenutupanPresensiService;
@@ -129,6 +130,28 @@ class PenutupanPresensiTest extends TestCase
         $this->assertTrue($sudah);
         $this->assertSame(['2026-12-01 ptk'], array_map(fn (array $baris): string => "{$baris['tanggal']} {$baris['kelompok']}", $hasil));
         $this->assertSame(0, PresensiHarian::query()->count());
+    }
+
+    /**
+     * A holiday saved between this run's look at the schedule and its own
+     * closing of the day: the closing reads the schedule again inside its
+     * transaction, so the day closes without school and without absences.
+     */
+    public function test_a_holiday_saved_just_before_the_closing_is_seen_by_it(): void
+    {
+        $sudah = false;
+        DB::listen(function ($query) use (&$sudah): void {
+            if (! $sudah && str_contains(strtolower($query->sql), 'from `hari_libur`')) {
+                $sudah = true;
+                DB::table('hari_libur')->insert(['nama' => 'Libur mendadak', 'tanggal_mulai' => '2026-12-01', 'tanggal_selesai' => '2026-12-01', 'kelompok' => null, 'created_at' => now(), 'updated_at' => now()]);
+            }
+        });
+
+        $this->tutup('2026-12-01 17:01:00');
+
+        $this->assertTrue($sudah);
+        $this->assertSame(0, PresensiHarian::query()->count());
+        $this->assertFalse(PenutupanPresensi::query()->where('kelompok', 'siswa')->sole()->hari_sekolah);
     }
 
     public function test_days_missed_while_the_cron_was_down_are_caught_up_and_today_waits(): void

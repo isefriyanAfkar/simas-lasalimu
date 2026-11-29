@@ -12,6 +12,7 @@ use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Enums\SumberPresensi;
 use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Models\HariLibur;
+use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Enums\Peran;
@@ -189,6 +190,22 @@ class PresensiManualKoreksiTest extends TestCase
 
         $rekap->refresh();
         $this->assertSame([StatusPresensi::Bolos, '07:16:42', '14:05:09', 1], [$rekap->status, $rekap->jam_masuk, $rekap->jam_pulang, $rekap->menit_terlambat]);
+        $this->assertSame(['status' => 'bolos'], Activity::query()->where('event', 'presensi_dikoreksi')->sole()->attribute_changes['attributes']);
+    }
+
+    /**
+     * The arrival limit of that date changed after the record was made
+     * (here by an exception); a correction that keeps the arrival time keeps
+     * the minutes late counted at the time.
+     */
+    public function test_a_correction_that_keeps_the_arrival_time_keeps_the_minutes_late(): void
+    {
+        $rekap = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'jam_masuk' => '07:20:00', 'menit_terlambat' => 5]);
+        PengecualianWaktuPresensi::factory()->create(['tanggal' => '2026-12-01', 'kelompok' => KelompokPresensi::Siswa, 'mulai_masuk' => '06:00:00', 'batas_masuk' => '07:00:00', 'mulai_pulang' => '14:00:00', 'batas_pulang' => '17:00:00']);
+
+        $this->service()->koreksi($this->petugas, $rekap, ['status' => 'bolos', 'jam_masuk' => '07:20', 'alasan' => 'Pergi saat istirahat']);
+
+        $this->assertSame([StatusPresensi::Bolos, 5], [$rekap->refresh()->status, $rekap->menit_terlambat]);
         $this->assertSame(['status' => 'bolos'], Activity::query()->where('event', 'presensi_dikoreksi')->sole()->attribute_changes['attributes']);
     }
 

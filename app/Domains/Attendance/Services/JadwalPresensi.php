@@ -16,8 +16,9 @@ use Illuminate\Database\Eloquent\Builder;
  *    range included): no attendance that day;
  * 2. a time exception for that date and group (PengecualianWaktuPresensi):
  *    its times, even on a day the week marks as no school day;
- * 3. the group's weekly times for that day of the week (WaktuPresensi),
- *    when it is a school day.
+ * 3. the group's weekly times for that day of the week (WaktuPresensi) in
+ *    the version in force on that date (versiMingguan), when it is a school
+ *    day. So a past date keeps the weekly times that held on it.
  * Reads only; never locks.
  */
 class JadwalPresensi
@@ -41,6 +42,21 @@ class JadwalPresensi
         }
 
         return $buka;
+    }
+
+    /**
+     * The earliest date a schedule change may take effect (Y-m-d): today
+     * while arrival has not opened today (or today has no school), else
+     * tomorrow.
+     */
+    public function tanggalBerlakuTerawal(): string
+    {
+        $sekarang = app(WaktuSekolah::class)->sekarang();
+        $buka = $this->bukaHariIni();
+
+        return $buka === null || $sekarang->format('H:i') < substr($buka, 0, 5)
+            ? $sekarang->toDateString()
+            : $sekarang->addDay()->toDateString();
     }
 
     /**
@@ -69,15 +85,28 @@ class JadwalPresensi
             return new JadwalHarian($tanggal, $kelompok, new JamPresensi($pengecualian->mulai_masuk, $pengecualian->batas_masuk, $pengecualian->mulai_pulang, $pengecualian->batas_pulang), pengecualian: $pengecualian);
         }
 
-        $waktu = WaktuPresensi::query()
-            ->where('kelompok', $kelompok->value)
-            ->where('hari', Hari::dari($tanggal)->value)
-            ->sole();
+        $waktu = $this->versiMingguan($kelompok, Hari::dari($tanggal), $tanggal);
 
         if (! $waktu->hari_sekolah) {
             return new JadwalHarian($tanggal, $kelompok, null);
         }
 
         return new JadwalHarian($tanggal, $kelompok, new JamPresensi((string) $waktu->mulai_masuk, (string) $waktu->batas_masuk, (string) $waktu->mulai_pulang, (string) $waktu->batas_pulang));
+    }
+
+    /**
+     * The weekly version of a group's day in force on $tanggal: the latest
+     * one whose berlaku_mulai is on or before it, or the first version
+     * (berlaku_mulai null) when none is.
+     */
+    public function versiMingguan(KelompokPresensi $kelompok, Hari $hari, string $tanggal): WaktuPresensi
+    {
+        return WaktuPresensi::query()
+            ->where('kelompok', $kelompok->value)
+            ->where('hari', $hari->value)
+            ->where(fn (Builder $query): Builder => $query->whereNull('berlaku_mulai')->orWhereDate('berlaku_mulai', '<=', $tanggal))
+            ->orderByRaw('berlaku_mulai is null')
+            ->orderByDesc('berlaku_mulai')
+            ->firstOrFail();
     }
 }
