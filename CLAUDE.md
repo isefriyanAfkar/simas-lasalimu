@@ -200,6 +200,17 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   kelompok dan anggotanya hanya lewat KelompokMapelPilihanService, wali
   kelas hanya lewat WaliKelasService. Berlaku untuk jurnal kelas, presensi,
   dan modul lain.
+- Presensi gerbang (rekap harian per rombel dan per PTK, rekap rentang
+  tanggal per orang dan per rombel) tidak pernah di-query sendiri dari
+  presensi_harian atau scan_presensi. Selalu baca lewat
+  App\Domains\Attendance\Services\PresensiGerbang (harianPerRombel,
+  harianPtk, rekapPerOrang, rekapPerRombel). Menulis scan, rekap harian,
+  presensi manual, dan koreksi hanya lewat PresensiGerbangService; alpa
+  otomatis hanya lewat PenutupanPresensiService; kartu hanya lewat
+  KartuPresensiService, dan kode yang dipindai dikenali lewat
+  PengenalKartu. Modul yang menulis presensi tidak pernah mengambil kunci
+  identitas (KunciIdentitas). Berlaku untuk portal, notifikasi wali, dan
+  modul lain.
 - Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
   disimpan atau dirakit sendiri. Selalu
   baca lewat $rombel->nama, atau App\Domains\Academic\Models\Rombel::namaDari()

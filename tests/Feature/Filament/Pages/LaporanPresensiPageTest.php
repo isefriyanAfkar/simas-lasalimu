@@ -1,0 +1,97 @@
+<?php
+
+namespace Tests\Feature\Filament\Pages;
+
+use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\PenempatanRombel;
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\Semester;
+use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Foundation\Enums\Peran;
+use App\Domains\Foundation\Models\User;
+use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\Siswa;
+use App\Filament\Pages\LaporanPresensiHarian;
+use App\Filament\Pages\RekapPresensi;
+use Carbon\CarbonImmutable;
+use Database\Seeders\PeranDanIzinSeeder;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class LaporanPresensiPageTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    private User $petugas;
+
+    private TahunAjaran $tahunAjaran;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(PeranDanIzinSeeder::class);
+        Filament::setCurrentPanel('admin');
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Makassar'));
+        $this->petugas = Ptk::factory()->create()->user;
+        $this->petugas->assignRole(Peran::PetugasPresensi->value);
+        $this->tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
+        $rombel = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
+        $budi = Siswa::factory()->for(User::factory()->state(['name' => 'Budi']))->create();
+        PenempatanRombel::factory()->for($budi)->for($rombel)->create();
+        PresensiHarian::factory()->create(['siswa_id' => $budi->id, 'tanggal' => '2026-12-01', 'rombel_id' => $rombel->id, 'menit_terlambat' => 7]);
+    }
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
+    public function test_a_petugas_opens_both_reports_and_a_device_gets_403(): void
+    {
+        $this->actingAs($this->petugas);
+        $this->get(LaporanPresensiHarian::getUrl())->assertOk()->assertSeeText('Laporan Presensi Harian')->assertSeeText('X-A');
+        $this->get(RekapPresensi::getUrl())->assertOk()->assertSeeText('Rekap Presensi');
+
+        $perangkat = User::factory()->create();
+        $perangkat->assignRole(Peran::PerangkatPresensi->value);
+        $this->actingAs($perangkat);
+        $this->get(LaporanPresensiHarian::getUrl())->assertForbidden();
+        $this->get(RekapPresensi::getUrl())->assertForbidden();
+    }
+
+    public function test_the_daily_report_shows_today_and_follows_the_chosen_date(): void
+    {
+        $this->actingAs($this->petugas);
+
+        Livewire::test(LaporanPresensiHarian::class)
+            ->assertSet('tanggal', '2026-12-01')
+            ->assertViewHas('perRombel', fn (array $baris): bool => $baris[0]['hadir'] === 1 && $baris[0]['terlambat'] === 1)
+            ->set('tanggal', '2026-11-30')
+            ->assertViewHas('perRombel', fn (array $baris): bool => $baris[0]['hadir'] === 0 && $baris[0]['belum'] === 1);
+    }
+
+    public function test_the_range_report_offers_month_semester_and_school_year(): void
+    {
+        Semester::query()->where('tahun_ajaran_id', $this->tahunAjaran->id)->delete();
+        Semester::factory()->for($this->tahunAjaran)->create(['jenis' => 'ganjil', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2026-12-19', 'status_aktif' => true]);
+        $this->actingAs($this->petugas);
+
+        Livewire::test(RekapPresensi::class)
+            ->assertSet('dari', '2026-12-01')
+            ->assertSet('sampai', '2026-12-31')
+            ->call('pilihRentang', 'semester')
+            ->assertSet('dari', '2026-07-13')
+            ->assertSet('sampai', '2026-12-19')
+            ->call('pilihRentang', 'tahun_ajaran')
+            ->assertSet('dari', '2026-07-13')
+            ->assertSet('sampai', '2027-06-26')
+            ->assertViewHas('perRombel', fn (array $baris): bool => $baris[0]['hadir'] === 1 && $baris[0]['menit_terlambat'] === 7)
+            ->assertSee('Budi');
+    }
+}

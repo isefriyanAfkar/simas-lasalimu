@@ -1,0 +1,189 @@
+<?php
+
+namespace App\Domains\Attendance\Services;
+
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Services\RombelSiswa;
+use App\Domains\Attendance\Enums\KelompokPresensi;
+use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\People\Enums\StatusPtk;
+use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\Siswa;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\JoinClause;
+use Illuminate\Support\Collection;
+
+/**
+ * The one way to read gate attendance for reports: the daily report per
+ * rombel and for staff, and the totals over a range of dates per person and
+ * per rombel. Reads only, without locks, in a fixed number of queries
+ * whatever the number of rombel or people.
+ *
+ * A record counts for the rombel stored on it (the student's rombel on that
+ * day), so a student who moved keeps their past days in the old rombel.
+ * Terlambat counts hadir days with minutes late; persen_hadir is hadir out
+ * of every record (hadir, izin, sakit, alpa, bolos), one decimal.
+ */
+class PresensiGerbang
+{
+    public function __construct(private RombelSiswa $rombelSiswa) {}
+
+    /**
+     * Each rombel of the active school year on one date: active students,
+     * records per status, and those without a record yet (belum).
+     *
+     * @return list<array{rombel_id: int, rombel: string, siswa: int, hadir: int, terlambat: int, izin: int, sakit: int, alpa: int, bolos: int, belum: int}>
+     */
+    public function harianPerRombel(string $tanggal): array
+    {
+        $rombel = $this->rombelSiswa->opsiRombelTahunAjaranAktif();
+        $siswa = $this->rombelSiswa->penempatanSiswaAktifTahunAjaranAktif()
+            ->select('penempatan_rombel.rombel_id')
+            ->selectRaw('count(*) as jumlah')
+            ->groupBy('penempatan_rombel.rombel_id')
+            ->toBase()
+            ->pluck('jumlah', 'rombel_id');
+        $catatan = PresensiHarian::query()
+            ->where('tanggal', $tanggal)
+            ->where('kelompok', KelompokPresensi::Siswa->value)
+            ->whereIn('rombel_id', array_keys($rombel))
+            ->select('rombel_id', 'status')
+            ->selectRaw('count(*) as jumlah, sum(menit_terlambat > 0) as terlambat')
+            ->groupBy('rombel_id', 'status')
+            ->toBase()
+            ->get()
+            ->groupBy('rombel_id');
+        $hasil = [];
+
+        foreach ($rombel as $id => $nama) {
+            $perStatus = ($catatan[$id] ?? collect())->keyBy('status');
+            $baris = ['rombel_id' => (int) $id, 'rombel' => $nama, 'siswa' => (int) ($siswa[$id] ?? 0)];
+            $tercatat = 0;
+
+            foreach (StatusPresensi::cases() as $status) {
+                $baris[$status->value] = (int) ($perStatus[$status->value]->jumlah ?? 0);
+                $tercatat += $baris[$status->value];
+
+                if ($status === StatusPresensi::Hadir) {
+                    $baris['terlambat'] = (int) ($perStatus[$status->value]->terlambat ?? 0);
+                }
+            }
+
+            $baris['belum'] = max(0, $baris['siswa'] - $tercatat);
+            $hasil[] = [
+                'rombel_id' => $baris['rombel_id'], 'rombel' => $baris['rombel'], 'siswa' => $baris['siswa'],
+                'hadir' => $baris['hadir'], 'terlambat' => $baris['terlambat'], 'izin' => $baris['izin'], 'sakit' => $baris['sakit'],
+                'alpa' => $baris['alpa'], 'bolos' => $baris['bolos'], 'belum' => $baris['belum'],
+            ];
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Every active staff member on one date, by name, with their record
+     * (status null while they have none).
+     *
+     * @return list<array{ptk_id: int, nama: string, status: string|null, jam_masuk: string|null, jam_pulang: string|null, menit_terlambat: int|null}>
+     */
+    public function harianPtk(string $tanggal): array
+    {
+        return Ptk::query()
+            ->with('user')
+            ->select('ptk.*', 'catatan.status as catatan_status', 'catatan.jam_masuk as catatan_masuk', 'catatan.jam_pulang as catatan_pulang', 'catatan.menit_terlambat as catatan_menit')
+            ->join('users', 'users.id', '=', 'ptk.user_id')
+            ->leftJoin('presensi_harian as catatan', fn (JoinClause $join): JoinClause => $join->on('catatan.ptk_id', '=', 'ptk.id')->where('catatan.tanggal', '=', $tanggal))
+            ->where('ptk.status', StatusPtk::Aktif->value)
+            ->orderBy('users.name')
+            ->get()
+            ->map(fn (Ptk $ptk): array => [
+                'ptk_id' => (int) $ptk->getKey(),
+                'nama' => $ptk->nama_lengkap,
+                'status' => $ptk->getAttribute('catatan_status'),
+                'jam_masuk' => $ptk->getAttribute('catatan_masuk'),
+                'jam_pulang' => $ptk->getAttribute('catatan_pulang'),
+                'menit_terlambat' => $ptk->getAttribute('catatan_menit') === null ? null : (int) $ptk->getAttribute('catatan_menit'),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Totals per person of a group from $dari to $sampai (both included),
+     * for one rombel or all; only people with a record in the range, by
+     * name.
+     *
+     * @return list<array{id: int, nama: string, hadir: int, terlambat: int, menit_terlambat: int, izin: int, sakit: int, alpa: int, bolos: int, persen_hadir: float}>
+     */
+    public function rekapPerOrang(KelompokPresensi $kelompok, string $dari, string $sampai, ?int $rombelId): array
+    {
+        $kolom = $kelompok === KelompokPresensi::Siswa ? 'siswa_id' : 'ptk_id';
+        $jumlah = $this->jumlah(PresensiHarian::query()
+            ->where('kelompok', $kelompok->value)
+            ->whereBetween('tanggal', [$dari, $sampai])
+            ->when($rombelId !== null, fn (Builder $query): Builder => $query->where('rombel_id', $rombelId)), $kolom);
+
+        $nama = $kelompok === KelompokPresensi::Siswa
+            ? Siswa::query()->with('user')->whereKey($jumlah->keys()->all())->get()->mapWithKeys(fn (Siswa $siswa): array => [(int) $siswa->getKey() => "{$siswa->user->name} (NIS {$siswa->nis})"])
+            : Ptk::query()->with('user')->whereKey($jumlah->keys()->all())->get()->mapWithKeys(fn (Ptk $ptk): array => [(int) $ptk->getKey() => $ptk->nama_lengkap]);
+
+        return $jumlah
+            ->map(fn (array $baris, int $id): array => ['id' => $id, 'nama' => (string) ($nama[$id] ?? '—'), ...$baris])
+            ->sortBy('nama')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Totals per rombel of student records from $dari to $sampai (both
+     * included), in the rombel display order.
+     *
+     * @return list<array{rombel_id: int, rombel: string, hadir: int, terlambat: int, menit_terlambat: int, izin: int, sakit: int, alpa: int, bolos: int, persen_hadir: float}>
+     */
+    public function rekapPerRombel(string $dari, string $sampai): array
+    {
+        $jumlah = $this->jumlah(PresensiHarian::query()
+            ->where('kelompok', KelompokPresensi::Siswa->value)
+            ->whereBetween('tanggal', [$dari, $sampai])
+            ->whereNotNull('rombel_id'), 'rombel_id');
+
+        return Rombel::query()
+            ->whereKey($jumlah->keys()->all())
+            ->urutanTampilan()
+            ->get()
+            ->map(fn (Rombel $rombel): array => ['rombel_id' => (int) $rombel->getKey(), 'rombel' => $rombel->nama, ...$jumlah[(int) $rombel->getKey()]])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The totals of $query grouped by $kolom, in one query.
+     *
+     * @param  Builder<PresensiHarian>  $query
+     * @return Collection<int, array{hadir: int, terlambat: int, menit_terlambat: int, izin: int, sakit: int, alpa: int, bolos: int, persen_hadir: float}>
+     */
+    private function jumlah(Builder $query, string $kolom): Collection
+    {
+        return $query
+            ->select($kolom)
+            ->selectRaw("sum(status = 'hadir') as hadir")
+            ->selectRaw("sum(status = 'hadir' and menit_terlambat > 0) as terlambat")
+            ->selectRaw("coalesce(sum(case when status = 'hadir' then menit_terlambat end), 0) as menit_terlambat")
+            ->selectRaw("sum(status = 'izin') as izin, sum(status = 'sakit') as sakit, sum(status = 'alpa') as alpa, sum(status = 'bolos') as bolos")
+            ->selectRaw('count(*) as total')
+            ->groupBy($kolom)
+            ->toBase()
+            ->get()
+            ->mapWithKeys(fn (object $baris): array => [(int) $baris->{$kolom} => [
+                'hadir' => (int) $baris->hadir,
+                'terlambat' => (int) $baris->terlambat,
+                'menit_terlambat' => (int) $baris->menit_terlambat,
+                'izin' => (int) $baris->izin,
+                'sakit' => (int) $baris->sakit,
+                'alpa' => (int) $baris->alpa,
+                'bolos' => (int) $baris->bolos,
+                'persen_hadir' => round((int) $baris->hadir / max(1, (int) $baris->total) * 100, 1),
+            ]]);
+    }
+}

@@ -7,7 +7,9 @@ use App\Filament\Pages\KelolaHariWajibPtk;
 use App\Filament\Pages\KelolaPengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanSekolah;
 use App\Filament\Pages\KiosPresensi;
+use App\Filament\Pages\LaporanPresensiHarian;
 use App\Filament\Pages\RekapBebanMengajar;
+use App\Filament\Pages\RekapPresensi;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
 use App\Filament\Resources\HariLiburs\HariLiburResource;
 use App\Filament\Resources\KartuPresensis\KartuPresensiResource;
@@ -255,6 +257,8 @@ return [
             KelolaPengaturanPresensi::class,
             KelolaHariWajibPtk::class,
             KiosPresensi::class,
+            LaporanPresensiHarian::class,
+            RekapPresensi::class,
         ],
     ],
 

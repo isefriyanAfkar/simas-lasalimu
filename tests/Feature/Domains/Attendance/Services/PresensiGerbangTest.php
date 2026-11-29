@@ -1,0 +1,184 @@
+<?php
+
+namespace Tests\Feature\Domains\Attendance\Services;
+
+use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\PenempatanRombel;
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Attendance\Enums\KelompokPresensi;
+use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Attendance\Services\PresensiGerbang;
+use App\Domains\Foundation\Models\User;
+use App\Domains\People\Enums\StatusPtk;
+use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\Siswa;
+use Database\Seeders\PeranDanIzinSeeder;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+/**
+ * The reports, read only through PresensiGerbang. X-A has Budi, Ani and
+ * Citra; X-B has Dodi.
+ */
+class PresensiGerbangTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    private Rombel $xa;
+
+    private Rombel $xb;
+
+    /**
+     * @var array<string, Siswa>
+     */
+    private array $siswa = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(PeranDanIzinSeeder::class);
+        $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
+        $this->xa = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
+        $this->xb = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'B']);
+
+        foreach (['Budi' => $this->xa, 'Ani' => $this->xa, 'Citra' => $this->xa, 'Dodi' => $this->xb] as $nama => $rombel) {
+            $this->siswa[$nama] = Siswa::factory()->for(User::factory()->state(['name' => $nama]))->create();
+            PenempatanRombel::factory()->for($this->siswa[$nama])->for($rombel)->create();
+        }
+    }
+
+    public function test_the_daily_report_counts_each_status_per_rombel_and_who_is_not_recorded_yet(): void
+    {
+        $this->rekap('Budi', '2026-12-01', StatusPresensi::Hadir, 0);
+        $this->rekap('Ani', '2026-12-01', StatusPresensi::Hadir, 12);
+        $this->rekap('Dodi', '2026-12-01', StatusPresensi::Sakit);
+        $this->rekap('Citra', '2026-11-30', StatusPresensi::Alpa);
+
+        $laporan = app(PresensiGerbang::class)->harianPerRombel('2026-12-01');
+
+        $this->assertSame([
+            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'siswa' => 3, 'hadir' => 2, 'terlambat' => 1, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'belum' => 1],
+            ['rombel_id' => $this->xb->id, 'rombel' => 'X-B', 'siswa' => 1, 'hadir' => 0, 'terlambat' => 0, 'izin' => 0, 'sakit' => 1, 'alpa' => 0, 'bolos' => 0, 'belum' => 0],
+        ], $laporan);
+    }
+
+    public function test_the_daily_staff_report_lists_every_active_staff_member_with_their_record(): void
+    {
+        $hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create();
+        $agus = Ptk::factory()->for(User::factory()->state(['name' => 'Agus']))->create();
+        PresensiHarian::factory()->create(['kelompok' => KelompokPresensi::Ptk, 'siswa_id' => null, 'ptk_id' => $hafida->id, 'tanggal' => '2026-12-01', 'jam_masuk' => '07:20:00', 'menit_terlambat' => 5]);
+        PresensiHarian::factory()->create(['kelompok' => KelompokPresensi::Ptk, 'siswa_id' => null, 'ptk_id' => $agus->id, 'tanggal' => '2026-11-30']);
+        Ptk::factory()->for(User::factory()->state(['name' => 'Pensiunan']))->create(['status' => StatusPtk::Pensiun]);
+
+        $this->assertSame([
+            ['ptk_id' => $agus->id, 'nama' => 'Agus', 'status' => null, 'jam_masuk' => null, 'jam_pulang' => null, 'menit_terlambat' => null],
+            ['ptk_id' => $hafida->id, 'nama' => 'Hafida', 'status' => 'hadir', 'jam_masuk' => '07:20:00', 'jam_pulang' => null, 'menit_terlambat' => 5],
+        ], app(PresensiGerbang::class)->harianPtk('2026-12-01'));
+    }
+
+    /**
+     * Minutes late count only on hadir days (a bolos day keeps its own time
+     * but is not "late"); the rombel filter keeps Dodi of X-B out.
+     */
+    public function test_the_range_report_per_person_sums_each_status_and_the_minutes_late(): void
+    {
+        $this->rekap('Budi', '2026-12-01', StatusPresensi::Hadir, 10);
+        $this->rekap('Budi', '2026-12-02', StatusPresensi::Hadir, 5);
+        $this->rekap('Budi', '2026-12-03', StatusPresensi::Sakit);
+        $this->rekap('Budi', '2026-12-04', StatusPresensi::Alpa);
+        $this->rekap('Budi', '2026-12-10', StatusPresensi::Bolos);
+        $this->rekap('Ani', '2026-12-01', StatusPresensi::Hadir, 0);
+        $this->rekap('Ani', '2026-12-02', StatusPresensi::Bolos, 20);
+        $this->rekap('Dodi', '2026-12-01', StatusPresensi::Hadir, 0);
+
+        $laporan = app(PresensiGerbang::class)->rekapPerOrang(KelompokPresensi::Siswa, '2026-12-01', '2026-12-04', $this->xa->id);
+
+        $this->assertSame([
+            ['id' => $this->siswa['Ani']->id, 'nama' => "Ani (NIS {$this->siswa['Ani']->nis})", 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 1, 'persen_hadir' => 50.0],
+            ['id' => $this->siswa['Budi']->id, 'nama' => "Budi (NIS {$this->siswa['Budi']->nis})", 'hadir' => 2, 'terlambat' => 2, 'menit_terlambat' => 15, 'izin' => 0, 'sakit' => 1, 'alpa' => 1, 'bolos' => 0, 'persen_hadir' => 50.0],
+        ], $laporan);
+    }
+
+    public function test_the_range_report_per_rombel_counts_records_by_the_rombel_of_their_day(): void
+    {
+        $this->rekap('Budi', '2026-12-01', StatusPresensi::Hadir, 0);
+        $this->rekap('Dodi', '2026-12-01', StatusPresensi::Alpa);
+        PenempatanRombel::query()->where('siswa_id', $this->siswa['Budi']->id)->update(['rombel_id' => $this->xb->id]);
+        $this->rekap('Budi', '2026-12-02', StatusPresensi::Izin);
+
+        $laporan = app(PresensiGerbang::class)->rekapPerRombel('2026-12-01', '2026-12-31');
+
+        $this->assertSame([
+            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'persen_hadir' => 100.0],
+            ['rombel_id' => $this->xb->id, 'rombel' => 'X-B', 'hadir' => 0, 'terlambat' => 0, 'menit_terlambat' => 0, 'izin' => 1, 'sakit' => 0, 'alpa' => 1, 'bolos' => 0, 'persen_hadir' => 0.0],
+        ], $laporan);
+    }
+
+    public function test_the_reports_use_the_same_number_of_queries_however_many_rombel_and_people(): void
+    {
+        foreach (['Budi', 'Ani', 'Citra', 'Dodi'] as $nama) {
+            $this->rekap($nama, '2026-12-01', StatusPresensi::Hadir, 3);
+        }
+
+        Ptk::factory()->count(2)->create();
+        $sedikit = $this->hitungKueri();
+
+        foreach (['C', 'D', 'E'] as $penanda) {
+            $rombel = Rombel::factory()->for($this->xa->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => $penanda]);
+
+            foreach (range(1, 3) as $urutan) {
+                $nama = "{$penanda}{$urutan}";
+                $this->siswa[$nama] = Siswa::factory()->create();
+                PenempatanRombel::factory()->for($this->siswa[$nama])->for($rombel)->create();
+                $this->rekap($nama, '2026-12-01', StatusPresensi::Sakit);
+            }
+        }
+
+        Ptk::factory()->count(5)->create();
+
+        $this->assertSame($sedikit, $this->hitungKueri());
+        $this->assertSame(['harian' => 5, 'ptk' => 2, 'orang' => 3, 'rombel' => 2], $sedikit);
+    }
+
+    /**
+     * @return array{harian: int, ptk: int, orang: int, rombel: int}
+     */
+    private function hitungKueri(): array
+    {
+        $laporan = app(PresensiGerbang::class);
+        $hitung = function (callable $baca): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $baca();
+            $jumlah = count(DB::getQueryLog());
+            DB::disableQueryLog();
+
+            return $jumlah;
+        };
+
+        return [
+            'harian' => $hitung(fn () => $laporan->harianPerRombel('2026-12-01')),
+            'ptk' => $hitung(fn () => $laporan->harianPtk('2026-12-01')),
+            'orang' => $hitung(fn () => $laporan->rekapPerOrang(KelompokPresensi::Siswa, '2026-12-01', '2026-12-31', null)),
+            'rombel' => $hitung(fn () => $laporan->rekapPerRombel('2026-12-01', '2026-12-31')),
+        ];
+    }
+
+    private function rekap(string $nama, string $tanggal, StatusPresensi $status, ?int $menit = null): void
+    {
+        $siswa = $this->siswa[$nama];
+
+        PresensiHarian::factory()->create([
+            'siswa_id' => $siswa->id,
+            'tanggal' => $tanggal,
+            'status' => $status,
+            'jam_masuk' => $menit === null ? null : '07:00:00',
+            'menit_terlambat' => $menit,
+            'rombel_id' => PenempatanRombel::query()->where('siswa_id', $siswa->id)->value('rombel_id'),
+        ]);
+    }
+}
