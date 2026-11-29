@@ -29,9 +29,10 @@ use Illuminate\Validation\ValidationException;
  *
  * For days already closed, every change goes through
  * PenutupanPresensiService::sesuaikanHariTertutup in the same transaction:
- * an exception that makes a closed day without school a school day is
- * refused (PelanggaranAturanPresensi); removing the exception of a closed
- * weekend school day removes that day's automatic absences.
+ * an exception that makes a closed day without school a school day leaves
+ * that day closed without absences (a petugas enters whoever came through
+ * presensi manual); removing the exception of a closed weekend school day
+ * removes that day's automatic absences.
  */
 class PengecualianWaktuPresensiService
 {
@@ -50,7 +51,6 @@ class PengecualianWaktuPresensiService
      * @param  array<string, mixed>  $data
      *
      * @throws ValidationException
-     * @throws PelanggaranAturanPresensi
      */
     public function tambah(array $data): PengecualianWaktuPresensi
     {
@@ -66,7 +66,6 @@ class PengecualianWaktuPresensiService
      * @param  array<string, mixed>  $data
      *
      * @throws ValidationException
-     * @throws PelanggaranAturanPresensi
      */
     public function ubah(PengecualianWaktuPresensi $pengecualian, array $data): PengecualianWaktuPresensi
     {
@@ -80,9 +79,6 @@ class PengecualianWaktuPresensiService
         }, self::ATTEMPTS));
     }
 
-    /**
-     * @throws PelanggaranAturanPresensi
-     */
     public function hapus(PengecualianWaktuPresensi $pengecualian): void
     {
         DB::transaction(function () use ($pengecualian): void {
@@ -97,8 +93,6 @@ class PengecualianWaktuPresensiService
      * after a change), handed to the closing service.
      *
      * @param  list<PengecualianWaktuPresensi>  $sebelumSesudah
-     *
-     * @throws PelanggaranAturanPresensi
      */
     private function sesuaikan(PengecualianWaktuPresensi $pengecualian, array $sebelumSesudah): void
     {

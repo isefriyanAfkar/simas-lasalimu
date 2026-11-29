@@ -124,14 +124,14 @@ class PenutupanPresensiService
      *   on $penyebab. Absences entered manually or by correction, and every
      *   other record, stay
      * - closed without school and now a school day (a holiday deleted or
-     *   shortened, an exception for a closed weekend): refused, since nobody
-     *   was made absent that day; a petugas enters the records manually
-     *   instead. Throwing rolls the caller's change back
+     *   shortened, an exception for a closed weekend): the change stands and
+     *   the day stays closed without school, so nobody becomes absent
+     *   afterwards; it is logged (event hari_tertutup_dibuka) on $penyebab.
+     *   A petugas enters whoever came through presensi manual, which the
+     *   date now allows
      *
      * @param  list<string>  $tanggal  Y-m-d
      * @param  list<KelompokPresensi>  $kelompok
-     *
-     * @throws PelanggaranAturanPresensi
      */
     public function sesuaikanHariTertutup(Model $penyebab, array $tanggal, array $kelompok): void
     {
@@ -153,7 +153,11 @@ class PenutupanPresensiService
                 $hariSekolah = $this->jadwalPresensi->untuk($hari->kelompok, $tanggalHari)->hariSekolah();
 
                 if (! $hari->hari_sekolah && $hariSekolah) {
-                    throw PelanggaranAturanPresensi::hariTertutupJadiHariSekolah($tanggalHari, $hari->kelompok);
+                    activity('presensi')
+                        ->performedOn($penyebab)
+                        ->event(AksiPresensi::HariTertutupDibuka->value)
+                        ->withProperties(['tanggal' => $tanggalHari, 'kelompok' => $hari->kelompok->value])
+                        ->log(AksiPresensi::HariTertutupDibuka->label());
                 }
 
                 if ($hari->hari_sekolah && ! $hariSekolah) {

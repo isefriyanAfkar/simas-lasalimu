@@ -13,9 +13,10 @@ use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\HariLiburService;
-use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\PengecualianWaktuPresensiService;
 use App\Domains\Attendance\Services\PenutupanPresensiService;
+use App\Domains\Attendance\Services\PresensiGerbangService;
+use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Enums\StatusPtk;
@@ -114,34 +115,45 @@ class HariTertutupTest extends TestCase
         $this->assertSame(0, Activity::query()->where('event', 'alpa_otomatis_dihapus')->count());
     }
 
-    public function test_deleting_a_holiday_over_a_closed_day_is_refused(): void
+    public function test_deleting_a_holiday_over_a_closed_day_keeps_it_closed_without_absences_and_opens_manual_entry(): void
     {
         $libur = HariLibur::factory()->create(['nama' => 'Libur', 'tanggal_mulai' => '2026-12-02', 'tanggal_selesai' => '2026-12-02', 'kelompok' => null]);
         $this->tutup('2026-12-03 18:00:00');
 
-        $this->assertDitolak(fn () => app(HariLiburService::class)->hapus($libur), '2026-12-02', 'Siswa');
+        app(HariLiburService::class)->hapus($libur);
 
-        $this->assertNotNull(HariLibur::query()->find($libur->id));
+        $this->assertNull(HariLibur::query()->find($libur->id));
         $this->assertSame(['2026-12-01', '2026-12-03'], $this->tanggalAlpa($this->budi->id, 'siswa_id'));
+        $this->assertSame(['2026-12-02 siswa', '2026-12-02 ptk'], $this->logHariDibuka());
+        $this->assertSame([false, false], PenutupanPresensi::query()->where('tanggal', '2026-12-02')->pluck('hari_sekolah')->all());
+
+        $petugas = Ptk::factory()->create()->user;
+        $petugas->assignRole(Peran::PetugasPresensi->value);
+        $rekap = app(PresensiGerbangService::class)->catatManual($petugas, ['kelompok' => 'siswa', 'orang_id' => $this->budi->id, 'tanggal' => '2026-12-02', 'status' => 'hadir', 'jam_masuk' => '07:05', 'keterangan' => 'Sekolah tetap masuk']);
+        $this->assertSame([StatusPresensi::Hadir, $this->xa->id], [$rekap->status, $rekap->rombel_id]);
     }
 
-    public function test_shortening_a_holiday_over_a_closed_day_is_refused(): void
+    public function test_shortening_a_holiday_over_a_closed_day_keeps_the_removed_day_without_absences(): void
     {
         $libur = HariLibur::factory()->create(['nama' => 'Libur', 'tanggal_mulai' => '2026-12-02', 'tanggal_selesai' => '2026-12-03', 'kelompok' => 'ptk']);
         $this->tutup('2026-12-04 06:00:00');
 
-        $this->assertDitolak(fn () => app(HariLiburService::class)->ubah($libur, ['nama' => 'Libur', 'tanggal_mulai' => '2026-12-02', 'tanggal_selesai' => '2026-12-02', 'kelompok' => 'ptk']), '2026-12-03', 'Guru dan staf');
+        app(HariLiburService::class)->ubah($libur, ['nama' => 'Libur', 'tanggal_mulai' => '2026-12-02', 'tanggal_selesai' => '2026-12-02', 'kelompok' => 'ptk']);
 
-        $this->assertSame('2026-12-03', $libur->refresh()->tanggal_selesai->toDateString());
+        $this->assertSame('2026-12-02', $libur->refresh()->tanggal_selesai->toDateString());
+        $this->assertSame(['2026-12-01'], $this->tanggalAlpa($this->guru->id, 'ptk_id'));
+        $this->assertSame(['2026-12-03 ptk'], $this->logHariDibuka());
     }
 
-    public function test_an_exception_making_a_closed_weekend_a_school_day_is_refused(): void
+    public function test_an_exception_making_a_closed_weekend_a_school_day_is_saved_without_absences(): void
     {
         $this->tutup('2026-12-07 06:00:00');
 
-        $this->assertDitolak(fn () => app(PengecualianWaktuPresensiService::class)->tambah($this->pengecualian('2026-12-05')), '2026-12-05', 'Siswa');
+        app(PengecualianWaktuPresensiService::class)->tambah($this->pengecualian('2026-12-05'));
 
-        $this->assertSame(0, PengecualianWaktuPresensi::query()->count());
+        $this->assertSame(1, PengecualianWaktuPresensi::query()->count());
+        $this->assertNotContains('2026-12-05', $this->tanggalAlpa($this->budi->id, 'siswa_id'));
+        $this->assertSame(['2026-12-05 siswa'], $this->logHariDibuka());
     }
 
     public function test_an_exception_changing_only_the_times_of_a_closed_school_day_is_saved(): void
@@ -166,14 +178,23 @@ class HariTertutupTest extends TestCase
         $this->assertSame(1, Activity::query()->where('event', 'alpa_otomatis_dihapus')->count());
     }
 
-    private function assertDitolak(callable $operasi, string $tanggal, string $kelompok): void
+    /**
+     * The "closed day became a school day" log entries, as "date group".
+     *
+     * @return list<string>
+     */
+    private function logHariDibuka(): array
     {
-        try {
-            $operasi();
-            $this->fail('The change was saved.');
-        } catch (PelanggaranAturanPresensi $exception) {
-            $this->assertSame("Presensi {$kelompok} tanggal {$tanggal} sudah ditutup sebagai hari tanpa sekolah, jadi tidak bisa dijadikan hari sekolah lagi. Kalau memang ada sekolah pada tanggal itu, isi presensi manual.", $exception->getMessage());
-        }
+        return Activity::query()
+            ->where('event', 'hari_tertutup_dibuka')
+            ->orderBy('id')
+            ->get()
+            ->map(function (Activity $baris): string {
+                $this->assertSame(['presensi', 'Hari tertutup dibuka tanpa alpa otomatis'], [$baris->log_name, $baris->description]);
+
+                return "{$baris->properties['tanggal']} {$baris->properties['kelompok']}";
+            })
+            ->all();
     }
 
     /**

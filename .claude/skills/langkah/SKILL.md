@@ -122,6 +122,12 @@ Urutannya:
   keluarannya terlalu panjang, simpan seluruhnya ke file (`> file 2>&1`),
   lalu baca bagian akhirnya. Aturan yang sama berlaku untuk perintah
   verifikasi; lihat tahap 4.
+- **Mengubah file:** selalu dengan alat Edit atau Write, termasuk file
+  test dan dokumentasi. Jangan mengubah file lewat skrip buatan sendiri
+  (`php -r`, `sed -i`, `perl`, skrip PHP di scratchpad), karena kegagalan
+  diam-diam bisa mengosongkan file. Generator (`php artisan make:...`) dan
+  Pint tetap boleh. Uji mutasi juga begitu: pasang mutan dengan Edit,
+  jalankan test, lalu kembalikan dengan Edit.
 - **Membuat file:** pakai generator (`php artisan make:...`) dengan
   `--no-interaction`. Catat file mana yang dibuat generator atau paket dan
   mana yang ditulis tangan, karena keduanya masuk laporan.

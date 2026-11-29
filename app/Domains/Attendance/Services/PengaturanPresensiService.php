@@ -23,9 +23,11 @@ use Illuminate\Validation\ValidationException;
  * - only a user with Update:WaktuPresensi (operator, and super_admin
  *   through Gate::before) may save them
  * - mulai_berlaku is empty or a Y-m-d date; a new one is not before today
- *   (WaktuSekolah), and once any day is closed it is not moved earlier, so
- *   the closing never makes past days absent at once. A date already past
- *   is kept as it is when other settings change
+ *   (WaktuSekolah), today only before arrival opens today
+ *   (JadwalPresensi::bukaHariIni; any time when today has no school), and
+ *   once any day is closed it is not moved earlier. So the closing never
+ *   makes absent those who came before attendance was switched on. A date
+ *   already past is kept as it is when other settings change
  * - format_rfid is desimal or heksadesimal. While an active RFID card
  *   exists, a new format needs kartu_uji: one registered card read by the
  *   reader, which must match an active RFID card when read in the new
@@ -98,6 +100,14 @@ class PengaturanPresensiService
 
         if ($baru < $hariIni) {
             throw ValidationException::withMessages(['mulai_berlaku' => "Presensi berlaku mulai tidak boleh sebelum hari ini ({$hariIni})."]);
+        }
+
+        $buka = $baru === $hariIni ? app(JadwalPresensi::class)->bukaHariIni() : null;
+
+        if ($buka !== null && app(WaktuSekolah::class)->sekarang()->format('H:i') >= substr($buka, 0, 5)) {
+            $besok = app(WaktuSekolah::class)->sekarang()->addDay()->toDateString();
+
+            throw ValidationException::withMessages(['mulai_berlaku' => 'Presensi hari ini sudah dibuka pukul '.PresensiGerbangService::tampilJam($buka).", jadi presensi berlaku mulai paling cepat besok ({$besok})."]);
         }
 
         if ($lama !== null && $baru < $lama && PenutupanPresensi::query()->exists()) {

@@ -3,9 +3,11 @@
 namespace Tests\Feature\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\FormatRfid;
+use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Enums\JenisKartu;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\PenutupanPresensi;
+use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\PengaturanPresensiService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
@@ -50,17 +52,17 @@ class PengaturanPresensiServiceTest extends TestCase
     {
         $operator = User::factory()->operator()->create();
 
-        $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'heksadesimal']);
+        $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-02', 'format_rfid' => 'heksadesimal']);
 
         $pengaturan = $this->segar();
-        $this->assertSame('2026-12-01', $pengaturan->mulai_berlaku);
+        $this->assertSame('2026-12-02', $pengaturan->mulai_berlaku);
         $this->assertSame(FormatRfid::Heksadesimal, $pengaturan->format_rfid);
 
         $activity = Activity::query()->where('event', 'pengaturan_presensi_diubah')->sole();
         $this->assertSame('presensi', $activity->log_name);
         $this->assertSame('Pengaturan presensi diubah', $activity->description);
         $this->assertTrue($activity->causer->is($operator));
-        $this->assertSame(['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'heksadesimal'], $activity->attribute_changes['attributes']);
+        $this->assertSame(['mulai_berlaku' => '2026-12-02', 'format_rfid' => 'heksadesimal'], $activity->attribute_changes['attributes']);
         $this->assertSame(['mulai_berlaku' => null, 'format_rfid' => 'desimal'], $activity->attribute_changes['old']);
     }
 
@@ -120,8 +122,57 @@ class PengaturanPresensiServiceTest extends TestCase
         }
 
         $this->assertNull($this->segar()->mulai_berlaku);
+        $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-02', 'format_rfid' => 'desimal']);
+        $this->assertSame('2026-12-02', $this->segar()->mulai_berlaku);
+    }
+
+    /**
+     * 2026-12-01 is a Tuesday; arrival opens at 06:00 for both groups.
+     */
+    public function test_today_is_only_allowed_before_arrival_opens_today(): void
+    {
+        $operator = User::factory()->operator()->create();
+
+        try {
+            $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'desimal']);
+            $this->fail('Today was saved after arrival opened.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['mulai_berlaku' => ['Presensi hari ini sudah dibuka pukul 06.00, jadi presensi berlaku mulai paling cepat besok (2026-12-02).']], $exception->errors());
+        }
+
+        $this->assertNull($this->segar()->mulai_berlaku);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 06:00:00', 'Asia/Makassar'));
+        $this->assertGalatMulai($operator, 'Presensi hari ini sudah dibuka pukul 06.00, jadi presensi berlaku mulai paling cepat besok (2026-12-02).');
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:59:00', 'Asia/Makassar'));
         $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'desimal']);
         $this->assertSame('2026-12-01', $this->segar()->mulai_berlaku);
+    }
+
+    public function test_today_closes_at_the_earliest_opening_of_either_group(): void
+    {
+        WaktuPresensi::query()->where('kelompok', 'ptk')->where('hari', Hari::Selasa->value)->update(['mulai_masuk' => '05:30:00']);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:45:00', 'Asia/Makassar'));
+
+        $this->assertGalatMulai(User::factory()->operator()->create(), 'Presensi hari ini sudah dibuka pukul 05.30, jadi presensi berlaku mulai paling cepat besok (2026-12-02).');
+    }
+
+    private function assertGalatMulai(User $operator, string $pesan): void
+    {
+        try {
+            $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'desimal']);
+            $this->fail('Today was saved after arrival opened.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['mulai_berlaku' => [$pesan]], $exception->errors());
+        }
+    }
+
+    public function test_today_is_allowed_all_day_when_today_has_no_school(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 10:00:00', 'Asia/Makassar'));
+
+        $this->service()->simpan(User::factory()->operator()->create(), ['mulai_berlaku' => '2026-12-05', 'format_rfid' => 'desimal']);
+
+        $this->assertSame('2026-12-05', $this->segar()->mulai_berlaku);
     }
 
     public function test_a_start_date_already_past_is_kept_when_other_settings_change(): void

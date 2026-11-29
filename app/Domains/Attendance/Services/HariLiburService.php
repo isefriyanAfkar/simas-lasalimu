@@ -26,7 +26,8 @@ use Illuminate\Validation\ValidationException;
  * change goes through PenutupanPresensiService::sesuaikanHariTertutup in
  * the same transaction: a holiday added over closed school days removes
  * their automatic absences; deleting or shortening a holiday over a closed
- * day is refused (PelanggaranAturanPresensi). Changes are logged by the
+ * day leaves that day closed without absences, so a petugas can enter
+ * whoever came through presensi manual. Changes are logged by the
  * model's LogsActivity trait (log "presensi"), with the holiday's label
  * kept for when it is deleted.
  */
@@ -38,7 +39,6 @@ class HariLiburService
      * @param  array<string, mixed>  $data
      *
      * @throws ValidationException
-     * @throws PelanggaranAturanPresensi
      */
     public function tambah(array $data): HariLibur
     {
@@ -56,7 +56,6 @@ class HariLiburService
      * @param  array<string, mixed>  $data
      *
      * @throws ValidationException
-     * @throws PelanggaranAturanPresensi
      */
     public function ubah(HariLibur $hariLibur, array $data): HariLibur
     {
@@ -72,9 +71,6 @@ class HariLiburService
         });
     }
 
-    /**
-     * @throws PelanggaranAturanPresensi
-     */
     public function hapus(HariLibur $hariLibur): void
     {
         DB::transaction(function () use ($hariLibur): void {
@@ -89,8 +85,6 @@ class HariLiburService
      * a change), handed to the closing service.
      *
      * @param  list<HariLibur>  $rentang
-     *
-     * @throws PelanggaranAturanPresensi
      */
     private function sesuaikan(HariLibur $libur, array $rentang): void
     {

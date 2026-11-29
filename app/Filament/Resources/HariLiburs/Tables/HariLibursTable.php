@@ -5,7 +5,6 @@ namespace App\Filament\Resources\HariLiburs\Tables;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Services\HariLiburService;
-use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Notifications\Notification;
@@ -53,13 +52,7 @@ class HariLibursTable
                     ->requiresConfirmation()
                     ->authorize('delete')
                     ->action(function (HariLibur $record): void {
-                        try {
-                            app(HariLiburService::class)->hapus($record);
-                        } catch (PelanggaranAturanPresensi $exception) {
-                            Notification::make()->danger()->title($exception->getMessage())->send();
-
-                            return;
-                        }
+                        app(HariLiburService::class)->hapus($record);
 
                         Notification::make()->success()->title("Hari libur {$record->nama} dihapus")->send();
                     }),

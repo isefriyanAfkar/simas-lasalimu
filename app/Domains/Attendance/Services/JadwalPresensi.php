@@ -23,6 +23,27 @@ use Illuminate\Database\Eloquent\Builder;
 class JadwalPresensi
 {
     /**
+     * The earliest arrival opening (mulai_masuk, "06:00:00") of today's
+     * school day over both groups, or null when neither has school today.
+     * A change that takes effect "today" is only allowed before it.
+     */
+    public function bukaHariIni(): ?string
+    {
+        $hariIni = app(WaktuSekolah::class)->hariIni();
+        $buka = null;
+
+        foreach (KelompokPresensi::cases() as $kelompok) {
+            $jam = $this->untuk($kelompok, $hariIni)->jam;
+
+            if ($jam !== null && ($buka === null || $jam->mulaiMasuk < $buka)) {
+                $buka = $jam->mulaiMasuk;
+            }
+        }
+
+        return $buka;
+    }
+
+    /**
      * @param  string  $tanggal  Y-m-d, a date on the school's clock
      */
     public function untuk(KelompokPresensi $kelompok, string $tanggal): JadwalHarian

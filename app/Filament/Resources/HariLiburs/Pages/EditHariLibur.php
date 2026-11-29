@@ -4,12 +4,9 @@ namespace App\Filament\Resources\HariLiburs\Pages;
 
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Services\HariLiburService;
-use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Filament\Resources\HariLiburs\HariLiburResource;
 use App\Filament\Support\GalatValidasi;
-use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
-use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 
@@ -30,10 +27,6 @@ class EditHariLibur extends EditRecord
             return app(HariLiburService::class)->ubah($record, $data);
         } catch (ValidationException $exception) {
             throw GalatValidasi::prefix($exception, 'data');
-        } catch (PelanggaranAturanPresensi $exception) {
-            Notification::make()->danger()->title($exception->getMessage())->send();
-
-            throw new Halt;
         }
     }
 }
