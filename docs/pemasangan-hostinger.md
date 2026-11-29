@@ -152,7 +152,7 @@ Ikuti langkah 3 sampai 6 di [pemasangan.md](pemasangan.md), dengan
 /opt/alt/php84/usr/bin/php artisan simas:buat-super-admin
 ```
 
-### 7. Cron untuk antrean dan pembersihan
+### 7. Cron untuk antrean, pembersihan, dan penutupan presensi
 
 Import siswa diperiksa dan disimpan di antrean, bukan di permintaan web.
 Antrean dijalankan oleh **satu** cron yang memanggil penjadwal Laravel setiap
@@ -164,6 +164,12 @@ menit. Penjadwal itu menjalankan:
 - `simas:bersihkan-import`, setiap 5 menit: import yang macet ditandai gagal,
   import yang 24 jam tidak dilanjutkan dibatalkan, dan file unggahan sisa
   serta file sementara yang lebih tua dari 1 hari dihapus.
+- `simas:tutup-presensi`, setiap 15 menit: menutup hari presensi yang sudah
+  lewat batas pulang. Yang diharapkan hadir tetapi tidak punya catatan
+  ditandai alpa, dan yang hanya scan masuk diberi keterangan "Tidak scan
+  pulang.". Hari yang terlewat saat cron mati dikejar otomatis, mulai dari
+  tanggal **Presensi berlaku mulai** di menu Presensi → Pengaturan Presensi.
+  Selama tanggal itu kosong, tidak ada hari yang ditutup.
 
 **File sementara** ada di `storage/app/private/tmp`, bukan di folder temp
 sistem. Yang disimpan di sana: file galat import yang diunduh operator
@@ -243,8 +249,8 @@ pengalihan ke file:
    /opt/alt/php84/usr/bin/php artisan schedule:list
    ```
 
-   Harus ada `queue:work` (setiap menit) dan `simas:bersihkan-import`
-   (setiap 5 menit).
+   Harus ada `queue:work` (setiap menit), `simas:bersihkan-import`
+   (setiap 5 menit), dan `simas:tutup-presensi` (setiap 15 menit).
 2. Tunggu dua sampai tiga menit, lalu tekan **Lihat Output** pada cron itu
    di daftar Cron Jobs. Harus ada baris `Running [...] queue:work`. Kalau
    kosong atau berisi galat, periksa path PHP dan artisan di perintah cron.

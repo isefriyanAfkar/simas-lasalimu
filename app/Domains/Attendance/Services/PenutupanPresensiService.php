@@ -1,0 +1,244 @@
+<?php
+
+namespace App\Domains\Attendance\Services;
+
+use App\Domains\Academic\Models\PenempatanRombel;
+use App\Domains\Academic\Services\PeriodeAkademik;
+use App\Domains\Academic\Services\RombelSiswa;
+use App\Domains\Attendance\Enums\Hari;
+use App\Domains\Attendance\Enums\JenisKejadianPresensi;
+use App\Domains\Attendance\Enums\KelompokPresensi;
+use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Enums\SumberPresensi;
+use App\Domains\Attendance\Events\PresensiTercatat;
+use App\Domains\Attendance\Models\PenutupanPresensi;
+use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Closing attendance days (simas:tutup-presensi, every 15 minutes). The only
+ * writer of absences (alpa) besides a petugas's correction.
+ *
+ * A day of a group is due when it is not closed yet (penutupan_presensi),
+ * not before PengaturanPresensi::mulai_berlaku (nothing is closed while it
+ * is empty), and either before today, or today after the minute of its
+ * leaving limit (JadwalPresensi). So days missed while the cron was down
+ * are caught up, oldest first.
+ *
+ * Closing one day of one group, in one transaction:
+ * - its penutupan_presensi row is inserted first; the unique (date, group)
+ *   row makes a second run, even at the same moment, skip the day
+ * - a holiday or a day without school is only recorded as closed: it never
+ *   gives an absence, also when the holiday is deleted later
+ * - everyone expected without a record of that day becomes alpa (sumber
+ *   otomatis): active students placed in the active school year
+ *   (RombelSiswa), with the date inside that school year and not before
+ *   their tanggal_masuk; active staff whose own days include that day
+ *   (HariWajibPtkService). The insert ignores rows that exist meanwhile
+ *   (a manual entry at the same moment), so it never overwrites one
+ * - a hadir record without a leaving time gets the note "Tidak scan
+ *   pulang."; its status stays hadir. Bolos is never set here
+ * - every new absence is announced with PresensiTercatat (alpa) after the
+ *   commit
+ * The status used is the one at closing time, not on the date caught up.
+ * Students, staff and placements are read without locks, and no identity
+ * lock is taken.
+ */
+class PenutupanPresensiService
+{
+    public const string CATATAN_TANPA_PULANG = 'Tidak scan pulang.';
+
+    public function __construct(
+        private WaktuSekolah $waktuSekolah,
+        private JadwalPresensi $jadwalPresensi,
+        private RombelSiswa $rombelSiswa,
+        private PeriodeAkademik $periodeAkademik,
+        private HariWajibPtkService $hariWajibPtk,
+    ) {}
+
+    /**
+     * Close every due day; returns what was closed, oldest first.
+     *
+     * @return list<array{tanggal: string, kelompok: string, hari_sekolah: bool, alpa: int, tanpa_pulang: int}>
+     */
+    public function jalankan(): array
+    {
+        $mulaiBerlaku = app(PengaturanPresensi::class)->mulai_berlaku;
+
+        if ($mulaiBerlaku === null) {
+            return [];
+        }
+
+        $sekarang = $this->waktuSekolah->sekarang();
+        $hariIni = $sekarang->toDateString();
+        $sudah = PenutupanPresensi::query()
+            ->where('tanggal', '>=', $mulaiBerlaku)
+            ->get(['tanggal', 'kelompok'])
+            ->map(fn (PenutupanPresensi $baris): string => $baris->tanggal->toDateString().' '.$baris->kelompok->value)
+            ->flip();
+        $hasil = [];
+
+        for ($tanggal = CarbonImmutable::parse($mulaiBerlaku); $tanggal->toDateString() <= $hariIni; $tanggal = $tanggal->addDay()) {
+            foreach (KelompokPresensi::cases() as $kelompok) {
+                $hari = $tanggal->toDateString();
+
+                if ($sudah->has("{$hari} {$kelompok->value}")) {
+                    continue;
+                }
+
+                $jadwal = $this->jadwalPresensi->untuk($kelompok, $hari);
+
+                if ($hari === $hariIni && ($jadwal->jam === null || $sekarang->format('H:i') <= substr($jadwal->jam->batasPulang, 0, 5))) {
+                    continue;
+                }
+
+                $tertutup = $this->tutup($kelompok, $hari, $jadwal);
+
+                if ($tertutup !== null) {
+                    $hasil[] = $tertutup;
+                }
+            }
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Close one day of one group; null when another run closed it first.
+     *
+     * @return array{tanggal: string, kelompok: string, hari_sekolah: bool, alpa: int, tanpa_pulang: int}|null
+     */
+    private function tutup(KelompokPresensi $kelompok, string $tanggal, JadwalHarian $jadwal): ?array
+    {
+        return DB::transaction(function () use ($kelompok, $tanggal, $jadwal): ?array {
+            $sekarang = $this->waktuSekolah->sekarang()->format('Y-m-d H:i:s');
+            $baru = DB::table('penutupan_presensi')->insertOrIgnore([
+                'tanggal' => $tanggal,
+                'kelompok' => $kelompok->value,
+                'hari_sekolah' => $jadwal->hariSekolah(),
+                'ditutup_pada' => $sekarang,
+                'created_at' => $sekarang,
+                'updated_at' => $sekarang,
+            ]);
+
+            if ($baru === 0) {
+                return null;
+            }
+
+            $alpa = 0;
+            $tanpaPulang = 0;
+
+            if ($jadwal->hariSekolah()) {
+                $alpa = $this->catatAlpa($kelompok, $tanggal);
+                $tanpaPulang = $this->catatTanpaPulang($kelompok, $tanggal);
+
+                PenutupanPresensi::query()
+                    ->where('tanggal', $tanggal)
+                    ->where('kelompok', $kelompok->value)
+                    ->update(['jumlah_alpa' => $alpa, 'jumlah_tanpa_pulang' => $tanpaPulang]);
+            }
+
+            return ['tanggal' => $tanggal, 'kelompok' => $kelompok->value, 'hari_sekolah' => $jadwal->hariSekolah(), 'alpa' => $alpa, 'tanpa_pulang' => $tanpaPulang];
+        });
+    }
+
+    private function catatAlpa(KelompokPresensi $kelompok, string $tanggal): int
+    {
+        $kolom = $kelompok === KelompokPresensi::Siswa ? 'siswa_id' : 'ptk_id';
+        $diharapkan = $this->diharapkan($kelompok, $tanggal);
+
+        if ($diharapkan === []) {
+            return 0;
+        }
+
+        $tercatat = PresensiHarian::query()
+            ->where('tanggal', $tanggal)
+            ->whereIn($kolom, array_keys($diharapkan))
+            ->pluck($kolom)
+            ->flip();
+        $sekarang = $this->waktuSekolah->sekarang()->format('Y-m-d H:i:s');
+        $baris = [];
+
+        foreach ($diharapkan as $id => $rombelId) {
+            if (! $tercatat->has($id)) {
+                $baris[] = [
+                    'kelompok' => $kelompok->value,
+                    'siswa_id' => $kelompok === KelompokPresensi::Siswa ? $id : null,
+                    'ptk_id' => $kelompok === KelompokPresensi::Ptk ? $id : null,
+                    'tanggal' => $tanggal,
+                    'status' => StatusPresensi::Alpa->value,
+                    'sumber' => SumberPresensi::Otomatis->value,
+                    'rombel_id' => $rombelId,
+                    'created_at' => $sekarang,
+                    'updated_at' => $sekarang,
+                ];
+            }
+        }
+
+        foreach (array_chunk($baris, 500) as $potongan) {
+            DB::table('presensi_harian')->insertOrIgnore($potongan);
+        }
+
+        $ids = PresensiHarian::query()
+            ->where('tanggal', $tanggal)
+            ->where('kelompok', $kelompok->value)
+            ->where('status', StatusPresensi::Alpa->value)
+            ->where('sumber', SumberPresensi::Otomatis->value)
+            ->whereIn($kolom, array_column($baris, $kolom))
+            ->orderBy('id')
+            ->pluck('id');
+
+        foreach ($ids as $id) {
+            PresensiTercatat::dispatch((int) $id, JenisKejadianPresensi::Alpa);
+        }
+
+        return $ids->count();
+    }
+
+    /**
+     * The people expected on that date, as id => rombel id (null for staff).
+     *
+     * @return array<int, int|null>
+     */
+    private function diharapkan(KelompokPresensi $kelompok, string $tanggal): array
+    {
+        if ($kelompok === KelompokPresensi::Ptk) {
+            return $this->hariWajibPtk->queryPtkWajib(Hari::dari($tanggal))
+                ->pluck('ptk.id')
+                ->mapWithKeys(fn (int $id): array => [$id => null])
+                ->all();
+        }
+
+        $tahunAjaran = $this->periodeAkademik->tahunAjaranAktif();
+
+        if ($tahunAjaran === null || $tanggal < $tahunAjaran->tanggal_mulai->toDateString() || $tanggal > $tahunAjaran->tanggal_selesai->toDateString()) {
+            return [];
+        }
+
+        return $this->rombelSiswa->penempatanSiswaAktifTahunAjaranAktif()
+            ->where(fn (Builder $query): Builder => $query->whereNull('siswa.tanggal_masuk')->orWhere('siswa.tanggal_masuk', '<=', $tanggal))
+            ->get()
+            ->mapWithKeys(fn (PenempatanRombel $penempatan): array => [(int) $penempatan->siswa_id => (int) $penempatan->rombel_id])
+            ->all();
+    }
+
+    private function catatTanpaPulang(KelompokPresensi $kelompok, string $tanggal): int
+    {
+        $rekap = PresensiHarian::query()
+            ->where('tanggal', $tanggal)
+            ->where('kelompok', $kelompok->value)
+            ->where('status', StatusPresensi::Hadir->value)
+            ->whereNull('jam_pulang')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($rekap as $satu) {
+            $satu->update(['keterangan' => $satu->keterangan === null ? self::CATATAN_TANPA_PULANG : rtrim($satu->keterangan, '. ').'. '.self::CATATAN_TANPA_PULANG]);
+        }
+
+        return $rekap->count();
+    }
+}

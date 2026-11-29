@@ -225,6 +225,24 @@ class RombelSiswa
     }
 
     /**
+     * The placements of every active student in the active school year
+     * (siswa_id and rombel_id), for attendance that expects each of them;
+     * none without an active school year. A plain read, no lock.
+     *
+     * @return Builder<PenempatanRombel>
+     */
+    public function penempatanSiswaAktifTahunAjaranAktif(): Builder
+    {
+        $aktif = $this->periodeAkademik->tahunAjaranAktif();
+
+        return PenempatanRombel::query()
+            ->select('penempatan_rombel.*')
+            ->join('siswa', 'siswa.id', '=', 'penempatan_rombel.siswa_id')
+            ->where('penempatan_rombel.tahun_ajaran_id', $aktif?->getKey() ?? 0)
+            ->where('siswa.status', StatusSiswa::Aktif->value);
+    }
+
+    /**
      * The active students placed in the rombel: the number that counts
      * against its capacity. A plain read, for display; a rule that enforces
      * the capacity uses jumlahSiswaAktifTerkunci().

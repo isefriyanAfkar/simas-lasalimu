@@ -37,3 +37,16 @@ Schedule::command('queue:work', ['--stop-when-empty', '--tries=1', '--timeout='.
 Schedule::command('simas:bersihkan-import')
     ->everyFiveMinutes()
     ->withoutOverlapping(10);
+
+/*
+ * Closing the attendance days: every 15 minutes, so a day closes soon after
+ * its leaving limit (which differs per group and per date), and days missed
+ * while the cron was down are caught up. A run takes seconds; its mutex
+ * expires after 10 minutes, so a run killed by the server holds back the
+ * next one at most once. Two runs at once would be safe anyway: each day is
+ * closed in a transaction that first inserts its unique penutupan_presensi
+ * row.
+ */
+Schedule::command('simas:tutup-presensi')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(10);
