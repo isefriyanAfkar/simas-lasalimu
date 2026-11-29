@@ -1,0 +1,120 @@
+<?php
+
+namespace Tests\Feature\Filament\Resources\PresensiHarians;
+
+use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\PenempatanRombel;
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Foundation\Enums\Peran;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
+use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\Siswa;
+use App\Filament\Resources\PresensiHarians\Pages\ListPresensiHarians;
+use App\Filament\Resources\PresensiHarians\PresensiHarianResource;
+use Carbon\CarbonImmutable;
+use Database\Seeders\PeranDanIzinSeeder;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class PresensiHarianResourceTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    private User $petugas;
+
+    private Siswa $budi;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(PeranDanIzinSeeder::class);
+        Filament::setCurrentPanel('admin');
+        app()->setLocale('id');
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Makassar'));
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->mulai_berlaku = '2026-11-30';
+        $pengaturan->save();
+        $this->petugas = Ptk::factory()->create()->user;
+        $this->petugas->assignRole(Peran::PetugasPresensi->value);
+        $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
+        $this->budi = Siswa::factory()->for(User::factory()->state(['name' => 'Budi Santoso']))->create();
+        PenempatanRombel::factory()->for($this->budi)->for(Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']))->create();
+    }
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
+    public function test_a_petugas_sees_today_by_default_and_a_device_gets_403(): void
+    {
+        $hariIni = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01']);
+        $kemarin = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-11-30']);
+
+        $this->actingAs($this->petugas)->get(PresensiHarianResource::getUrl('index'))->assertOk()->assertSeeText('Presensi Harian');
+
+        Livewire::test(ListPresensiHarians::class)
+            ->assertCanSeeTableRecords([$hariIni])
+            ->assertCanNotSeeTableRecords([$kemarin])
+            ->assertTableColumnStateSet('orang', "Budi Santoso (NIS {$this->budi->nis})", $hariIni);
+
+        $perangkat = User::factory()->create();
+        $perangkat->assignRole(Peran::PerangkatPresensi->value);
+        $this->actingAs($perangkat)->get(PresensiHarianResource::getUrl('index'))->assertForbidden();
+    }
+
+    public function test_a_petugas_records_attendance_by_hand(): void
+    {
+        $this->actingAs($this->petugas);
+
+        Livewire::test(ListPresensiHarians::class)
+            ->callAction('manual', ['tanggal' => '2026-12-01', 'kelompok' => 'siswa', 'orang_id' => $this->budi->id, 'status' => 'hadir', 'jam_masuk' => '07:20'])
+            ->assertHasNoFormErrors();
+
+        $rekap = PresensiHarian::query()->sole();
+        $this->assertSame([StatusPresensi::Hadir, '07:20:00', 5], [$rekap->status, $rekap->jam_masuk, $rekap->menit_terlambat]);
+    }
+
+    public function test_a_rule_broken_in_the_service_shows_on_its_field(): void
+    {
+        $this->actingAs($this->petugas);
+
+        Livewire::test(ListPresensiHarians::class)
+            ->callAction('manual', ['tanggal' => '2026-12-02', 'kelompok' => 'siswa', 'orang_id' => $this->budi->id, 'status' => 'izin'])
+            ->assertHasFormErrors(['tanggal']);
+    }
+
+    public function test_a_petugas_corrects_a_record_with_a_reason(): void
+    {
+        $this->actingAs($this->petugas);
+        $rekap = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'status' => StatusPresensi::Alpa, 'jam_masuk' => null, 'menit_terlambat' => null]);
+
+        Livewire::test(ListPresensiHarians::class)
+            ->callAction(TestAction::make('koreksi')->table($rekap), ['status' => 'sakit', 'alasan' => 'Surat dokter'])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(StatusPresensi::Sakit, $rekap->refresh()->status);
+    }
+
+    public function test_a_correction_without_a_reason_shows_on_the_reason_field(): void
+    {
+        $this->actingAs($this->petugas);
+        $rekap = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01']);
+
+        Livewire::test(ListPresensiHarians::class)
+            ->callAction(TestAction::make('koreksi')->table($rekap), ['status' => 'sakit', 'alasan' => ''])
+            ->assertHasFormErrors(['alasan']);
+
+        $this->assertSame(StatusPresensi::Hadir, $rekap->refresh()->status);
+    }
+}

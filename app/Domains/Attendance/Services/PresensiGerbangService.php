@@ -3,6 +3,7 @@
 namespace App\Domains\Attendance\Services;
 
 use App\Domains\Academic\Services\RombelSiswa;
+use App\Domains\Attendance\Enums\AksiPresensi;
 use App\Domains\Attendance\Enums\HasilScan;
 use App\Domains\Attendance\Enums\JenisKejadianPresensi;
 use App\Domains\Attendance\Enums\JenisPresensi;
@@ -14,15 +15,23 @@ use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Models\ScanPresensi;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\KeunikanDatabase;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
+use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\Siswa;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
- * The only place that writes gate attendance: scans (pindai), and the daily
- * records they make.
+ * The only place that writes gate attendance: scans (pindai), the daily
+ * records they make, manual entries (catatManual) and corrections
+ * (koreksi).
  *
  * Every scan is kept in scan_presensi, refused ones included. A scan is
  * refused, with a message for the kiosk, when:
@@ -62,6 +71,14 @@ class PresensiGerbangService
     private const int ATTEMPTS = 3;
 
     public const string PESAN_BERSAMAAN = 'Ada scan lain untuk kartu ini yang sedang diproses. Coba scan lagi.';
+
+    /**
+     * @var array<string, array{string, string}>
+     */
+    private const array INDEKS_UNIK_MANUAL = [
+        'presensi_harian_siswa_id_tanggal_unique' => ['orang_id', 'Presensi orang ini baru saja tercatat pada tanggal itu. Periksa daftar, lalu gunakan Koreksi.'],
+        'presensi_harian_ptk_id_tanggal_unique' => ['orang_id', 'Presensi orang ini baru saja tercatat pada tanggal itu. Periksa daftar, lalu gunakan Koreksi.'],
+    ];
 
     public function __construct(
         private WaktuSekolah $waktuSekolah,
@@ -158,6 +175,296 @@ class PresensiGerbangService
 
             return $this->tolak($scan, self::PESAN_BERSAMAAN, $jam, $orang);
         }
+    }
+
+    /**
+     * A manual entry by a petugas, for someone without a record that day
+     * (for example a forgotten card, or a parent's message about illness).
+     *
+     * Rules:
+     * - kelompok and orang_id name an active student with a rombel in the
+     *   active school year, or an active staff member
+     * - tanggal is today or earlier, not before PengaturanPresensi's
+     *   mulai_berlaku (no manual entry before attendance has started), and a
+     *   school day for the group (JadwalPresensi)
+     * - status is hadir, izin or sakit; alpa comes only from the end-of-day
+     *   closing and bolos only from a correction. Hadir needs jam_masuk
+     *   (HH:MM), from which the minutes late are counted as for a scan; izin
+     *   and sakit keep no time
+     * - a person who already has a record that day is refused: that takes a
+     *   correction (koreksi)
+     *
+     * Logged in the petugas's name (event presensi_manual) and announced
+     * with PresensiTercatat (manual) after the commit. Locks only the
+     * person's record of that date.
+     *
+     * @param  array<string, mixed>  $data  kelompok, orang_id, tanggal, status, jam_masuk, keterangan
+     *
+     * @throws ValidationException
+     */
+    public function catatManual(User $petugas, array $data): PresensiHarian
+    {
+        $data['keterangan'] = is_string($data['keterangan'] ?? null) ? self::rapikan($data['keterangan']) : null;
+
+        $validator = Validator::make($data, [
+            'kelompok' => ['bail', 'required', 'string', Rule::enum(KelompokPresensi::class)],
+            'orang_id' => ['bail', 'required', 'integer'],
+            'tanggal' => ['bail', 'required', 'date_format:Y-m-d'],
+            'status' => ['bail', 'required', 'string', Rule::in([StatusPresensi::Hadir->value, StatusPresensi::Izin->value, StatusPresensi::Sakit->value])],
+            'jam_masuk' => ['nullable', 'string'],
+            'keterangan' => ['nullable', 'string', 'max:500'],
+        ], [], ['kelompok' => 'kelompok', 'orang_id' => 'nama', 'tanggal' => 'tanggal', 'status' => 'status', 'jam_masuk' => 'jam masuk', 'keterangan' => 'keterangan']);
+
+        $orang = null;
+        $jamPresensi = null;
+
+        $validator->after(function ($validator) use ($data, &$orang, &$jamPresensi): void {
+            $galat = $validator->errors();
+
+            if (! $galat->hasAny(['kelompok', 'orang_id'])) {
+                $orang = $this->orangManual(KelompokPresensi::from((string) $data['kelompok']), (int) $data['orang_id']);
+
+                if ($orang['pesan'] !== null) {
+                    $galat->add('orang_id', $orang['pesan']);
+                }
+            }
+
+            if (! $galat->hasAny(['kelompok', 'tanggal'])) {
+                $pesan = $this->masalahTanggal(KelompokPresensi::from((string) $data['kelompok']), (string) $data['tanggal'], $jamPresensi);
+
+                if ($pesan !== null) {
+                    $galat->add('tanggal', $pesan);
+                }
+            }
+
+            if (! $galat->has('status') && $data['status'] === StatusPresensi::Hadir->value) {
+                if (blank($data['jam_masuk'] ?? null)) {
+                    $galat->add('jam_masuk', 'Jam masuk wajib diisi kalau hadir.');
+                } elseif (! self::jamSah((string) $data['jam_masuk'])) {
+                    $galat->add('jam_masuk', 'Jam masuk harus berformat JJ:MM, misalnya 07:15.');
+                }
+            }
+        });
+
+        $validator->validate();
+
+        /** @var array{model: Siswa|Ptk, nama: string, rombel_id: int|null, pesan: null} $orang */
+        /** @var JamPresensi $jamPresensi */
+        $status = StatusPresensi::from((string) $data['status']);
+        $jamMasuk = $status === StatusPresensi::Hadir ? self::jamNormal((string) $data['jam_masuk']) : null;
+        $kelompok = KelompokPresensi::from((string) $data['kelompok']);
+        $tanggal = (string) $data['tanggal'];
+
+        return KeunikanDatabase::jaga(self::INDEKS_UNIK_MANUAL, fn (): PresensiHarian => DB::transaction(function () use ($petugas, $orang, $jamPresensi, $status, $jamMasuk, $kelompok, $tanggal, $data): PresensiHarian {
+            $kolom = $kelompok === KelompokPresensi::Siswa ? 'siswa_id' : 'ptk_id';
+            $ada = PresensiHarian::query()->where($kolom, $orang['model']->getKey())->where('tanggal', $tanggal)->lockForUpdate()->first();
+
+            if ($ada !== null) {
+                throw ValidationException::withMessages(['orang_id' => "{$orang['nama']} sudah tercatat {$ada->status->label()} pada {$tanggal}. Gunakan Koreksi."]);
+            }
+
+            $rekap = PresensiHarian::query()->create([
+                'kelompok' => $kelompok,
+                'siswa_id' => $kelompok === KelompokPresensi::Siswa ? $orang['model']->getKey() : null,
+                'ptk_id' => $kelompok === KelompokPresensi::Ptk ? $orang['model']->getKey() : null,
+                'tanggal' => $tanggal,
+                'status' => $status,
+                'jam_masuk' => $jamMasuk,
+                'menit_terlambat' => $jamMasuk === null ? null : max(0, intdiv(self::detik($jamMasuk) - self::detik($jamPresensi->batasMasuk), 60)),
+                'sumber' => SumberPresensi::Manual,
+                'keterangan' => $data['keterangan'],
+                'rombel_id' => $orang['rombel_id'],
+                'dicatat_oleh' => $petugas->getKey(),
+            ]);
+
+            activity('presensi')
+                ->causedBy($petugas)
+                ->performedOn($rekap)
+                ->event(AksiPresensi::PresensiManual->value)
+                ->withChanges(['attributes' => array_filter(['status' => $status->value, 'jam_masuk' => $jamMasuk, 'keterangan' => $data['keterangan']], fn (?string $nilai): bool => $nilai !== null)])
+                ->withProperties(['label' => $this->labelRekap($rekap)])
+                ->log(AksiPresensi::PresensiManual->label());
+
+            PresensiTercatat::dispatch((int) $rekap->getKey(), JenisKejadianPresensi::Manual);
+
+            return $rekap;
+        }, self::ATTEMPTS));
+    }
+
+    /**
+     * A correction by a petugas, with a reason (alasan, required): any
+     * status (bolos included), and the arrival and leaving times. A key
+     * that is not sent keeps its value. The minutes late are counted again
+     * from the arrival time and that date's arrival limit; without an
+     * arrival time there are none. The leaving time is not before the
+     * arrival time. A correction that changes nothing is refused.
+     *
+     * The record's sumber becomes koreksi and diubah_oleh the petugas. Logged
+     * (event presensi_dikoreksi) with the old and new values and the reason,
+     * and announced with PresensiTercatat (koreksi) after the commit. Locks
+     * only that record.
+     *
+     * @param  array<string, mixed>  $data  status, jam_masuk, jam_pulang, alasan
+     *
+     * @throws ValidationException
+     */
+    public function koreksi(User $petugas, PresensiHarian $rekap, array $data): PresensiHarian
+    {
+        $data['alasan'] = is_string($data['alasan'] ?? null) ? self::rapikan($data['alasan']) : null;
+
+        $validator = Validator::make($data, [
+            'status' => ['bail', 'required', 'string', Rule::enum(StatusPresensi::class)],
+            'jam_masuk' => ['nullable', 'string'],
+            'jam_pulang' => ['nullable', 'string'],
+            'alasan' => ['required', 'string', 'max:500'],
+        ], [], ['status' => 'status', 'jam_masuk' => 'jam masuk', 'jam_pulang' => 'jam pulang', 'alasan' => 'alasan']);
+
+        $validator->after(function ($validator) use ($data): void {
+            foreach (['jam_masuk' => 'Jam masuk', 'jam_pulang' => 'Jam pulang'] as $field => $nama) {
+                if (filled($data[$field] ?? null) && ! self::jamSah((string) $data[$field])) {
+                    $validator->errors()->add($field, "{$nama} harus berformat JJ:MM, misalnya 07:15.");
+                }
+            }
+        });
+
+        $validator->validate();
+
+        return DB::transaction(function () use ($petugas, $rekap, $data): PresensiHarian {
+            $terkunci = PresensiHarian::query()->lockForUpdate()->findOrFail($rekap->getKey());
+            $jamMasuk = array_key_exists('jam_masuk', $data) ? (filled($data['jam_masuk']) ? self::jamNormal((string) $data['jam_masuk']) : null) : $terkunci->jam_masuk;
+            $jamPulang = array_key_exists('jam_pulang', $data) ? (filled($data['jam_pulang']) ? self::jamNormal((string) $data['jam_pulang']) : null) : $terkunci->jam_pulang;
+
+            if ($jamMasuk !== null && $jamPulang !== null && $jamPulang < $jamMasuk) {
+                throw ValidationException::withMessages(['jam_pulang' => 'Jam pulang tidak boleh sebelum jam masuk.']);
+            }
+
+            $jamPresensi = $this->jadwalPresensi->untuk($terkunci->kelompok, $terkunci->tanggal->toDateString())->jam;
+            $baru = [
+                'status' => StatusPresensi::from((string) $data['status'])->value,
+                'jam_masuk' => $jamMasuk,
+                'jam_pulang' => $jamPulang,
+                'menit_terlambat' => $jamMasuk === null || $jamPresensi === null ? null : max(0, intdiv(self::detik($jamMasuk) - self::detik($jamPresensi->batasMasuk), 60)),
+            ];
+            $lama = [
+                'status' => $terkunci->status->value,
+                'jam_masuk' => $terkunci->jam_masuk,
+                'jam_pulang' => $terkunci->jam_pulang,
+                'menit_terlambat' => $terkunci->menit_terlambat,
+            ];
+            $berubah = array_filter($baru, fn (string|int|null $nilai, string $kunci): bool => $nilai !== $lama[$kunci], ARRAY_FILTER_USE_BOTH);
+
+            if ($berubah === []) {
+                throw ValidationException::withMessages(['status' => 'Tidak ada yang berubah.']);
+            }
+
+            $terkunci->update([...$baru, 'sumber' => SumberPresensi::Koreksi, 'diubah_oleh' => $petugas->getKey()]);
+
+            activity('presensi')
+                ->causedBy($petugas)
+                ->performedOn($terkunci)
+                ->event(AksiPresensi::PresensiDikoreksi->value)
+                ->withChanges(['attributes' => $berubah, 'old' => array_intersect_key($lama, $berubah)])
+                ->withProperties(['alasan' => $data['alasan'], 'label' => $this->labelRekap($terkunci)])
+                ->log(AksiPresensi::PresensiDikoreksi->label());
+
+            PresensiTercatat::dispatch((int) $terkunci->getKey(), JenisKejadianPresensi::Koreksi);
+
+            return $rekap->refresh();
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * "Presensi Budi Santoso (NIS 2026000123) 2026-12-01".
+     */
+    public function labelRekap(PresensiHarian $rekap): string
+    {
+        $rekap->loadMissing(['siswa.user', 'ptk.user']);
+
+        return "Presensi {$rekap->labelOrang()} {$rekap->tanggal->toDateString()}";
+    }
+
+    /**
+     * The person of a manual entry, with their rombel today and why they
+     * cannot have one (null when they can). Plain reads: no lock.
+     *
+     * @return array{model: Siswa|Ptk|null, nama: string, rombel_id: int|null, pesan: string|null}
+     */
+    private function orangManual(KelompokPresensi $kelompok, int $id): array
+    {
+        if ($kelompok === KelompokPresensi::Siswa) {
+            $siswa = Siswa::query()->with('user')->find($id);
+
+            if ($siswa === null) {
+                return ['model' => null, 'nama' => '', 'rombel_id' => null, 'pesan' => 'Siswa tidak ditemukan.'];
+            }
+
+            $nama = $siswa->user->name;
+
+            if ($siswa->status !== StatusSiswa::Aktif) {
+                return ['model' => $siswa, 'nama' => $nama, 'rombel_id' => null, 'pesan' => "{$nama} tidak aktif ({$siswa->status->label()})."];
+            }
+
+            $rombel = $this->rombelSiswa->rombelTahunAjaranAktif($siswa);
+
+            return ['model' => $siswa, 'nama' => $nama, 'rombel_id' => $rombel === null ? null : (int) $rombel->getKey(), 'pesan' => $rombel === null ? "{$nama} belum punya rombel di tahun ajaran aktif." : null];
+        }
+
+        $ptk = Ptk::query()->with('user')->find($id);
+
+        if ($ptk === null) {
+            return ['model' => null, 'nama' => '', 'rombel_id' => null, 'pesan' => 'Guru/staf tidak ditemukan.'];
+        }
+
+        return ['model' => $ptk, 'nama' => $ptk->nama_lengkap, 'rombel_id' => null, 'pesan' => $ptk->status === StatusPtk::Aktif ? null : "{$ptk->nama_lengkap} tidak aktif ({$ptk->status->label()})."];
+    }
+
+    /**
+     * Why no manual entry fits that date, or null; sets the date's times.
+     */
+    private function masalahTanggal(KelompokPresensi $kelompok, string $tanggal, ?JamPresensi &$jamPresensi): ?string
+    {
+        $mulaiBerlaku = app(PengaturanPresensi::class)->mulai_berlaku;
+
+        if ($tanggal > $this->waktuSekolah->hariIni()) {
+            return 'Tanggal tidak boleh sesudah hari ini.';
+        }
+
+        if ($mulaiBerlaku === null) {
+            return 'Presensi belum dimulai. Tetapkan tanggal mulai berlaku di Pengaturan Presensi.';
+        }
+
+        if ($tanggal < $mulaiBerlaku) {
+            return "Presensi baru berlaku mulai {$mulaiBerlaku}.";
+        }
+
+        $jadwal = $this->jadwalPresensi->untuk($kelompok, $tanggal);
+        $jamPresensi = $jadwal->jam;
+
+        return match (true) {
+            $jadwal->libur !== null => "Tanggal itu libur: {$jadwal->libur->nama}.",
+            $jadwal->jam === null => 'Tanggal itu bukan hari sekolah.',
+            default => null,
+        };
+    }
+
+    private static function jamSah(string $jam): bool
+    {
+        return preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', trim($jam)) === 1;
+    }
+
+    /**
+     * "07:15" or "07:15:30" → "07:15:00".
+     */
+    private static function jamNormal(string $jam): string
+    {
+        return substr(trim($jam), 0, 5).':00';
+    }
+
+    private static function rapikan(string $teks): ?string
+    {
+        $teks = trim((string) preg_replace('/[\s\p{Z}]+/u', ' ', $teks));
+
+        return $teks === '' ? null : $teks;
     }
 
     /**

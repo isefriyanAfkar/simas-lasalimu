@@ -12,6 +12,8 @@ enum AksiPresensi: string
     case KartuDinonaktifkan = 'kartu_dinonaktifkan';
     case KartuDiganti = 'kartu_diganti';
     case HariWajibPtkDiubah = 'hari_wajib_ptk_diubah';
+    case PresensiManual = 'presensi_manual';
+    case PresensiDikoreksi = 'presensi_dikoreksi';
 
     public function label(): string
     {
@@ -20,6 +22,8 @@ enum AksiPresensi: string
             self::KartuDinonaktifkan => 'Kartu presensi dinonaktifkan',
             self::KartuDiganti => 'Kartu presensi diganti',
             self::HariWajibPtkDiubah => 'Hari wajib presensi diubah',
+            self::PresensiManual => 'Presensi dicatat manual',
+            self::PresensiDikoreksi => 'Presensi dikoreksi',
         };
     }
 }

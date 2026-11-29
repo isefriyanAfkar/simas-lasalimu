@@ -6,6 +6,7 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Enums\SumberPresensi;
+use App\Domains\Attendance\Policies\PresensiHarianPolicy;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
@@ -14,6 +15,7 @@ use Database\Factories\PresensiHarianFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
+use Illuminate\Database\Eloquent\Attributes\UsePolicy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -46,6 +48,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Table('presensi_harian')]
 #[Fillable(['kelompok', 'siswa_id', 'ptk_id', 'tanggal', 'status', 'jam_masuk', 'jam_pulang', 'menit_terlambat', 'sumber', 'keterangan', 'rombel_id', 'dicatat_oleh', 'diubah_oleh'])]
 #[UseFactory(PresensiHarianFactory::class)]
+#[UsePolicy(PresensiHarianPolicy::class)]
 class PresensiHarian extends Model
 {
     /** @use HasFactory<PresensiHarianFactory> */

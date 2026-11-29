@@ -15,6 +15,7 @@ use App\Filament\Resources\KelompokMapelPilihans\KelompokMapelPilihanResource;
 use App\Filament\Resources\MataPelajarans\MataPelajaranResource;
 use App\Filament\Resources\PengecualianWaktuPresensis\PengecualianWaktuPresensiResource;
 use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
+use App\Filament\Resources\PresensiHarians\PresensiHarianResource;
 use App\Filament\Resources\Ptks\PtkResource;
 use App\Filament\Resources\Rombels\RombelResource;
 use App\Filament\Resources\Siswas\SiswaResource;
@@ -229,6 +230,7 @@ return [
             HariLiburResource::class,
             PengecualianWaktuPresensiResource::class,
             KartuPresensiResource::class,
+            PresensiHarianResource::class,
         ],
     ],
 

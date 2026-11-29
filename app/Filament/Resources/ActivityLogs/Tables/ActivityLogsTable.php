@@ -13,7 +13,9 @@ use App\Domains\Academic\Services\AktivitasAkademik;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
+use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Enums\AksiPengguna;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
@@ -147,6 +149,10 @@ class ActivityLogsTable
 
         if ($subject instanceof WaktuPresensi || $subject instanceof HariLibur || $subject instanceof PengecualianWaktuPresensi || $subject instanceof KartuPresensi) {
             return $subject->labelLog();
+        }
+
+        if ($subject instanceof PresensiHarian) {
+            return app(PresensiGerbangService::class)->labelRekap($subject);
         }
 
         if ($activity->log_name === 'pengaturan') {
