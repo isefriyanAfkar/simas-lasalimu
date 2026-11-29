@@ -169,7 +169,12 @@ menit. Penjadwal itu menjalankan:
   ditandai alpa, dan yang hanya scan masuk diberi keterangan "Tidak scan
   pulang.". Hari yang terlewat saat cron mati dikejar otomatis, mulai dari
   tanggal **Presensi berlaku mulai** di menu Presensi → Pengaturan Presensi.
-  Selama tanggal itu kosong, tidak ada hari yang ditutup.
+  Selama tanggal itu kosong, tidak ada hari yang ditutup, dan kios menolak
+  semua scan; isi tanggal itu sebelum hari pertama presensi.
+- Penutupan dan perubahan libur yang terjadi bersamaan mengandalkan isolasi
+  transaksi MariaDB bawaan, **REPEATABLE READ** (gap lock). Jangan ubah
+  `transaction_isolation` server atau koneksi ke READ COMMITTED. Periksa
+  dengan `SELECT @@transaction_isolation;`; hasilnya harus `REPEATABLE-READ`.
 
 **File sementara** ada di `storage/app/private/tmp`, bukan di folder temp
 sistem. Yang disimpan di sana: file galat import yang diunduh operator

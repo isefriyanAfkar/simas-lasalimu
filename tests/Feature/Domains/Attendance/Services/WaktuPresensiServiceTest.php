@@ -5,6 +5,7 @@ namespace Tests\Feature\Domains\Attendance\Services;
 use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\WaktuPresensiService;
 use App\Domains\Foundation\Models\User;
 use Carbon\CarbonImmutable;
@@ -114,6 +115,93 @@ class WaktuPresensiServiceTest extends TestCase
         $this->assertSame('2026-12-01', $baru->berlaku_mulai?->toDateString());
     }
 
+    /**
+     * Saturday 2026-12-05 has no school, so nothing has opened today; a
+     * version that makes today a school day must still be saved before its
+     * own Mulai masuk.
+     */
+    public function test_a_version_making_today_a_school_day_must_be_saved_before_its_own_opening(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 10:00:00', 'Asia/Makassar'));
+        $sabtu = $this->awal(KelompokPresensi::Siswa, Hari::Sabtu);
+        $data = [...$this->jamBiasa(), 'berlaku_mulai' => '2026-12-05'];
+
+        $this->assertGalat(['berlaku_mulai' => ['Waktu presensi baru berlaku paling cepat 2026-12-06.']], fn () => $this->service()->ubah($sabtu, $data));
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 06:00:00', 'Asia/Makassar'));
+        $this->assertGalat(['berlaku_mulai' => ['Waktu presensi baru berlaku paling cepat 2026-12-06.']], fn () => $this->service()->ubah($sabtu, $data));
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 05:59:00', 'Asia/Makassar'));
+        $this->assertSame('2026-12-05', $this->service()->ubah($sabtu, $data)->berlaku_mulai?->toDateString());
+    }
+
+    /**
+     * Staff have no school on Tuesdays here, students open at 06:00; at 05:30
+     * a staff version for today opening at 05:00 is already too late.
+     */
+    public function test_the_group_without_school_today_is_checked_against_the_new_opening(): void
+    {
+        WaktuPresensi::query()->where('kelompok', 'ptk')->where('hari', Hari::Selasa->value)->update(['hari_sekolah' => false, 'mulai_masuk' => null, 'batas_masuk' => null, 'mulai_pulang' => null, 'batas_pulang' => null]);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:30:00', 'Asia/Makassar'));
+
+        $this->assertGalat(
+            ['berlaku_mulai' => ['Waktu presensi baru berlaku paling cepat 2026-12-02.']],
+            fn () => $this->service()->ubah($this->awal(KelompokPresensi::Ptk, Hari::Selasa), [...$this->jamBiasa(), 'mulai_masuk' => '05:00', 'berlaku_mulai' => '2026-12-01']),
+        );
+    }
+
+    /**
+     * Today is Tuesday; a Saturday version dated today holds no times today,
+     * so its own opening does not matter.
+     */
+    public function test_the_own_opening_only_matters_for_today_s_weekday(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:30:00', 'Asia/Makassar'));
+
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Sabtu), [...$this->jamBiasa(), 'mulai_masuk' => '05:00', 'berlaku_mulai' => '2026-12-01']);
+
+        $this->assertSame('2026-12-01', $baru->berlaku_mulai?->toDateString());
+    }
+
+    public function test_a_version_equal_to_the_one_it_replaces_is_refused(): void
+    {
+        $this->assertGalat(['berlaku_mulai' => ['Tidak ada yang berubah.']], fn () => $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Senin), [...$this->jamBiasa(), 'berlaku_mulai' => '2026-12-07']));
+        $this->assertGalat(['berlaku_mulai' => ['Tidak ada yang berubah.']], fn () => $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Sabtu), ['hari_sekolah' => false, 'berlaku_mulai' => '2026-12-12']));
+
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Senin), [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-07']);
+        $this->assertGalat(['berlaku_mulai' => ['Tidak ada yang berubah.']], fn () => $this->service()->ubah($baru, [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-07']));
+    }
+
+    public function test_a_scheduled_version_can_be_cancelled_and_the_cancellation_is_logged(): void
+    {
+        $this->actingAs($operator = User::factory()->operator()->create());
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Senin), [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-07']);
+
+        $this->service()->batalkan($baru);
+
+        $this->assertNull(WaktuPresensi::query()->find($baru->id));
+        $log = Activity::query()->where('log_name', 'presensi')->where('event', 'deleted')->sole();
+        $this->assertSame(['Jadwal waktu presensi dibatalkan', 'Waktu presensi Siswa, Senin, mulai 2026-12-07'], [$log->description, $log->getProperty('label')]);
+        $this->assertTrue($log->causer->is($operator));
+    }
+
+    public function test_a_version_already_in_force_or_starting_today_cannot_be_cancelled(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:00:00', 'Asia/Makassar'));
+        $hariIni = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Selasa), [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-01']);
+
+        foreach ([$this->awal(KelompokPresensi::Siswa, Hari::Senin), $hariIni] as $versi) {
+            try {
+                $this->service()->batalkan($versi);
+                $this->fail('A version in force was cancelled.');
+            } catch (PelanggaranAturanPresensi $exception) {
+                $this->assertSame('Versi ini sudah berlaku, jadi tidak bisa dibatalkan. Jadwalkan waktu baru kalau perlu diubah.', $exception->getMessage());
+            }
+
+            $this->assertNotNull(WaktuPresensi::query()->find($versi->id));
+        }
+    }
+
     public function test_a_school_day_is_saved_with_its_four_times(): void
     {
         $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Sabtu), ['hari_sekolah' => true, 'mulai_masuk' => '06:30', 'batas_masuk' => '07:00', 'mulai_pulang' => '11:30:00', 'batas_pulang' => '13:00', 'berlaku_mulai' => '2026-12-05']);
@@ -214,6 +302,19 @@ class WaktuPresensiServiceTest extends TestCase
         $this->assertTrue($activity->subject->is($baru));
         $this->assertSame('Waktu presensi baru dijadwalkan', $activity->description);
         $this->assertSame(['2026-12-07', '07:30:00'], [$activity->attribute_changes['attributes']['berlaku_mulai'], $activity->attribute_changes['attributes']['batas_masuk']]);
+    }
+
+    /**
+     * @param  array<string, list<string>>  $galat
+     */
+    private function assertGalat(array $galat, callable $operasi): void
+    {
+        try {
+            $operasi();
+            $this->fail('The version was saved.');
+        } catch (ValidationException $exception) {
+            $this->assertSame($galat, $exception->errors());
+        }
     }
 
     /**

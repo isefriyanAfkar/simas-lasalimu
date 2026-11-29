@@ -18,8 +18,8 @@ use App\Domains\Foundation\Settings\PengaturanPresensi;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * Closing attendance days (simas:tutup-presensi, every 15 minutes). The only
@@ -152,7 +152,7 @@ class PenutupanPresensiService
                 $tanggalHari = $hari->tanggal->toDateString();
                 $hariSekolah = $this->jadwalPresensi->untuk($hari->kelompok, $tanggalHari)->hariSekolah();
 
-                if (! $hari->hari_sekolah && $hariSekolah) {
+                if (! $hari->hari_sekolah && $hariSekolah && ! $this->sudahDibuka($hari)) {
                     activity('presensi')
                         ->performedOn($penyebab)
                         ->event(AksiPresensi::HariTertutupDibuka->value)
@@ -167,29 +167,41 @@ class PenutupanPresensiService
         });
     }
 
+    /**
+     * Whether "opened without automatic absences" is logged for that day and
+     * group already; it is logged once, not again on every later change.
+     */
+    private function sudahDibuka(PenutupanPresensi $hari): bool
+    {
+        return Activity::query()
+            ->where('log_name', 'presensi')
+            ->where('event', AksiPresensi::HariTertutupDibuka->value)
+            ->where('properties->tanggal', $hari->tanggal->toDateString())
+            ->where('properties->kelompok', $hari->kelompok->value)
+            ->exists();
+    }
+
     private function hapusAlpaOtomatis(Model $penyebab, PenutupanPresensi $hari): void
     {
         $tanggal = $hari->tanggal->toDateString();
-        $ids = PresensiHarian::query()
+        $alpa = PresensiHarian::query()
             ->where('tanggal', $tanggal)
             ->where('kelompok', $hari->kelompok->value)
             ->where('status', StatusPresensi::Alpa->value)
             ->where('sumber', SumberPresensi::Otomatis->value)
-            ->whereNotExists(fn (QueryBuilder $query): QueryBuilder => $query->from('scan_presensi')->whereColumn('scan_presensi.presensi_harian_id', 'presensi_harian.id'))
+            ->select('id')
+            ->selectRaw('exists (select 1 from scan_presensi where scan_presensi.presensi_harian_id = presensi_harian.id) as dipindai')
             ->orderBy('id')
             ->lockForUpdate()
-            ->pluck('id')
-            ->map(fn (mixed $id): int => (int) $id)
+            ->toBase()
+            ->get();
+        $ids = $alpa->filter(fn (object $baris): bool => ! (bool) $baris->dipindai)
+            ->map(fn (object $baris): int => (int) $baris->id)
+            ->values()
             ->all();
 
         PresensiHarian::query()->whereKey($ids)->delete();
-        $tersisa = PresensiHarian::query()
-            ->where('tanggal', $tanggal)
-            ->where('kelompok', $hari->kelompok->value)
-            ->where('status', StatusPresensi::Alpa->value)
-            ->where('sumber', SumberPresensi::Otomatis->value)
-            ->count();
-        $hari->update(['hari_sekolah' => false, 'jumlah_alpa' => $tersisa]);
+        $hari->update(['hari_sekolah' => false, 'jumlah_alpa' => $alpa->count() - count($ids)]);
 
         if ($ids !== []) {
             activity('presensi')

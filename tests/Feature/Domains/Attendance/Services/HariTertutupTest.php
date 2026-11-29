@@ -152,6 +152,18 @@ class HariTertutupTest extends TestCase
         $this->assertSame([StatusPresensi::Hadir, $this->xa->id], [$rekap->status, $rekap->rombel_id]);
     }
 
+    public function test_a_closed_day_opened_again_later_is_logged_once(): void
+    {
+        $libur = HariLibur::factory()->create(['nama' => 'Libur', 'tanggal_mulai' => '2026-12-02', 'tanggal_selesai' => '2026-12-02', 'kelompok' => 'siswa']);
+        $this->tutup('2026-12-03 18:00:00');
+        app(HariLiburService::class)->hapus($libur);
+
+        $lagi = app(HariLiburService::class)->tambah(['nama' => 'Libur lagi', 'tanggal_mulai' => '2026-12-02', 'kelompok' => 'siswa']);
+        app(HariLiburService::class)->hapus($lagi);
+
+        $this->assertSame(['2026-12-02 siswa'], $this->logHariDibuka());
+    }
+
     public function test_shortening_a_holiday_over_a_closed_day_keeps_the_removed_day_without_absences(): void
     {
         $libur = HariLibur::factory()->create(['nama' => 'Libur', 'tanggal_mulai' => '2026-12-02', 'tanggal_selesai' => '2026-12-03', 'kelompok' => 'ptk']);

@@ -69,7 +69,26 @@ class PengaturanPresensiPageTest extends TestCase
         $halaman->assertCountTableRecords(15)
             ->assertTableColumnFormattedStateSet('berlaku_mulai', 'Sejak awal', $senin)
             ->assertTableColumnFormattedStateSet('status', 'Berlaku', $senin)
-            ->assertTableColumnFormattedStateSet('status', 'Terjadwal', $baru);
+            ->assertTableColumnFormattedStateSet('status', 'Terjadwal', $baru)
+            ->assertActionHidden(TestAction::make('batalkan')->table($senin))
+            ->callAction(TestAction::make('batalkan')->table($baru));
+
+        $this->assertNull(WaktuPresensi::query()->find($baru->id));
+        CarbonImmutable::setTestNow();
+    }
+
+    /**
+     * Before arrival opens today could still be chosen, but the form
+     * always suggests tomorrow.
+     */
+    public function test_the_form_always_suggests_tomorrow(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:00:00', 'Asia/Makassar'));
+        $this->actingAs(User::factory()->operator()->create());
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->mountAction(TestAction::make('ubah')->table($this->siswaSenin()))
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-02']);
         CarbonImmutable::setTestNow();
     }
 

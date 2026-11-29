@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -31,8 +32,14 @@ return new class extends Migration
         });
     }
 
+    /**
+     * Going back keeps only the first version of each group and day, as the
+     * old unique index allows; later versions are removed.
+     */
     public function down(): void
     {
+        DB::table('waktu_presensi')->whereNotNull('berlaku_mulai')->delete();
+
         Schema::table('waktu_presensi', function (Blueprint $table) {
             $table->unique(['kelompok', 'hari']);
             $table->dropUnique('waktu_presensi_kelompok_hari_berlaku_unique');

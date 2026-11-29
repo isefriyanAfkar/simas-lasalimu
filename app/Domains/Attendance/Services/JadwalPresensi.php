@@ -95,6 +95,25 @@ class JadwalPresensi
     }
 
     /**
+     * The ids of the weekly versions in force on $tanggal, one per group and
+     * day of the week, in one query (as versiMingguan for each).
+     *
+     * @return list<int>
+     */
+    public function idVersiBerlaku(string $tanggal): array
+    {
+        return WaktuPresensi::query()
+            ->where(fn (Builder $query): Builder => $query->whereNull('berlaku_mulai')->orWhereDate('berlaku_mulai', '<=', $tanggal))
+            ->orderByRaw('berlaku_mulai is null')
+            ->orderByDesc('berlaku_mulai')
+            ->get(['id', 'kelompok', 'hari', 'berlaku_mulai'])
+            ->unique(fn (WaktuPresensi $versi): string => "{$versi->kelompok->value} {$versi->hari->value}")
+            ->map(fn (WaktuPresensi $versi): int => (int) $versi->getKey())
+            ->values()
+            ->all();
+    }
+
+    /**
      * The weekly version of a group's day in force on $tanggal: the latest
      * one whose berlaku_mulai is on or before it, or the first version
      * (berlaku_mulai null) when none is.

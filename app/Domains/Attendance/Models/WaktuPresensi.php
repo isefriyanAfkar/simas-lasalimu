@@ -35,7 +35,7 @@ use Spatie\Activitylog\Support\LogOptions;
 #[UsePolicy(WaktuPresensiPolicy::class)]
 class WaktuPresensi extends Model
 {
-    use LogsActivity;
+    use LabelPresensiDiLog, LogsActivity;
 
     /**
      * "Waktu presensi Siswa, Senin, mulai 2026-12-07" (or "sejak awal").
@@ -57,6 +57,7 @@ class WaktuPresensi extends Model
             ->setDescriptionForEvent(fn (string $eventName): string => match ($eventName) {
                 'created' => 'Waktu presensi baru dijadwalkan',
                 'updated' => 'Waktu presensi diubah',
+                'deleted' => 'Jadwal waktu presensi dibatalkan',
                 default => "Waktu presensi {$eventName}",
             });
     }

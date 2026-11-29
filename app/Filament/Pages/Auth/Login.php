@@ -18,8 +18,8 @@ use SensitiveParameter;
  * is always remembered, whatever the "Ingat saya" box says, so the gate
  * kiosk signs itself in again after its session runs out. The look-up is
  * one query, run the same way whatever the username (empty, unknown,
- * known), so neither its time nor the answer to a wrong password tells
- * whether an account exists.
+ * known), so this look-up adds no difference between them; the rest of the
+ * sign-in is Filament's own.
  */
 class Login extends BaseLogin
 {

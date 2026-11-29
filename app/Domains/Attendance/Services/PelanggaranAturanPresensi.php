@@ -14,4 +14,9 @@ class PelanggaranAturanPresensi extends RuntimeException
     {
         return new self('Kartu ini sudah nonaktif.');
     }
+
+    public static function versiSudahBerlaku(): self
+    {
+        return new self('Versi ini sudah berlaku, jadi tidak bisa dibatalkan. Jadwalkan waktu baru kalau perlu diubah.');
+    }
 }
