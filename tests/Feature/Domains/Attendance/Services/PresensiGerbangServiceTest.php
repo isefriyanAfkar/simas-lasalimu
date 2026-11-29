@@ -26,6 +26,7 @@ use App\Domains\Attendance\Services\HasilPindai;
 use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
@@ -60,6 +61,7 @@ class PresensiGerbangServiceTest extends TestCase
         parent::setUp();
 
         $this->seed(PeranDanIzinSeeder::class);
+        $this->mulaiBerlaku('2026-11-30');
         $this->perangkat = User::factory()->create();
         $this->perangkat->assignRole(Peran::PerangkatPresensi->value);
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
@@ -337,6 +339,26 @@ class PresensiGerbangServiceTest extends TestCase
         }
 
         $this->assertTrue(Rombel::query()->whereKey($this->xa->id)->exists());
+    }
+
+    public function test_no_scan_is_recorded_before_attendance_starts(): void
+    {
+        $this->mulaiBerlaku('2026-12-02');
+        $this->assertDitolak('Presensi gerbang baru berlaku mulai 2026-12-02.', $this->pindai('2026-12-01 07:00:00'));
+
+        $this->mulaiBerlaku(null);
+        $this->assertDitolak('Presensi gerbang belum dimulai. Hubungi operator.', $this->pindai('2026-12-01 07:00:00'));
+
+        $this->assertSame(0, PresensiHarian::query()->count());
+        $this->mulaiBerlaku('2026-12-01');
+        $this->assertSame(HasilScan::Masuk, $this->pindai('2026-12-01 07:00:00')->hasil);
+    }
+
+    private function mulaiBerlaku(?string $tanggal): void
+    {
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->mulai_berlaku = $tanggal;
+        $pengaturan->save();
     }
 
     private function assertDitolak(string $pesan, HasilPindai $hasil): void

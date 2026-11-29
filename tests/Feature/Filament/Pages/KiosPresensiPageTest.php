@@ -10,6 +10,7 @@ use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\ScanPresensi;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Pages\Auth\Login;
@@ -37,6 +38,9 @@ class KiosPresensiPageTest extends TestCase
         Filament::setCurrentPanel('admin');
         $this->perangkat = User::factory()->create(['username' => 'gerbang1', 'password' => 'rahasia-baru-123']);
         $this->perangkat->assignRole(Peran::PerangkatPresensi->value);
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->mulai_berlaku = '2026-12-01';
+        $pengaturan->save();
     }
 
     protected function tearDown(): void
@@ -88,6 +92,24 @@ class KiosPresensiPageTest extends TestCase
         $this->actingAs(User::factory()->operator()->create())
             ->get(KiosPresensi::getUrl())
             ->assertForbidden();
+    }
+
+    public function test_the_device_account_is_always_remembered_and_others_only_when_asked(): void
+    {
+        $operator = User::factory()->operator()->create(['username' => 'siti', 'password' => 'rahasia-baru-123', 'remember_token' => null]);
+        $this->perangkat->forceFill(['remember_token' => null])->save();
+
+        Livewire::test(Login::class)
+            ->fillForm(['username' => 'siti', 'password' => 'rahasia-baru-123', 'remember' => false])
+            ->call('authenticate');
+        $this->assertNull($operator->refresh()->remember_token);
+        Filament::auth()->logout();
+
+        Livewire::test(Login::class)
+            ->fillForm(['username' => 'gerbang1', 'password' => 'rahasia-baru-123', 'remember' => false])
+            ->call('authenticate')
+            ->assertRedirect(KiosPresensi::getUrl());
+        $this->assertNotNull($this->perangkat->refresh()->remember_token);
     }
 
     public function test_a_device_lands_on_the_kiosk_after_signing_in_and_others_on_the_dashboard(): void

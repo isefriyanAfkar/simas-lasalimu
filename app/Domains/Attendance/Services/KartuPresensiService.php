@@ -126,8 +126,8 @@ class KartuPresensiService
                 ->performedOn($terkunci)
                 ->event(AksiPresensi::KartuDiganti->value)
                 ->withChanges([
-                    'attributes' => ['alasan_nonaktif' => $alasan['alasan_nonaktif']->value, 'kode_baru' => $baru->kode],
-                    'old' => ['kode' => $terkunci->kode],
+                    'attributes' => ['alasan_nonaktif' => $alasan['alasan_nonaktif']->value, 'kode_baru' => $baru->kodeLog()],
+                    'old' => ['kode' => $terkunci->kodeLog()],
                 ])
                 ->withProperties(['label' => $terkunci->labelLog(), 'kartu_baru_id' => $baru->getKey()])
                 ->log(AksiPresensi::KartuDiganti->label());
@@ -151,9 +151,10 @@ class KartuPresensiService
                 ->with('user')
                 ->where('status', StatusSiswa::Aktif->value)
                 ->where(fn (Builder $query): Builder => $query->where('nis', 'like', $cari)->orWhereHas('user', fn (Builder $user): Builder => $user->where('name', 'like', $cari)))
+                ->orderBy(User::query()->select('name')->whereColumn('users.id', 'siswa.user_id'))
+                ->orderBy('siswa.id')
                 ->limit(20)
                 ->get()
-                ->sortBy(fn (Siswa $siswa): string => $siswa->user->name)
                 ->mapWithKeys(fn (Siswa $siswa): array => [(int) $siswa->getKey() => self::labelSiswa($siswa)])
                 ->all();
         }
@@ -162,9 +163,10 @@ class KartuPresensiService
             ->with('user')
             ->where('status', StatusPtk::Aktif->value)
             ->where(fn (Builder $query): Builder => $query->where('nip', 'like', $cari)->orWhereHas('user', fn (Builder $user): Builder => $user->where('name', 'like', $cari)))
+            ->orderBy(User::query()->select('name')->whereColumn('users.id', 'ptk.user_id'))
+            ->orderBy('ptk.id')
             ->limit(20)
             ->get()
-            ->sortBy(fn (Ptk $ptk): string => $ptk->user->name)
             ->mapWithKeys(fn (Ptk $ptk): array => [(int) $ptk->getKey() => self::labelPtk($ptk)])
             ->all();
     }

@@ -13,10 +13,13 @@ use App\Domains\Attendance\Models\ScanPresensi;
 use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use PDOException;
 use Tests\Feature\Database\DatabaseTerkomit;
 use Tests\TestCase;
 use Throwable;
@@ -40,6 +43,7 @@ class PindaiBersamaanTest extends TestCase
 
         $this->seed(PeranDanIzinSeeder::class);
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 07:00:00', 'Asia/Makassar'));
+        $this->mulaiBerlaku('2026-12-01');
         $this->perangkat = User::factory()->create();
         $this->perangkat->assignRole(Peran::PerangkatPresensi->value);
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
@@ -48,11 +52,75 @@ class PindaiBersamaanTest extends TestCase
         KartuPresensi::factory()->create(['kode' => 'BC614E', 'siswa_id' => $this->siswa->id]);
     }
 
+    /**
+     * The settings table is kept between tests (DatabaseTerkomit), so the
+     * start date is put back.
+     */
     protected function tearDown(): void
     {
         CarbonImmutable::setTestNow();
+        $this->mulaiBerlaku(null);
 
         $this->tearDownTerkomit();
+    }
+
+    /**
+     * Under REPEATABLE READ both sessions may hold the gap of the missing
+     * record with a locking read; the scan's insert then waits for the
+     * other session and, after the retries, asks to scan again instead of
+     * failing. Nothing is recorded twice.
+     */
+    public function test_another_session_holding_the_gap_makes_the_scan_ask_again(): void
+    {
+        $kedua = DB::connection($this->koneksiKedua());
+        DB::statement('SET SESSION innodb_lock_wait_timeout = 1');
+        $kedua->beginTransaction();
+        $kedua->table('presensi_harian')->where('siswa_id', $this->siswa->id)->where('tanggal', '2026-12-01')->lockForUpdate()->get();
+
+        try {
+            $hasil = app(PresensiGerbangService::class)->pindai($this->perangkat, '0012345678');
+        } finally {
+            $kedua->rollBack();
+            DB::statement('SET SESSION innodb_lock_wait_timeout = 50');
+        }
+
+        $this->assertSame(PresensiGerbangService::PESAN_BERSAMAAN, $hasil->pesan);
+        $this->assertSame(0, PresensiHarian::query()->count());
+    }
+
+    /**
+     * Two sessions that both read the gap and both insert end in a deadlock
+     * under REPEATABLE READ; MariaDB rolls one back with error 1213. That
+     * scan's transaction runs again and records the person once. Here, without
+     * a surrounding test transaction, as in production: nested in one,
+     * Laravel would not retry.
+     */
+    public function test_a_scan_rolled_back_by_a_deadlock_runs_again(): void
+    {
+        $sekali = false;
+        PresensiHarian::creating(function () use (&$sekali): void {
+            if (! $sekali) {
+                $sekali = true;
+                $galat = new PDOException('SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction');
+                $galat->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock; try restarting transaction'];
+
+                throw new QueryException('mysql', 'insert into `presensi_harian`', [], $galat);
+            }
+        });
+
+        $hasil = app(PresensiGerbangService::class)->pindai($this->perangkat, '0012345678');
+
+        $this->assertTrue($sekali);
+        $this->assertSame(HasilScan::Masuk, $hasil->hasil);
+        $this->assertSame(1, PresensiHarian::query()->count());
+        $this->assertSame([HasilScan::Masuk], ScanPresensi::query()->pluck('hasil')->all());
+    }
+
+    private function mulaiBerlaku(?string $tanggal): void
+    {
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->mulai_berlaku = $tanggal;
+        $pengaturan->save();
     }
 
     /**

@@ -5,6 +5,7 @@ namespace Tests\Feature\Domains\Attendance\Services;
 use App\Domains\Attendance\Enums\AlasanNonaktifKartu;
 use App\Domains\Attendance\Enums\FormatRfid;
 use App\Domains\Attendance\Enums\JenisKartu;
+use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Services\KartuPresensiService;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
@@ -294,6 +295,49 @@ class KartuPresensiServiceTest extends TestCase
                 $this->assertMatchesRegularExpression('/^select \* from `kartu_presensi`/', $kalimat);
             }
         }
+    }
+
+    public function test_the_holder_search_gives_the_first_20_by_name(): void
+    {
+        Siswa::factory()->for(User::factory()->state(['name' => 'Zaenal Abidin']))->create();
+        Ptk::factory()->for(User::factory()->state(['name' => 'Zaenal Arifin']))->create();
+
+        foreach (range(1, 20) as $nomor) {
+            Siswa::factory()->for(User::factory()->state(['name' => sprintf('Ani %02d', $nomor)]))->create();
+            Ptk::factory()->for(User::factory()->state(['name' => sprintf('Ani %02d', $nomor)]))->create();
+        }
+
+        foreach ([KelompokPresensi::Siswa, KelompokPresensi::Ptk] as $kelompok) {
+            $hasil = array_values($this->service()->cariPemegang($kelompok, 'a'));
+
+            $this->assertCount(20, $hasil);
+            $this->assertStringStartsWith('Ani 01', $hasil[0]);
+            $this->assertStringStartsWith('Ani 20', $hasil[19]);
+        }
+    }
+
+    public function test_the_log_shows_only_the_last_four_characters_of_a_qr_code(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $qr = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'qr']);
+        $rfid = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0012345678']);
+        $baru = $this->service()->ganti($this->petugas, $qr, ['alasan' => 'hilang']);
+        $this->service()->nonaktifkan($this->petugas, $baru, ['alasan' => 'rusak']);
+
+        $dibuat = Activity::query()->where('event', 'created')->where('subject_type', (new KartuPresensi)->getMorphClass())->orderBy('id')->get();
+        $this->assertSame('****'.substr($qr->kode, -4), $dibuat[0]->attribute_changes['attributes']['kode']);
+        $this->assertSame('BC614E', $dibuat[1]->attribute_changes['attributes']['kode']);
+        $this->assertSame('****'.substr($baru->kode, -4), $dibuat[2]->attribute_changes['attributes']['kode']);
+
+        $diganti = Activity::query()->where('event', 'kartu_diganti')->sole();
+        $this->assertSame('****'.substr($baru->kode, -4), $diganti->attribute_changes['attributes']['kode_baru']);
+        $this->assertSame('****'.substr($qr->kode, -4), $diganti->attribute_changes['old']['kode']);
+
+        $semuaLog = Activity::query()->get()->toJson();
+        $this->assertStringNotContainsString($qr->kode, $semuaLog);
+        $this->assertStringNotContainsString($baru->kode, $semuaLog);
+        $this->assertStringContainsString('Kartu QR ****'.substr($baru->kode, -4).' milik', (string) Activity::query()->where('event', 'kartu_dinonaktifkan')->sole()->getProperty('label'));
+        $this->assertSame('Kartu RFID BC614E milik '.$rfid->labelPemegang(), $rfid->labelLog());
     }
 
     private function service(): KartuPresensiService

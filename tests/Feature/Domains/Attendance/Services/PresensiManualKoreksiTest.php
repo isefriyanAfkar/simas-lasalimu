@@ -181,6 +181,17 @@ class PresensiManualKoreksiTest extends TestCase
         $this->assertSame('Surat dokter menyusul', $log->getProperty('alasan'));
     }
 
+    public function test_a_correction_keeps_the_seconds_of_a_time_given_back_unchanged(): void
+    {
+        $rekap = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'jam_masuk' => '07:16:42', 'jam_pulang' => '14:05:09', 'menit_terlambat' => 1]);
+
+        $this->service()->koreksi($this->petugas, $rekap, ['status' => 'bolos', 'jam_masuk' => '07:16', 'jam_pulang' => '14:05', 'alasan' => 'Pergi saat istirahat']);
+
+        $rekap->refresh();
+        $this->assertSame([StatusPresensi::Bolos, '07:16:42', '14:05:09', 1], [$rekap->status, $rekap->jam_masuk, $rekap->jam_pulang, $rekap->menit_terlambat]);
+        $this->assertSame(['status' => 'bolos'], Activity::query()->where('event', 'presensi_dikoreksi')->sole()->attribute_changes['attributes']);
+    }
+
     public function test_a_correction_to_bolos_or_new_times_recounts_the_minutes_late(): void
     {
         $rekap = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'jam_masuk' => '07:00:00', 'menit_terlambat' => 0]);

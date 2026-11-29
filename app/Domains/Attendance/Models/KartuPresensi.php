@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Attributes\UsePolicy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 
@@ -25,7 +26,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * (ptk_id). Written only through KartuPresensiService; a scanned code is
  * recognised through PengenalKartu. Never deleted: a card that is lost,
  * broken or replaced is deactivated (dinonaktifkan_pada, alasan_nonaktif).
- * kode is unique among active cards.
+ * kode is unique among active cards. A QR code works as a secret, so the
+ * activity log only ever holds its last four characters (kodeLog()).
  *
  * @property JenisKartu $jenis
  * @property string $kode
@@ -69,11 +71,47 @@ class KartuPresensi extends Model
     }
 
     /**
-     * "Kartu RFID BC614E milik Budi Santoso (NIS 2026000123)".
+     * "Kartu RFID BC614E milik Budi Santoso (NIS 2026000123)", or
+     * "Kartu QR ****QRST milik …".
      */
     public function labelLog(): string
     {
-        return "Kartu {$this->jenis->label()} {$this->kode} milik {$this->labelPemegang()}";
+        return "Kartu {$this->jenis->label()} {$this->kodeLog()} milik {$this->labelPemegang()}";
+    }
+
+    /**
+     * The code as the activity log may show it: an RFID code whole, a QR
+     * code as "****" and its last four characters.
+     */
+    public function kodeLog(): string
+    {
+        return $this->jenis === JenisKartu::Qr ? self::samarkan($this->kode) : $this->kode;
+    }
+
+    /**
+     * Called by spatie/laravel-activitylog before any entry about this card
+     * is saved: the QR code in the entry's changes is masked.
+     */
+    public function beforeActivityLogged(Model $activity, string $eventName): void
+    {
+        if ($this->jenis !== JenisKartu::Qr) {
+            return;
+        }
+
+        $perubahan = $activity->getAttribute('attribute_changes');
+
+        if (! $perubahan instanceof Collection) {
+            return;
+        }
+
+        $activity->setAttribute('attribute_changes', $perubahan->map(fn (mixed $bagian): mixed => is_array($bagian) && is_string($bagian['kode'] ?? null)
+            ? [...$bagian, 'kode' => self::samarkan($bagian['kode'])]
+            : $bagian));
+    }
+
+    private static function samarkan(string $kode): string
+    {
+        return str_starts_with($kode, '****') ? $kode : '****'.substr($kode, -4);
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Filament\Pages\Auth;
 
 use App\Domains\Foundation\Models\User;
+use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\Pages\Login as BaseLogin;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
@@ -10,8 +11,26 @@ use Filament\Schemas\Schema;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
+/**
+ * Signing in by username. An attendance device account (Perangkat Presensi)
+ * is always remembered, whatever the "Ingat saya" box says, so the gate
+ * kiosk signs itself in again after its session runs out. Only the
+ * username is looked up before the usual checks; the answer to a wrong
+ * password does not change.
+ */
 class Login extends BaseLogin
 {
+    public function authenticate(): ?LoginResponse
+    {
+        $username = User::normalizeUsername((string) ($this->data['username'] ?? ''));
+
+        if ($username !== '' && User::query()->where('username', $username)->first()?->adalahPerangkatPresensi() === true) {
+            $this->data['remember'] = true;
+        }
+
+        return parent::authenticate();
+    }
+
     public function form(Schema $schema): Schema
     {
         return $schema

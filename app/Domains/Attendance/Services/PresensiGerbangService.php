@@ -37,6 +37,8 @@ use Illuminate\Validation\ValidationException;
  * refused, with a message for the kiosk, when:
  * - no card has the code; the card is deactivated; the holder is not active
  * - a student has no rombel in the active school year (RombelSiswa)
+ * - attendance has not started: PengaturanPresensi::mulai_berlaku is empty
+ *   or after today
  * - it is a holiday or no school day for the holder's group (JadwalPresensi)
  * - it is before arrival opens (mulai_masuk) or after the minute of the
  *   leaving limit (batas_pulang)
@@ -133,6 +135,16 @@ class PresensiGerbangService
 
             $rombelId = (int) $rombel->getKey();
             $orang['keterangan'] = $rombel->nama;
+        }
+
+        $mulaiBerlaku = app(PengaturanPresensi::class)->mulai_berlaku;
+
+        if ($mulaiBerlaku === null) {
+            return $this->tolak($scan, 'Presensi gerbang belum dimulai. Hubungi operator.', $jam, $orang);
+        }
+
+        if ($tanggal < $mulaiBerlaku) {
+            return $this->tolak($scan, "Presensi gerbang baru berlaku mulai {$mulaiBerlaku}.", $jam, $orang);
         }
 
         $jadwal = $this->jadwalPresensi->untuk($kartu->kelompok(), $tanggal);
@@ -331,8 +343,8 @@ class PresensiGerbangService
 
         return DB::transaction(function () use ($petugas, $rekap, $data): PresensiHarian {
             $terkunci = PresensiHarian::query()->lockForUpdate()->findOrFail($rekap->getKey());
-            $jamMasuk = array_key_exists('jam_masuk', $data) ? (filled($data['jam_masuk']) ? self::jamNormal((string) $data['jam_masuk']) : null) : $terkunci->jam_masuk;
-            $jamPulang = array_key_exists('jam_pulang', $data) ? (filled($data['jam_pulang']) ? self::jamNormal((string) $data['jam_pulang']) : null) : $terkunci->jam_pulang;
+            $jamMasuk = array_key_exists('jam_masuk', $data) ? self::jamKoreksi($data['jam_masuk'], $terkunci->jam_masuk) : $terkunci->jam_masuk;
+            $jamPulang = array_key_exists('jam_pulang', $data) ? self::jamKoreksi($data['jam_pulang'], $terkunci->jam_pulang) : $terkunci->jam_pulang;
 
             if ($jamMasuk !== null && $jamPulang !== null && $jamPulang < $jamMasuk) {
                 throw ValidationException::withMessages(['jam_pulang' => 'Jam pulang tidak boleh sebelum jam masuk.']);
@@ -455,6 +467,22 @@ class PresensiGerbangService
     /**
      * "07:15" or "07:15:30" → "07:15:00".
      */
+    /**
+     * A time from the correction form (HH:MM), or null when emptied. The
+     * form shows the stored time without seconds, so a time given back with
+     * the same minute keeps the stored one with its seconds.
+     */
+    private static function jamKoreksi(mixed $isian, ?string $tersimpan): ?string
+    {
+        if (blank($isian)) {
+            return null;
+        }
+
+        $jam = self::jamNormal((string) $isian);
+
+        return $tersimpan !== null && substr($tersimpan, 0, 5) === substr($jam, 0, 5) ? $tersimpan : $jam;
+    }
+
     private static function jamNormal(string $jam): string
     {
         return substr(trim($jam), 0, 5).':00';

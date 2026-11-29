@@ -65,9 +65,6 @@ class User extends Authenticatable implements FilamentUser
     }
 
     /**
-     * Only active users holding a panel role may enter a Filament panel.
-     */
-    /**
      * The account of an attendance device (the gate laptop), which opens
      * only the kiosk.
      */
@@ -76,6 +73,9 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasRole(Peran::PerangkatPresensi->value);
     }
 
+    /**
+     * Only active users holding a panel role may enter a Filament panel.
+     */
     public function canAccessPanel(Panel $panel): bool
     {
         return $this->status_aktif && $this->hasAnyRole(Peran::nilaiPanel());

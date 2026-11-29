@@ -14,7 +14,8 @@ sekolah.
 2. Daftarkan dua kartu RFID untuk dua siswa berbeda (siswa A dan siswa B),
    dan buat satu kartu QR untuk siswa C. Keduanya di Presensi → Kartu Presensi.
 3. Siapkan satu kartu RFID yang **tidak** terdaftar.
-4. Masuk di laptop kios dengan akun Perangkat Presensi, centang **Ingat saya**,
+4. Masuk di laptop kios dengan akun Perangkat Presensi (akun perangkat selalu
+   diingat, walaupun kotak **Ingat saya** tidak dicentang),
    lalu tekan **Layar penuh**. Nyalakan pengeras suara.
 
 Setiap hasil seharusnya tampil sekitar 6 detik, lalu layar kembali ke
