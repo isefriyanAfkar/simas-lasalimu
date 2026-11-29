@@ -1,0 +1,164 @@
+<?php
+
+namespace Tests\Feature\Filament\Pages;
+
+use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\PenempatanRombel;
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Attendance\Models\KartuPresensi;
+use App\Domains\Attendance\Models\ScanPresensi;
+use App\Domains\Foundation\Enums\Peran;
+use App\Domains\Foundation\Models\User;
+use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\Siswa;
+use App\Filament\Pages\Auth\Login;
+use App\Filament\Pages\KiosPresensi;
+use Carbon\CarbonImmutable;
+use Database\Seeders\PeranDanIzinSeeder;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class KiosPresensiPageTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    private User $perangkat;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(PeranDanIzinSeeder::class);
+        Filament::setCurrentPanel('admin');
+        $this->perangkat = User::factory()->create(['username' => 'gerbang1', 'password' => 'rahasia-baru-123']);
+        $this->perangkat->assignRole(Peran::PerangkatPresensi->value);
+    }
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function bolehMembuka(): array
+    {
+        return [
+            'perangkat' => ['perangkat'],
+            'petugas' => ['petugas'],
+            'operator' => ['operator'],
+        ];
+    }
+
+    #[DataProvider('bolehMembuka')]
+    public function test_the_device_the_petugas_and_the_operator_open_the_kiosk(string $siapa): void
+    {
+        $user = match ($siapa) {
+            'perangkat' => $this->perangkat,
+            'operator' => User::factory()->operator()->create(),
+            default => tap(Ptk::factory()->create()->user, fn (User $guru) => $guru->assignRole(Peran::PetugasPresensi->value)),
+        };
+
+        $this->actingAs($user)
+            ->get(KiosPresensi::getUrl())
+            ->assertOk()
+            ->assertSee('Tempelkan kartu')
+            ->assertSee('interceptRequest', false);
+    }
+
+    public function test_a_teacher_without_an_attendance_role_cannot_open_the_kiosk(): void
+    {
+        $this->actingAs(Ptk::factory()->create()->user)
+            ->get(KiosPresensi::getUrl())
+            ->assertForbidden();
+    }
+
+    public function test_a_panel_user_without_the_scan_permission_cannot_open_the_kiosk(): void
+    {
+        Role::findByName(Peran::Operator->value, 'web')->revokePermissionTo('Pindai:PresensiHarian');
+
+        $this->actingAs(User::factory()->operator()->create())
+            ->get(KiosPresensi::getUrl())
+            ->assertForbidden();
+    }
+
+    public function test_a_device_lands_on_the_kiosk_after_signing_in_and_others_on_the_dashboard(): void
+    {
+        Livewire::test(Login::class)
+            ->fillForm(['username' => 'gerbang1', 'password' => 'rahasia-baru-123'])
+            ->call('authenticate')
+            ->assertRedirect(KiosPresensi::getUrl());
+
+        Filament::auth()->logout();
+        User::factory()->operator()->create(['username' => 'siti', 'password' => 'rahasia-baru-123']);
+
+        Livewire::test(Login::class)
+            ->fillForm(['username' => 'siti', 'password' => 'rahasia-baru-123'])
+            ->call('authenticate')
+            ->assertRedirect(Filament::getPanel('admin')->getUrl());
+    }
+
+    public function test_a_scan_shows_the_name_the_time_and_the_status_with_a_signed_photo(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 07:27:30', 'Asia/Makassar'));
+        $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
+        $siswa = Siswa::factory()->for(User::factory()->state(['name' => 'Budi Santoso', 'foto' => 'foto-pengguna/budi.png']))->create();
+        PenempatanRombel::factory()->for($siswa)->for(Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']))->create();
+        KartuPresensi::factory()->create(['kode' => 'BC614E', 'siswa_id' => $siswa->id]);
+        $this->actingAs($this->perangkat);
+
+        $kios = Livewire::test(KiosPresensi::class)
+            ->call('pindai', ' 0012345678 ')
+            ->assertSet('hasil.diterima', true)
+            ->assertSet('hasil.nama', 'Budi Santoso')
+            ->assertSet('hasil.keterangan', 'X-A')
+            ->assertSet('hasil.status', 'Terlambat 12 menit')
+            ->assertSet('hasil.jam', '07.27')
+            ->assertSee('Terlambat 12 menit');
+
+        $foto = (string) $kios->get('hasil.foto');
+        $this->assertStringContainsString('/presensi/foto/'.$siswa->user_id, $foto);
+        $this->assertStringContainsString('signature=', $foto);
+    }
+
+    public function test_a_refused_scan_shows_the_reason(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 07:00:00', 'Asia/Makassar'));
+        $this->actingAs($this->perangkat);
+
+        Livewire::test(KiosPresensi::class)
+            ->call('pindai', '99999')
+            ->assertSet('hasil.diterima', false)
+            ->assertSet('hasil.pesan', 'Kartu tidak dikenal.')
+            ->assertSet('hasil.foto', null);
+    }
+
+    public function test_an_empty_reading_is_ignored(): void
+    {
+        $this->actingAs($this->perangkat);
+
+        Livewire::test(KiosPresensi::class)
+            ->call('pindai', '   ')
+            ->assertSet('hasil', null);
+
+        $this->assertSame(0, ScanPresensi::query()->count());
+    }
+
+    public function test_the_keep_alive_call_answers_with_the_school_clock(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 09:41:00', 'Asia/Makassar'));
+        $this->actingAs($this->perangkat);
+
+        Livewire::test(KiosPresensi::class)
+            ->call('tetapHidup')
+            ->assertSet('jamServer', '09.41');
+    }
+}

@@ -5,6 +5,8 @@ namespace App\Providers;
 use App\Domains\Foundation\Policies\ActivityPolicy;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Filament\Support\GalatKonkurensi;
+use App\Filament\Support\ResponsLogin;
+use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\ParallelTesting;
 use Illuminate\Support\ServiceProvider;
@@ -17,7 +19,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(LoginResponse::class, ResponsLogin::class);
     }
 
     /**

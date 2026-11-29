@@ -5,6 +5,7 @@ namespace Tests\Feature\Filament;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
+use App\Filament\Pages\KiosPresensi;
 use App\Filament\Resources\KartuPresensis\KartuPresensiResource;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Facades\Filament;
@@ -13,7 +14,7 @@ use Tests\TestCase;
 
 /**
  * Who the two attendance roles let into the admin panel, and what they see
- * there. The kiosk (the one page a device opens) follows in its own step.
+ * there. A device opens only the kiosk.
  */
 class AksesPanelPresensiTest extends TestCase
 {
@@ -27,14 +28,14 @@ class AksesPanelPresensiTest extends TestCase
         Filament::setCurrentPanel('admin');
     }
 
-    public function test_a_device_account_opens_no_resource_and_no_page_of_the_panel(): void
+    public function test_a_device_account_opens_the_kiosk_and_no_other_resource_or_page_of_the_panel(): void
     {
         $perangkat = User::factory()->create();
         $perangkat->assignRole(Peran::PerangkatPresensi->value);
         $this->actingAs($perangkat);
 
         foreach ($this->semuaUrl() as $url) {
-            $this->get($url)->assertForbidden();
+            $this->get($url)->assertStatus($url === KiosPresensi::getUrl() ? 200 : 403);
         }
     }
 
