@@ -364,10 +364,9 @@ Skrip ini menjalankan berurutan: `down`, `git pull --ff-only`,
   Laravel), periksa juga secara manual advisory dan rilis ketiga proyek itu di
   GitHub. Kalau ada perbaikan keamanan, perbarui dengan langkah di
   `public/vendor/kios-qr/README.md`.
-- **Jenis file `.wasm`.** Sesudah pemasangan pertama dan setiap pindah server,
-  jalankan uji K1 di `docs/uji-manual-kios.md`: file `.wasm` harus dilayani
-  dengan `Content-Type: application/wasm`. Kalau tidak, jangan langsung
-  mengubah `public/.htaccess`; usulkan dulu aturan berikut untuk diputuskan:
+- **Jenis file `.wasm`.** Hostinger melayani `.wasm` sebagai `text/plain`.
+  Karena itu `public/.htaccess` di repo memuat aturan berikut di akhir file,
+  di luar blok rewrite:
 
   ```apache
   <IfModule mod_mime.c>
@@ -375,6 +374,10 @@ Skrip ini menjalankan berurutan: `down`, `git pull --ff-only`,
   </IfModule>
   ```
 
-  Pembaca masih bisa berjalan dengan jenis yang salah (browser memakai cara
-  muat yang lebih lambat), tetapi jenis yang benar membuat kamera siap lebih
-  cepat.
+  Di server, `public/.htaccess` ditandai `skip-worktree` (langkah 4), jadi
+  aturan ini baru sampai di server sesudah perubahannya digabung dengan cara
+  di langkah 4. Sesudah pemasangan pertama, setiap pindah server, dan setiap
+  deploy yang mengubah `public/.htaccess`, jalankan uji K1 di
+  `docs/uji-manual-kios.md` dengan **Disable cache** menyala. Pembaca masih
+  bisa berjalan dengan jenis yang salah (browser memakai cara muat yang lebih
+  lambat), tetapi jenis yang benar membuat kamera siap lebih cepat.

@@ -326,6 +326,23 @@ class KiosPresensiPageTest extends TestCase
         }
     }
 
+    /**
+     * The web server sends the reader's .wasm as application/wasm, so the
+     * browser can compile it while it downloads (K1 in
+     * docs/uji-manual-kios.md). The rule sits outside the rewrite block and
+     * leaves the front controller rule in place.
+     */
+    public function test_the_web_server_serves_wasm_files_as_application_wasm(): void
+    {
+        $htaccess = (string) file_get_contents(public_path('.htaccess'));
+
+        $this->assertMatchesRegularExpression(
+            '/^<IfModule mod_mime\.c>\R\s*AddType application\/wasm \.wasm\R<\/IfModule>$/m',
+            $htaccess,
+        );
+        $this->assertStringContainsString('RewriteRule ^ index.php [L]', $htaccess);
+    }
+
     public function test_the_page_keeps_polling_while_hidden(): void
     {
         $this->actingAs($this->perangkat);

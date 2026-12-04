@@ -23,3 +23,10 @@
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
 </IfModule>
+
+# The QR reader of the kiosk camera (public/vendor/kios-qr) is a .wasm file.
+# Browsers compile it while downloading only when it arrives as
+# application/wasm; Hostinger sends text/plain without this line.
+<IfModule mod_mime.c>
+    AddType application/wasm .wasm
+</IfModule>
