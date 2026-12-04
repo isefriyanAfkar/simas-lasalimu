@@ -16,6 +16,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Each pattern with its number of lessons, the span of its day, and whether
@@ -64,7 +65,13 @@ class PolaJamsTable
                     ->modalDescription('Salinan bisa diubah tanpa mengubah pola aslinya.')
                     ->authorize('create')
                     ->action(function (PolaJam $record): void {
-                        $salinan = app(PolaJamService::class)->salin(self::pelaku(), $record);
+                        try {
+                            $salinan = app(PolaJamService::class)->salin(self::pelaku(), $record);
+                        } catch (ValidationException $exception) {
+                            Notification::make()->danger()->title(collect($exception->errors())->flatten()->first() ?? $exception->getMessage())->send();
+
+                            return;
+                        }
 
                         Notification::make()->success()->title("Pola jam {$record->nama} disalin menjadi {$salinan->nama}")->send();
                     }),

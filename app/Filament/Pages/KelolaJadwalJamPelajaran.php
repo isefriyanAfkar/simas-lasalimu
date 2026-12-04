@@ -69,6 +69,11 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
      */
     private ?array $idVersiBerlaku = null;
 
+    /**
+     * The earliest date a change may take effect, read once per request.
+     */
+    private ?string $terawal = null;
+
     public static function canAccess(): bool
     {
         $user = Filament::auth()->user();
@@ -159,7 +164,9 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                     ->visible(fn (PolaJamMingguan $record): bool => $this->status($record) !== 'Lama')
                     ->modalHeading(fn (PolaJamMingguan $record): string => "Jam pelajaran {$record->hari->label()}")
                     ->fillForm(fn (PolaJamMingguan $record): array => [
-                        'berlaku_mulai' => max(app(JamPelajaran::class)->tanggalBerlakuTerawal(), app(WaktuSekolah::class)->sekarang()->addDay()->toDateString()),
+                        'berlaku_mulai' => $this->status($record) === 'Terjadwal'
+                            ? $record->berlaku_mulai->toDateString()
+                            : max(app(JamPelajaran::class)->tanggalBerlakuTerawal(), app(WaktuSekolah::class)->sekarang()->addDay()->toDateString()),
                         'ada_pelajaran' => $record->pola_jam_id !== null,
                         'pola_jam_id' => $record->pola_jam_id,
                     ])
@@ -183,6 +190,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                         }
 
                         $this->idVersiBerlaku = null;
+                        $this->terawal = null;
                         Notification::make()->success()->title("Jadwal jam pelajaran {$record->hari->label()} mulai {$record->berlaku_mulai->toDateString()} dibatalkan")->send();
                     }),
             ]);
@@ -206,6 +214,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
         }
 
         $this->idVersiBerlaku = null;
+        $this->terawal = null;
         Notification::make()->success()->title("Jam pelajaran {$versi->hari->label()} dijadwalkan mulai {$versi->berlaku_mulai->toDateString()}")->send();
     }
 
@@ -286,18 +295,22 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
     }
 
     /**
-     * Berlaku when the version is the one in force today, Terjadwal when it
-     * starts after today, else Lama.
+     * Terjadwal when the version has not started (dated on or after the
+     * earliest date a change may take effect, as PolaJamMingguanService
+     * decides: a version dated today stays Terjadwal until today's first
+     * slot), Berlaku when it is the version in force on the last day that
+     * can no longer change, else Lama. Read once per request, and again
+     * after a change.
      */
     private function status(PolaJamMingguan $record): string
     {
-        $hariIni = app(WaktuSekolah::class)->hariIni();
+        $this->terawal ??= app(JamPelajaran::class)->tanggalBerlakuTerawal();
 
-        if ($record->berlaku_mulai->toDateString() > $hariIni) {
+        if ($record->berlaku_mulai->toDateString() >= $this->terawal) {
             return 'Terjadwal';
         }
 
-        $this->idVersiBerlaku ??= app(JamPelajaran::class)->idVersiBerlaku($hariIni);
+        $this->idVersiBerlaku ??= app(JamPelajaran::class)->idVersiBerlaku(CarbonImmutable::parse($this->terawal)->subDay()->toDateString());
 
         return in_array((int) $record->getKey(), $this->idVersiBerlaku, true) ? 'Berlaku' : 'Lama';
     }

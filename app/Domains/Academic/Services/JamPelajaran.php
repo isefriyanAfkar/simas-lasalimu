@@ -33,6 +33,8 @@ use Carbon\CarbonImmutable;
  */
 class JamPelajaran
 {
+    public const string PESAN_HARI_INI = 'Jam pelajaran hari ini sudah dimulai menurut jadwal lama atau jadwal baru, jadi perubahan ini tidak boleh mengenai hari ini.';
+
     public function __construct(private HariLiburPelajaran $hariLibur, private WaktuSekolah $waktuSekolah) {}
 
     /**
@@ -74,6 +76,76 @@ class JamPelajaran
     public function hariIni(): HariPelajaran
     {
         return $this->untuk($this->waktuSekolah->hariIni());
+    }
+
+    /**
+     * Today as it would be if its source were $polaJam (null: no lessons),
+     * named $nama: what a change of the schedule would make of today. A
+     * holiday still comes first.
+     */
+    public function hariIniDengan(?PolaJam $polaJam, SumberJamPelajaran $sumber, ?string $nama): HariPelajaran
+    {
+        $hariIni = $this->waktuSekolah->hariIni();
+        $libur = $this->hariLibur->liburPada($hariIni);
+
+        if ($libur !== null) {
+            return new HariPelajaran($hariIni, SumberJamPelajaran::Libur, $libur, []);
+        }
+
+        if ($polaJam === null) {
+            return new HariPelajaran($hariIni, SumberJamPelajaran::TanpaPola, null, []);
+        }
+
+        return new HariPelajaran($hariIni, $sumber, $nama, $this->slot($hariIni, $polaJam->loadMissing('slot')));
+    }
+
+    /**
+     * Today by the weekly schedule alone (a holiday still first), as if no
+     * special period covered it: what today becomes when a period leaves it.
+     */
+    public function hariIniMenurutMingguan(): HariPelajaran
+    {
+        $hariIni = $this->waktuSekolah->hariIni();
+        $polaJam = $this->versiMingguan(Hari::dari($hariIni), $hariIni)?->polaJam;
+
+        return $this->hariIniDengan($polaJam, SumberJamPelajaran::Mingguan, $polaJam?->nama);
+    }
+
+    /**
+     * The one check every change of the schedule makes for today: today's
+     * lessons may change from what they are now to $baru only while neither
+     * today's first slot now nor the first slot of $baru has started. A
+     * change that leaves today's slots as they are is always allowed. Used
+     * by PolaJamMingguanService and PeriodeKhususService, so a change never
+     * rewrites a day already under way, by the old schedule or the new one.
+     */
+    public function hariIniBolehBerubahMenjadi(HariPelajaran $baru): bool
+    {
+        $lama = $this->hariIni();
+
+        if (self::sidikSlot($lama) === self::sidikSlot($baru)) {
+            return true;
+        }
+
+        $sekarang = $this->waktuSekolah->sekarang();
+
+        foreach ([$lama, $baru] as $hari) {
+            $pertama = $hari->slot[0] ?? null;
+
+            if ($pertama !== null && $sekarang->gte($pertama->mulaiPada)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function sidikSlot(HariPelajaran $hari): array
+    {
+        return array_map(fn (SlotJamPelajaran $slot): string => "{$slot->mulai}-{$slot->selesai}-{$slot->jenis->value}", $hari->slot);
     }
 
     /**

@@ -3,11 +3,13 @@
 namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
+use App\Domains\Academic\Enums\SumberJamPelajaran;
 use App\Domains\Academic\Models\HariPeriodeKhusus;
 use App\Domains\Academic\Models\PeriodeKhusus;
 use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -36,6 +38,11 @@ use Illuminate\Validation\ValidationException;
  *   its end may move as long as no day before that date changes source:
  *   the earlier of the old and new end is no earlier than the day before
  *   it. A period that has not started may change entirely or be deleted
+ * - a save or a deletion that makes the period cover today, or stop
+ *   covering it, changes today's lessons: allowed only while neither
+ *   today's first slot now nor the one today would get has started
+ *   (JamPelajaran::hariIniBolehBerubahMenjadi, the same check as the weekly
+ *   schedule's), so a change never rewrites a day already under way
  * - when a day of the week has fewer lessons in the period than the weekly
  *   schedule usually gives it on the same dates (the largest number inside
  *   the period; holidays ignored), the save is refused on the field
@@ -59,7 +66,7 @@ class PeriodeKhususService
 
     private const string TANPA_PELAJARAN = 'Tidak ada pelajaran';
 
-    public function __construct(private JamPelajaran $jamPelajaran) {}
+    public function __construct(private JamPelajaran $jamPelajaran, private WaktuSekolah $waktuSekolah) {}
 
     /**
      * @param  array<string, mixed>  $data  nama, tanggal_mulai, tanggal_selesai, hari (1..7 => pattern id or null), konfirmasi
@@ -70,6 +77,7 @@ class PeriodeKhususService
     {
         return DB::transaction(function () use ($pelaku, $data): PeriodeKhusus {
             $valid = $this->validasi($data, null);
+            $this->pastikanHariIniBolehBerubah(null, $valid);
             $peringatan = $this->pastikanDikonfirmasi($data);
 
             $periode = PeriodeKhusus::query()->create([
@@ -100,6 +108,7 @@ class PeriodeKhususService
                 $this->pastikanBerjalanTetap($terkunci, $valid, $hariLama);
             }
 
+            $this->pastikanHariIniBolehBerubah($terkunci, $valid);
             $peringatan = $this->pastikanDikonfirmasi($data);
 
             $terkunci->update([
@@ -119,7 +128,8 @@ class PeriodeKhususService
     }
 
     /**
-     * Remove a period that has not started.
+     * Remove a period that has not started, as long as today does not change
+     * under way (bolehDihapus).
      *
      * @throws PelanggaranAturanAkademik
      */
@@ -132,6 +142,10 @@ class PeriodeKhususService
                 throw PelanggaranAturanAkademik::periodeKhususSudahBerlaku();
             }
 
+            if (! $this->hariIniTetapBoleh($terkunci)) {
+                throw PelanggaranAturanAkademik::hariIniSudahBerjalan();
+            }
+
             HariPeriodeKhusus::query()->where('periode_khusus_id', $terkunci->getKey())->delete();
             $terkunci->delete();
         });
@@ -139,12 +153,68 @@ class PeriodeKhususService
 
     /**
      * Whether the period has started: its start is before the earliest date
-     * a change may take effect (JamPelajaran::tanggalBerlakuTerawal). Its
-     * start and its days are then fixed, and it is never deleted.
+     * a change may take effect (JamPelajaran::tanggalBerlakuTerawal), the
+     * same "started" as the weekly schedule's. Its start and its days are
+     * then fixed, and it is never deleted.
      */
     public function sudahMulai(PeriodeKhusus $periode): bool
     {
         return $periode->tanggal_mulai->toDateString() < $this->jamPelajaran->tanggalBerlakuTerawal();
+    }
+
+    /**
+     * Whether hapus would accept the period now: it has not started, and
+     * when it covers today, the weekly day today goes back to has not
+     * started either.
+     */
+    public function bolehDihapus(PeriodeKhusus $periode): bool
+    {
+        return ! $this->sudahMulai($periode) && $this->hariIniTetapBoleh($periode);
+    }
+
+    /**
+     * Deleting a period that covers today hands today to the weekly
+     * schedule; allowed only while neither day has started.
+     */
+    private function hariIniTetapBoleh(PeriodeKhusus $periode): bool
+    {
+        $hariIni = $this->waktuSekolah->hariIni();
+
+        if ($periode->tanggal_mulai->toDateString() > $hariIni || $periode->tanggal_selesai->toDateString() < $hariIni) {
+            return true;
+        }
+
+        return $this->jamPelajaran->hariIniBolehBerubahMenjadi($this->jamPelajaran->hariIniMenurutMingguan());
+    }
+
+    /**
+     * A save that makes the period cover today, or stop covering it,
+     * changes today's lessons; allowed only while neither today's first
+     * slot now nor the one today gets has started. The error goes to the
+     * start date when the period covers today afterwards, else to the end
+     * date.
+     *
+     * @param  array{nama: string, tanggal_mulai: string, tanggal_selesai: string, hari: array<int, int|null>, pola: array<int, PolaJam|null>}  $valid
+     *
+     * @throws ValidationException
+     */
+    private function pastikanHariIniBolehBerubah(?PeriodeKhusus $lama, array $valid): void
+    {
+        $hariIni = $this->waktuSekolah->hariIni();
+        $lamaMencakup = $lama !== null && $lama->tanggal_mulai->toDateString() <= $hariIni && $lama->tanggal_selesai->toDateString() >= $hariIni;
+        $baruMencakup = $valid['tanggal_mulai'] <= $hariIni && $valid['tanggal_selesai'] >= $hariIni;
+
+        if (! $lamaMencakup && ! $baruMencakup) {
+            return;
+        }
+
+        $hariBaru = $baruMencakup
+            ? $this->jamPelajaran->hariIniDengan($valid['pola'][Hari::dari($hariIni)->value] ?? null, SumberJamPelajaran::PeriodeKhusus, $valid['nama'])
+            : $this->jamPelajaran->hariIniMenurutMingguan();
+
+        if (! $this->jamPelajaran->hariIniBolehBerubahMenjadi($hariBaru)) {
+            throw ValidationException::withMessages([$baruMencakup ? 'tanggal_mulai' : 'tanggal_selesai' => JamPelajaran::PESAN_HARI_INI]);
+        }
     }
 
     /**

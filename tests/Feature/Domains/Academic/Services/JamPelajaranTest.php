@@ -193,6 +193,69 @@ class JamPelajaranTest extends TestCase
         $this->assertSame('2026-12-07', $this->jamPelajaran()->tanggalBerlakuTerawal());
     }
 
+    /**
+     * Today, Monday, follows the Senin pattern (first slot 07:00). A change
+     * of today's source is allowed while neither the old first slot nor the
+     * new one has started; a change that leaves today's slots as they are
+     * is always allowed.
+     *
+     * @return array<string, array{string, string|null, bool}>
+     */
+    public static function perubahanHariIni(): array
+    {
+        return [
+            'keduanya belum mulai' => ['06:50:00', '07:30', true],
+            'pola baru sudah mulai' => ['06:50:00', '06:30', false],
+            'pola lama sudah mulai' => ['07:10:00', '07:30', false],
+            'menjadi tanpa pelajaran sebelum mulai' => ['06:50:00', null, true],
+            'menjadi tanpa pelajaran sesudah mulai' => ['07:10:00', null, false],
+        ];
+    }
+
+    #[DataProvider('perubahanHariIni')]
+    public function test_today_may_change_only_while_neither_the_old_nor_the_new_first_slot_has_started(string $jam, ?string $mulaiBaru, bool $boleh): void
+    {
+        $this->versi(Hari::Senin, '2026-11-02', $this->polaSenin());
+        CarbonImmutable::setTestNow(CarbonImmutable::parse("2026-12-07 {$jam}", 'Asia/Jakarta'));
+        $baru = $mulaiBaru === null ? null : app(PolaJamService::class)->buat($this->operator, ['nama' => 'Baru', 'slot' => [['jenis' => 'pelajaran', 'mulai' => $mulaiBaru, 'selesai' => '14:00']]]);
+
+        $hariBaru = $this->jamPelajaran()->hariIniDengan($baru, SumberJamPelajaran::PeriodeKhusus, 'Ramadan');
+
+        $this->assertSame($boleh, $this->jamPelajaran()->hariIniBolehBerubahMenjadi($hariBaru));
+    }
+
+    public function test_a_change_that_keeps_todays_slots_is_allowed_after_the_start(): void
+    {
+        $senin = $this->polaSenin();
+        $this->versi(Hari::Senin, '2026-11-02', $senin);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 09:00:00', 'Asia/Jakarta'));
+
+        $this->assertTrue($this->jamPelajaran()->hariIniBolehBerubahMenjadi($this->jamPelajaran()->hariIniDengan($senin, SumberJamPelajaran::PeriodeKhusus, 'Ramadan')));
+    }
+
+    public function test_on_a_holiday_today_stays_without_lessons_whatever_the_new_source(): void
+    {
+        $this->versi(Hari::Senin, '2026-11-02', $this->polaSenin());
+        HariLibur::factory()->create(['nama' => 'Hari Guru', 'tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-07', 'kelompok' => null]);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 09:00:00', 'Asia/Jakarta'));
+
+        $hariBaru = $this->jamPelajaran()->hariIniDengan($this->pola('Pagi'), SumberJamPelajaran::PeriodeKhusus, 'Ramadan');
+
+        $this->assertSame([SumberJamPelajaran::Libur, []], [$hariBaru->sumber, $hariBaru->slot]);
+        $this->assertTrue($this->jamPelajaran()->hariIniBolehBerubahMenjadi($hariBaru));
+    }
+
+    public function test_today_by_the_weekly_schedule_ignores_a_special_period(): void
+    {
+        $this->versi(Hari::Senin, '2026-11-02', $this->polaSenin());
+        $this->periode('2026-12-07', '2026-12-13', [1 => $this->pola('Ramadan')]);
+
+        $hari = $this->jamPelajaran()->hariIniMenurutMingguan();
+
+        $this->assertSame([SumberJamPelajaran::Mingguan, 'Senin', 7], [$hari->sumber, $hari->nama, $hari->jumlahJamPelajaran()]);
+        $this->assertSame('Ramadan', $this->jamPelajaran()->hariIni()->nama);
+    }
+
     public function test_the_slot_times_are_moments_in_the_school_time_zone(): void
     {
         config(['app.timezone' => 'Asia/Makassar']);

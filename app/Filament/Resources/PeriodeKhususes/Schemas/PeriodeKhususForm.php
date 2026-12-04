@@ -14,6 +14,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Support\HtmlString;
 
@@ -47,6 +48,11 @@ class PeriodeKhususForm
                     ->label('Tanggal mulai')
                     ->required()
                     ->live()
+                    ->afterStateUpdated(function (?PeriodeKhusus $record, Get $get, Set $set, ?string $old, ?string $state): void {
+                        if ($record === null) {
+                            self::ikutiJadwalPadaTanggalMulai($get, $set, $old, $state);
+                        }
+                    })
                     ->disabled(fn (?PeriodeKhusus $record): bool => self::sudahMulai($record))
                     ->dehydrated(),
                 DatePicker::make('tanggal_selesai')
@@ -120,15 +126,33 @@ class PeriodeKhususForm
     }
 
     /**
-     * The pattern of the weekly schedule for $hari on the earliest date a
-     * change may take effect, as the select's value.
+     * The pattern of the weekly schedule for $hari on $tanggal (by default
+     * the earliest date a change may take effect), as the select's value.
      */
-    private static function bawaan(Hari $hari): string
+    private static function bawaan(Hari $hari, ?string $tanggal = null): string
     {
         $jamPelajaran = app(JamPelajaran::class);
-        $polaJamId = $jamPelajaran->versiMingguan($hari, $jamPelajaran->tanggalBerlakuTerawal())?->pola_jam_id;
+        $polaJamId = $jamPelajaran->versiMingguan($hari, $tanggal ?? $jamPelajaran->tanggalBerlakuTerawal())?->pola_jam_id;
 
         return $polaJamId === null ? self::TANPA_PELAJARAN : (string) $polaJamId;
+    }
+
+    /**
+     * When the start date of a new period is chosen, each day still showing
+     * the weekly pattern of the previous date takes the weekly pattern in
+     * force on the new start date; a day the operator changed is kept.
+     */
+    private static function ikutiJadwalPadaTanggalMulai(Get $get, Set $set, ?string $lama, ?string $baru): void
+    {
+        if ($baru === null || $baru === '') {
+            return;
+        }
+
+        foreach (Hari::cases() as $hari) {
+            if ((string) $get("hari.{$hari->value}") === self::bawaan($hari, $lama === null || $lama === '' ? null : $lama)) {
+                $set("hari.{$hari->value}", self::bawaan($hari, $baru));
+            }
+        }
     }
 
     private static function sudahMulai(?PeriodeKhusus $periode): bool

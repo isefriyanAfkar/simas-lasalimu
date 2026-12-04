@@ -17,9 +17,10 @@ use Filament\Tables\Table;
 
 /**
  * Each period with its dates, marked Terjadwal (not started), Berjalan or
- * Selesai. Hapus removes a period that has not started, one at a time (no
- * bulk delete), through PeriodeKhususService, which decides; a refusal
- * shows as a notification.
+ * Selesai. Hapus shows only when PeriodeKhususService::bolehDihapus allows
+ * it (not started, and today not changed under way) and removes one period
+ * at a time (no bulk delete); the service decides, and a refusal shows as
+ * a notification.
  */
 class PeriodeKhususesTable
 {
@@ -52,7 +53,7 @@ class PeriodeKhususesTable
                     ->color('danger')
                     ->requiresConfirmation()
                     ->authorize('delete')
-                    ->visible(fn (PeriodeKhusus $record): bool => ! app(PeriodeKhususService::class)->sudahMulai($record))
+                    ->visible(fn (PeriodeKhusus $record): bool => app(PeriodeKhususService::class)->bolehDihapus($record))
                     ->action(function (PeriodeKhusus $record): void {
                         try {
                             app(PeriodeKhususService::class)->hapus(self::pelaku(), $record);
@@ -67,14 +68,17 @@ class PeriodeKhususesTable
             ]);
     }
 
+    /**
+     * Terjadwal while the period has not started (PeriodeKhususService::
+     * sudahMulai, the same "started" the service decides by), Selesai once
+     * its last day is behind today, else Berjalan.
+     */
     private static function status(PeriodeKhusus $periode): string
     {
-        $hariIni = app(WaktuSekolah::class)->hariIni();
-
         return match (true) {
-            $periode->tanggal_selesai->toDateString() < $hariIni => 'Selesai',
-            $periode->tanggal_mulai->toDateString() <= $hariIni => 'Berjalan',
-            default => 'Terjadwal',
+            ! app(PeriodeKhususService::class)->sudahMulai($periode) => 'Terjadwal',
+            $periode->tanggal_selesai->toDateString() < app(WaktuSekolah::class)->hariIni() => 'Selesai',
+            default => 'Berjalan',
         };
     }
 

@@ -3,10 +3,12 @@
 namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
+use App\Domains\Academic\Enums\SumberJamPelajaran;
 use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -22,18 +24,25 @@ use Illuminate\Validation\ValidationException;
  * Rules for ubah:
  * - hari is a day of the week (1 Monday to 7 Sunday); berlaku_mulai is a
  *   Y-m-d date, not before JamPelajaran::tanggalBerlakuTerawal (today while
- *   today's first slot has not started, else tomorrow). A version for
- *   today's day of the week dated today is also refused when its own
- *   pattern's first slot has already started: it would hold already
+ *   today's first slot has not started, else tomorrow)
+ * - a version dated today for today's day of the week changes today unless
+ *   a holiday or a special period covers today; it is then allowed only
+ *   while neither today's first slot now nor the new pattern's first slot
+ *   has started (JamPelajaran::hariIniBolehBerubahMenjadi)
  * - pola_jam_id is an existing pattern, or null for no lessons that day
  * - saving again for a date that already has a version of that day changes
  *   that version (it has not started, by the rule above)
  * - a version equal to the one it replaces, or to the one of that date, is
  *   refused: "Tidak ada yang berubah." A day without any version counts as
  *   no lessons
+ * - two first saves of the same day and date at once end as a field error
+ *   (retried, then the unique index turned into a field error)
  *
- * batalkan removes a version whose date is after today (Terjadwal). One
- * already removed is refused with "Jadwal ini sudah dibatalkan.".
+ * batalkan removes a version that has not started: dated on or after the
+ * earliest date a change may take effect, the same "started" as ubah's. A
+ * version dated today is removed only while the pattern today goes back to
+ * has not started either. One already removed is refused with "Jadwal ini
+ * sudah dibatalkan.".
  *
  * Locks, in this order: the pattern (shared), then every version of that
  * day (for update), the same order PolaJamService follows (the pattern, then
@@ -45,6 +54,15 @@ use Illuminate\Validation\ValidationException;
 class PolaJamMingguanService
 {
     public const string PESAN_SAMA = 'Tidak ada yang berubah.';
+
+    private const int ATTEMPTS = 3;
+
+    /**
+     * @var array<string, array{string, string}>
+     */
+    private const array INDEKS_UNIK = [
+        'pola_jam_mingguan_hari_berlaku_mulai_unique' => ['berlaku_mulai', 'Jadwal hari ini untuk tanggal itu baru saja disimpan dari tempat lain. Muat ulang halaman, lalu periksa lagi.'],
+    ];
 
     private const string TANPA_PELAJARAN = 'Tidak ada pelajaran';
 
@@ -72,14 +90,16 @@ class PolaJamMingguanService
             throw ValidationException::withMessages(['berlaku_mulai' => "Jadwal baru berlaku paling cepat {$terawal}."]);
         }
 
-        return DB::transaction(function () use ($pelaku, $valid, $hari, $berlakuMulai): PolaJamMingguan {
+        return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): PolaJamMingguan => DB::transaction(function () use ($pelaku, $valid, $hari, $berlakuMulai): PolaJamMingguan {
             $polaJam = $valid['pola_jam_id'] === null ? null : PolaJam::query()->with('slot')->sharedLock()->find((int) $valid['pola_jam_id']);
 
             if ($valid['pola_jam_id'] !== null && $polaJam === null) {
                 throw ValidationException::withMessages(['pola_jam_id' => 'Pola jam tidak ditemukan. Muat ulang halaman, lalu pilih lagi.']);
             }
 
-            $this->pastikanBelumMulaiHariIni($hari, $berlakuMulai, $polaJam);
+            if (! $this->hariIniBolehMenjadi($hari, $berlakuMulai, $polaJam)) {
+                throw ValidationException::withMessages(['berlaku_mulai' => JamPelajaran::PESAN_HARI_INI]);
+            }
 
             $versi = PolaJamMingguan::query()->with('polaJam')->where('hari', $hari->value)->lockForUpdate()->get();
             $sama = $versi->first(fn (PolaJamMingguan $satu): bool => $satu->berlaku_mulai->toDateString() === $berlakuMulai);
@@ -109,11 +129,20 @@ class PolaJamMingguanService
             $this->catat($pelaku, $baru, AksiAkademik::JamPelajaranDijadwalkan, ['pola' => self::namaPola($polaJam)], ['pola' => $lama]);
 
             return $baru;
-        });
+        }, self::ATTEMPTS));
     }
 
     /**
-     * Remove a version that has not started (its date is after today).
+     * Whether the version has started: dated before the earliest date a
+     * change may take effect. Shown as Berlaku or Lama, never cancelled.
+     */
+    public function sudahMulai(PolaJamMingguan $versi): bool
+    {
+        return $versi->berlaku_mulai->toDateString() < $this->jamPelajaran->tanggalBerlakuTerawal();
+    }
+
+    /**
+     * Remove a version that has not started.
      *
      * @throws PelanggaranAturanAkademik
      */
@@ -126,8 +155,19 @@ class PolaJamMingguanService
                 throw PelanggaranAturanAkademik::jadwalJamPelajaranSudahDibatalkan();
             }
 
-            if ($terkunci->berlaku_mulai->toDateString() <= $this->waktuSekolah->hariIni()) {
+            if ($this->sudahMulai($terkunci)) {
                 throw PelanggaranAturanAkademik::jadwalJamPelajaranSudahBerlaku();
+            }
+
+            $sebelumnya = PolaJamMingguan::query()
+                ->with('polaJam')
+                ->where('hari', $terkunci->hari->value)
+                ->whereDate('berlaku_mulai', '<', $terkunci->berlaku_mulai->toDateString())
+                ->orderByDesc('berlaku_mulai')
+                ->first();
+
+            if (! $this->hariIniBolehMenjadi($terkunci->hari, $terkunci->berlaku_mulai->toDateString(), $sebelumnya?->polaJam)) {
+                throw PelanggaranAturanAkademik::hariIniSudahBerjalan();
             }
 
             $this->catat($pelaku, $terkunci, AksiAkademik::JamPelajaranDibatalkan, [], ['pola' => self::namaPola($terkunci->polaJam)]);
@@ -136,24 +176,26 @@ class PolaJamMingguanService
     }
 
     /**
-     * A version dated today for today's day of the week holds at once, so its
-     * pattern must not have started yet.
-     *
-     * @throws ValidationException
+     * Whether today may take $polaJam as its weekly pattern from
+     * $berlakuMulai. Only a date of today for today's day of the week
+     * touches today, and only when the weekly schedule is today's source
+     * (no holiday, no special period).
      */
-    private function pastikanBelumMulaiHariIni(Hari $hari, string $berlakuMulai, ?PolaJam $polaJam): void
+    private function hariIniBolehMenjadi(Hari $hari, string $berlakuMulai, ?PolaJam $polaJam): bool
     {
-        $sekarang = $this->waktuSekolah->sekarang();
-        $hariIni = $sekarang->toDateString();
-        $pertama = $polaJam?->slot->first();
+        $hariIni = $this->waktuSekolah->hariIni();
 
-        if ($berlakuMulai !== $hariIni || Hari::dari($hariIni) !== $hari || $pertama === null) {
-            return;
+        if ($berlakuMulai !== $hariIni || Hari::dari($hariIni) !== $hari) {
+            return true;
         }
 
-        if ($sekarang->gte($this->waktuSekolah->pada($hariIni, $pertama->mulai))) {
-            throw ValidationException::withMessages(['berlaku_mulai' => 'Jadwal baru berlaku paling cepat '.$sekarang->addDay()->toDateString().'.']);
+        $sumber = $this->jamPelajaran->hariIni()->sumber;
+
+        if ($sumber === SumberJamPelajaran::Libur || $sumber === SumberJamPelajaran::PeriodeKhusus) {
+            return true;
         }
+
+        return $this->jamPelajaran->hariIniBolehBerubahMenjadi($this->jamPelajaran->hariIniDengan($polaJam, SumberJamPelajaran::Mingguan, $polaJam?->nama));
     }
 
     /**

@@ -214,6 +214,11 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self('Periode khusus ini sudah mulai berlaku dan tidak bisa dihapus. Ubah tanggal selesainya kalau ingin mengakhirinya lebih cepat.');
     }
 
+    public static function hariIniSudahBerjalan(): self
+    {
+        return new self(JamPelajaran::PESAN_HARI_INI);
+    }
+
     public static function jadwalJamPelajaranSudahBerlaku(): self
     {
         return new self('Jadwal ini sudah mulai berlaku dan tidak bisa dibatalkan.');

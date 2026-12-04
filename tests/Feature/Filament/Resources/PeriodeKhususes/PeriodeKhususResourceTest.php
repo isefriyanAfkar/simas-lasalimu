@@ -161,6 +161,52 @@ class PeriodeKhususResourceTest extends TestCase
         $this->assertNull($terjadwal->fresh());
     }
 
+    /**
+     * 06:30, before today's first slot: a period from today has not started,
+     * so it is Terjadwal and may be deleted; at 07:10 the weekly Monday has
+     * started, so deleting it would rewrite today and Hapus is hidden.
+     */
+    public function test_a_period_from_today_is_scheduled_and_deletable_until_today_would_change_under_way(): void
+    {
+        $this->actingAs($this->operator);
+        $siang = app(PolaJamService::class)->buat($this->operator, ['nama' => 'Siang', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:30', 'selesai' => '14:00']]]);
+        $periode = $this->periode('2026-12-07', '2026-12-13', $siang);
+
+        Livewire::test(ListPeriodeKhususes::class)
+            ->assertTableColumnFormattedStateSet('status', 'Terjadwal', $periode)
+            ->assertActionVisible(TestAction::make('hapus')->table($periode));
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 07:10:00', 'Asia/Jakarta'));
+
+        Livewire::test(ListPeriodeKhususes::class)
+            ->assertActionHidden(TestAction::make('hapus')->table($periode));
+    }
+
+    /**
+     * A new period's days follow the weekly schedule in force on its start
+     * date, as soon as the date is chosen; a day the operator already
+     * changed is kept.
+     */
+    public function test_the_days_of_a_new_period_follow_the_schedule_on_its_start_date(): void
+    {
+        $this->actingAs($this->operator);
+        $panjang = $this->buatPola('Panjang', 9);
+        PolaJamMingguan::query()->create(['hari' => Hari::Jumat, 'berlaku_mulai' => '2027-02-01', 'pola_jam_id' => $panjang->getKey()]);
+
+        Livewire::test(CreatePeriodeKhusus::class)
+            ->set('data.hari.1', 'tanpa')
+            ->set('data.tanggal_mulai', '2027-02-08')
+            ->assertSchemaStateSet(['hari' => [
+                1 => 'tanpa',
+                2 => (string) $this->pola['Reguler']->getKey(),
+                3 => (string) $this->pola['Reguler']->getKey(),
+                4 => (string) $this->pola['Reguler']->getKey(),
+                5 => (string) $panjang->getKey(),
+                6 => (string) $this->pola['Reguler']->getKey(),
+                7 => 'tanpa',
+            ]]);
+    }
+
     public function test_a_started_period_shows_its_start_and_days_as_fixed_and_may_end_earlier(): void
     {
         $this->actingAs($this->operator);
@@ -187,14 +233,15 @@ class PeriodeKhususResourceTest extends TestCase
     }
 
     /**
-     * A period stored directly; every day follows Reguler.
+     * A period stored directly; every day follows Reguler unless another
+     * pattern is given.
      */
-    private function periode(string $mulai, string $selesai): PeriodeKhusus
+    private function periode(string $mulai, string $selesai, ?PolaJam $pola = null): PeriodeKhusus
     {
         $periode = PeriodeKhusus::query()->create(['nama' => 'Ramadan', 'tanggal_mulai' => $mulai, 'tanggal_selesai' => $selesai]);
 
         foreach (Hari::cases() as $hari) {
-            HariPeriodeKhusus::query()->create(['periode_khusus_id' => $periode->getKey(), 'hari' => $hari, 'pola_jam_id' => $this->pola['Reguler']->getKey()]);
+            HariPeriodeKhusus::query()->create(['periode_khusus_id' => $periode->getKey(), 'hari' => $hari, 'pola_jam_id' => ($pola ?? $this->pola['Reguler'])->getKey()]);
         }
 
         return $periode;

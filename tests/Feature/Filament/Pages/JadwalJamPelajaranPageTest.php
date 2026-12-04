@@ -158,6 +158,45 @@ class JadwalJamPelajaranPageTest extends TestCase
         $this->assertSame([Hari::Jumat, $ramping->getKey()], [$baru->hari, $baru->pola_jam_id]);
     }
 
+    /**
+     * Ubah on a scheduled row starts from that row's own date, so saving
+     * changes that version instead of adding an earlier one.
+     */
+    public function test_changing_a_scheduled_row_changes_that_version(): void
+    {
+        $this->actingAs($this->operator);
+        $this->versi(Hari::Senin, '2026-11-02', $this->pola('Senin', '07:00'));
+        $terjadwal = $this->versi(Hari::Senin, '2026-12-14', $this->pola('Reguler', '07:15'));
+        $lain = $this->pola('Lain', '07:30');
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->mountAction(TestAction::make('ubah')->table($terjadwal))
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-14'])
+            ->setActionData(['pola_jam_id' => $lain->getKey()])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(2, PolaJamMingguan::query()->count());
+        $this->assertSame($lain->getKey(), $terjadwal->fresh()->pola_jam_id);
+    }
+
+    /**
+     * 06:30, before today's first slot (07:00): the version dated today has
+     * not started, so it is Terjadwal and may be cancelled, and the one it
+     * replaces is still Berlaku.
+     */
+    public function test_a_version_dated_today_before_the_first_slot_is_still_scheduled(): void
+    {
+        $this->actingAs($this->operator);
+        $lama = $this->versi(Hari::Senin, '2026-11-02', $this->pola('Senin', '07:00'));
+        $hariIni = $this->versi(Hari::Senin, '2026-12-07', $this->pola('Reguler', '07:15'));
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->assertTableColumnFormattedStateSet('status', 'Berlaku', $lama)
+            ->assertTableColumnFormattedStateSet('status', 'Terjadwal', $hariIni)
+            ->assertActionVisible(TestAction::make('batalkan')->table($hariIni));
+    }
+
     public function test_a_scheduled_version_is_cancelled(): void
     {
         $this->actingAs($this->operator);

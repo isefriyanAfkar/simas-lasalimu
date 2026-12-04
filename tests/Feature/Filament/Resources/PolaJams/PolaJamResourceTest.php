@@ -21,6 +21,7 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -143,6 +144,21 @@ class PolaJamResourceTest extends TestCase
 
         $salinan = PolaJam::query()->where('nama', 'Salinan Senin')->sole();
         $this->assertSame(['07:00:00'], $salinan->slot->pluck('mulai')->all());
+    }
+
+    public function test_a_refused_copy_shows_the_reason(): void
+    {
+        $this->actingAs($this->operator);
+        $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+        $this->mock(PolaJamService::class)
+            ->shouldReceive('salin')
+            ->andThrow(ValidationException::withMessages(['nama' => 'Nama ini baru saja dipakai pola jam lain. Periksa daftar, lalu simpan lagi.']));
+
+        Livewire::test(ListPolaJams::class)
+            ->callAction(TestAction::make('salin')->table($senin))
+            ->assertNotified('Nama ini baru saja dipakai pola jam lain. Periksa daftar, lalu simpan lagi.');
+
+        $this->assertSame(1, PolaJam::query()->count());
     }
 
     public function test_the_delete_action_removes_the_pattern(): void
