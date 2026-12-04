@@ -79,6 +79,28 @@ class PengaturanPresensiPageTest extends TestCase
     }
 
     /**
+     * Ubah on a scheduled row starts from that row's own date, so saving
+     * changes that version instead of adding an earlier one.
+     */
+    public function test_changing_a_scheduled_row_changes_that_version(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Makassar'));
+        $this->actingAs(User::factory()->operator()->create());
+        $terjadwal = WaktuPresensi::query()->create(['kelompok' => 'siswa', 'hari' => Hari::Senin->value, 'berlaku_mulai' => '2026-12-07', 'hari_sekolah' => true, 'mulai_masuk' => '06:30:00', 'batas_masuk' => '07:00:00', 'mulai_pulang' => '13:30:00', 'batas_pulang' => '16:00:00']);
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->mountAction(TestAction::make('ubah')->table($terjadwal))
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-07'])
+            ->setActionData(['batas_masuk' => '07:10'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(15, WaktuPresensi::query()->count());
+        $this->assertSame('07:10:00', $terjadwal->fresh()->batas_masuk);
+        CarbonImmutable::setTestNow();
+    }
+
+    /**
      * The version was cancelled in another window while this one had the
      * confirmation open: Filament reads the row again before the action
      * runs, finds it gone, and closes the dialog without a message; the

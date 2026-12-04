@@ -177,7 +177,9 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                     ->visible(fn (WaktuPresensi $record): bool => $this->status($record) !== 'Lama')
                     ->modalHeading(fn (WaktuPresensi $record): string => "Waktu presensi {$record->kelompok->label()}, {$record->hari->label()}")
                     ->fillForm(fn (WaktuPresensi $record): array => [
-                        'berlaku_mulai' => app(WaktuSekolah::class)->sekarang()->addDay()->toDateString(),
+                        'berlaku_mulai' => $this->status($record) === 'Terjadwal'
+                            ? $record->berlaku_mulai?->toDateString()
+                            : app(WaktuSekolah::class)->sekarang()->addDay()->toDateString(),
                         'hari_sekolah' => $record->hari_sekolah,
                         'mulai_masuk' => $record->mulai_masuk,
                         'batas_masuk' => $record->batas_masuk,
