@@ -23,6 +23,8 @@ enum AksiAkademik: string
     case WaliKelasDitetapkan = 'wali_kelas_ditetapkan';
     case WaliKelasDiganti = 'wali_kelas_diganti';
     case WaliKelasDiakhiri = 'wali_kelas_diakhiri';
+    case PolaJamSlotDiubah = 'pola_jam_slot_diubah';
+    case PolaJamDisalin = 'pola_jam_disalin';
 
     public function label(): string
     {
@@ -42,6 +44,8 @@ enum AksiAkademik: string
             self::WaliKelasDitetapkan => 'Wali kelas ditetapkan',
             self::WaliKelasDiganti => 'Wali kelas diganti',
             self::WaliKelasDiakhiri => 'Wali kelas diakhiri',
+            self::PolaJamSlotDiubah => 'Slot pola jam diubah',
+            self::PolaJamDisalin => 'Pola jam disalin',
         };
     }
 }

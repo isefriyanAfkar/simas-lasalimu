@@ -6,6 +6,7 @@ use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
@@ -127,7 +128,7 @@ class ActivityLogsTable
             return $subject->username;
         }
 
-        if ($subject instanceof TahunAjaran || $subject instanceof Semester || $subject instanceof MataPelajaran || $subject instanceof Rombel || $subject instanceof PenugasanMengajar || $subject instanceof KelompokMapelPilihan) {
+        if ($subject instanceof TahunAjaran || $subject instanceof Semester || $subject instanceof MataPelajaran || $subject instanceof Rombel || $subject instanceof PenugasanMengajar || $subject instanceof KelompokMapelPilihan || $subject instanceof PolaJam) {
             return AktivitasAkademik::label($subject);
         }
 
@@ -178,8 +179,9 @@ class ActivityLogsTable
 
     /**
      * "field: old → new" per changed attribute, or "field: value" when there is
-     * no old value, followed by "menggantikan <label>" for an activation that
-     * replaced another period. A deletion has only old values; they are shown
+     * no old value (a list, such as the slots of a lesson time pattern, joined
+     * with commas), followed by "menggantikan <label>" for an activation that
+     * replaced another period, or "disalin dari <label>" for a copy. A deletion has only old values; they are shown
      * as "field: value". In the user log nik and foto are markers: "NIK diubah".
      */
     private static function describeChanges(Activity $activity): ?string
@@ -210,6 +212,12 @@ class ActivityLogsTable
             $parts[] = "menggantikan {$digantikan}";
         }
 
+        $sumber = $activity->getProperty('sumber.label');
+
+        if (is_string($sumber)) {
+            $parts[] = "disalin dari {$sumber}";
+        }
+
         return $parts === [] ? null : implode('; ', $parts);
     }
 
@@ -221,6 +229,7 @@ class ActivityLogsTable
             $attribute === 'status_aktif' => $value ? 'aktif' : 'nonaktif',
             $attribute === 'tingkat' && is_numeric($value) => Tingkat::tryFrom((int) $value)?->label() ?? (string) $value,
             is_bool($value) => $value ? 'ya' : 'tidak',
+            is_array($value) => $value === [] ? '—' : implode(', ', array_map(fn (mixed $isi): string => is_scalar($isi) ? (string) $isi : (string) json_encode($isi), $value)),
             default => (string) $value,
         };
     }

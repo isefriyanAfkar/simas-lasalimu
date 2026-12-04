@@ -6,6 +6,7 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Services\MataPelajaranService;
 use App\Domains\Academic\Services\PenempatanRombelService;
+use App\Domains\Academic\Services\PolaJamService;
 use App\Domains\Academic\Services\RombelService;
 use App\Domains\Academic\Services\TahunAjaranService;
 use App\Domains\Attendance\Models\WaktuPresensi;
@@ -189,6 +190,34 @@ class ActivityLogResourceTest extends TestCase
             ->assertTableColumnStateSet('objek', 'MTK Matematika', $log)
             ->assertTableColumnFormattedStateSet('event', 'Mata pelajaran dinonaktifkan', $log)
             ->assertTableColumnStateSet('rincian', 'status_aktif: aktif → nonaktif', $log);
+    }
+
+    public function test_lesson_time_pattern_entries_name_the_pattern_list_the_slots_and_the_source_of_a_copy(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin);
+        $service = app(PolaJamService::class);
+        $jumat = $service->buat($superAdmin, ['nama' => 'Jumat', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]]);
+        $service->ubah($superAdmin, $jumat, ['nama' => 'Jumat', 'slot' => [
+            ['jenis' => 'apel', 'mulai' => '06:45', 'selesai' => '07:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45'],
+        ]]);
+        $salinan = $service->salin($superAdmin, $jumat);
+
+        $slot = Activity::query()->where('event', 'pola_jam_slot_diubah')->latest('id')->firstOrFail();
+        $disalin = Activity::query()->where('event', 'pola_jam_disalin')->sole();
+
+        Livewire::test(ListActivityLogs::class)
+            ->assertTableColumnStateSet('objek', 'Pola jam Jumat', $slot)
+            ->assertTableColumnFormattedStateSet('event', 'Slot pola jam diubah', $slot)
+            ->assertTableColumnStateSet('rincian', 'slot: 07.00–07.45 Pelajaran → 06.45–07.00 Apel, 07.00–07.45 Pelajaran', $slot)
+            ->assertTableColumnStateSet('objek', 'Pola jam Salinan Jumat', $disalin)
+            ->assertTableColumnStateSet('rincian', 'disalin dari Pola jam Jumat', $disalin);
+
+        $service->ubah($superAdmin, $salinan, ['nama' => 'Jumat Ramadan', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]]);
+
+        Livewire::test(ListActivityLogs::class)
+            ->assertTableColumnStateSet('objek', 'Pola jam Jumat Ramadan', $disalin);
     }
 
     public function test_rombel_entries_name_the_rombel_and_its_school_year(): void

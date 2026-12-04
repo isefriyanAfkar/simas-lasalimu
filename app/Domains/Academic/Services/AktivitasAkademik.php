@@ -6,6 +6,7 @@ use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
@@ -63,11 +64,13 @@ final class AktivitasAkademik
      * Short name as shown in the activity log: "TA 2026/2027",
      * "Ganjil 2026/2027", "MTK Matematika", "X-1 2026/2027" or, for a
      * teaching assignment, "MTK X-A Ganjil 2026/2027: Hafida, S.Pd.", or for a
-     * group of a subject of kind pilihan, "BIO 1 BIO Ganjil 2026/2027".
+     * group of a subject of kind pilihan, "BIO 1 BIO Ganjil 2026/2027", or for
+     * a lesson time pattern, "Pola jam Senin".
      */
-    public static function label(TahunAjaran|Semester|MataPelajaran|Rombel|PenugasanMengajar|KelompokMapelPilihan $subject): string
+    public static function label(TahunAjaran|Semester|MataPelajaran|Rombel|PenugasanMengajar|KelompokMapelPilihan|PolaJam $subject): string
     {
         return match (true) {
+            $subject instanceof PolaJam => "Pola jam {$subject->nama}",
             $subject instanceof TahunAjaran => "TA {$subject->nama}",
             $subject instanceof Semester => "{$subject->jenis->label()} {$subject->tahunAjaran->nama}",
             $subject instanceof Rombel => "{$subject->nama} {$subject->tahunAjaran->nama}",

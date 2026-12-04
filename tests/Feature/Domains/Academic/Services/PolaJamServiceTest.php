@@ -1,0 +1,390 @@
+<?php
+
+namespace Tests\Feature\Domains\Academic\Services;
+
+use App\Domains\Academic\Enums\JenisSlotJam;
+use App\Domains\Academic\Models\PolaJam;
+use App\Domains\Academic\Models\SlotPolaJam;
+use App\Domains\Academic\Services\PolaJamService;
+use App\Domains\Foundation\Models\User;
+use Database\Seeders\PeranDanIzinSeeder;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Spatie\Activitylog\Models\Activity;
+use Tests\TestCase;
+
+class PolaJamServiceTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    private User $operator;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(PeranDanIzinSeeder::class);
+        $this->operator = User::factory()->operator()->create();
+    }
+
+    public function test_creates_a_pattern_with_its_slots_numbered_in_order_of_start(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Jumat', 'slot' => [
+            ['jenis' => 'istirahat', 'mulai' => '09:15', 'selesai' => '09:30'],
+            ['jenis' => 'apel', 'mulai' => '06:45', 'selesai' => '07:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:00:00', 'selesai' => '07:45:00'],
+        ]]);
+
+        $this->assertSame([
+            [1, '06:45:00', '07:00:00', 'apel'],
+            [2, '07:00:00', '07:45:00', 'pelajaran'],
+            [3, '09:15:00', '09:30:00', 'istirahat'],
+        ], $this->slotTersimpan($pola));
+    }
+
+    public function test_the_lesson_number_counts_only_the_lesson_slots(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::slotSenin()]);
+
+        $this->assertSame([
+            ['jamKe' => null, 'mulai' => '07:00', 'selesai' => '08:00', 'jenis' => JenisSlotJam::Upacara],
+            ['jamKe' => 1, 'mulai' => '08:00', 'selesai' => '08:45', 'jenis' => JenisSlotJam::Pelajaran],
+            ['jamKe' => 2, 'mulai' => '08:45', 'selesai' => '09:30', 'jenis' => JenisSlotJam::Pelajaran],
+            ['jamKe' => 3, 'mulai' => '09:30', 'selesai' => '10:15', 'jenis' => JenisSlotJam::Pelajaran],
+            ['jamKe' => null, 'mulai' => '10:15', 'selesai' => '10:30', 'jenis' => JenisSlotJam::Istirahat],
+            ['jamKe' => 4, 'mulai' => '10:30', 'selesai' => '11:15', 'jenis' => JenisSlotJam::Pelajaran],
+            ['jamKe' => 5, 'mulai' => '11:15', 'selesai' => '12:00', 'jenis' => JenisSlotJam::Pelajaran],
+            ['jamKe' => 6, 'mulai' => '12:00', 'selesai' => '12:45', 'jenis' => JenisSlotJam::Pelajaran],
+            ['jamKe' => 7, 'mulai' => '12:45', 'selesai' => '13:30', 'jenis' => JenisSlotJam::Pelajaran],
+            ['jamKe' => null, 'mulai' => '13:30', 'selesai' => '13:45', 'jenis' => JenisSlotJam::Apel],
+        ], $pola->fresh()->slotBernomor());
+    }
+
+    public function test_the_name_is_trimmed_and_its_inner_whitespace_collapsed(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => "\u{00A0} Senin  \t Ramadan ", 'slot' => self::satuSlot()]);
+
+        $this->assertSame('Senin Ramadan', $pola->fresh()->nama);
+    }
+
+    /**
+     * An existing pattern is named "Senin".
+     *
+     * @return array<string, array{array<string, mixed>, string}>
+     */
+    public static function dataTidakSah(): array
+    {
+        return [
+            'nama kosong' => [['nama' => '  '], 'nama'],
+            'nama 51 karakter' => [['nama' => str_repeat('a', 51)], 'nama'],
+            'nama kembar beda huruf' => [['nama' => ' SENIN '], 'nama'],
+            'tanpa slot' => [['slot' => []], 'slot'],
+            'slot bukan daftar' => [['slot' => 'pelajaran'], 'slot'],
+            '21 slot' => [['slot' => self::slotBerurutan(21)], 'slot'],
+            'jenis tidak dikenal' => [['slot' => [['jenis' => 'ujian', 'mulai' => '07:00', 'selesai' => '07:45']]], 'slot.0.jenis'],
+            'jam mulai 24:00' => [['slot' => [['jenis' => 'pelajaran', 'mulai' => '24:00', 'selesai' => '07:45']]], 'slot.0.mulai'],
+            'jam mulai berdetik' => [['slot' => [['jenis' => 'pelajaran', 'mulai' => '07:00:30', 'selesai' => '07:45']]], 'slot.0.mulai'],
+            'jam selesai kosong' => [['slot' => [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '']]], 'slot.0.selesai'],
+            'selesai sama dengan mulai' => [['slot' => [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:00']]], 'slot.0.selesai'],
+            'selesai sebelum mulai' => [['slot' => [['jenis' => 'pelajaran', 'mulai' => '07:45', 'selesai' => '07:00']]], 'slot.0.selesai'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $override
+     */
+    #[DataProvider('dataTidakSah')]
+    public function test_create_refuses_invalid_data(array $override, string $field): void
+    {
+        $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]);
+
+        $this->assertValidationError($field, fn () => $this->service()->buat($this->operator, [
+            'nama' => 'Reguler',
+            'slot' => self::satuSlot(),
+            ...$override,
+        ]));
+
+        $this->assertSame(1, PolaJam::query()->count());
+    }
+
+    public function test_twenty_slots_and_a_fifty_character_name_are_accepted(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => str_repeat('a', 50), 'slot' => self::slotBerurutan(20)]);
+
+        $this->assertSame(20, $pola->slot()->count());
+    }
+
+    public function test_slots_that_touch_are_accepted(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => [
+            ['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '08:45', 'selesai' => '09:30'],
+        ]]);
+
+        $this->assertSame(2, $pola->slot()->count());
+    }
+
+    /**
+     * The error goes to the slot that starts later, under the key the form
+     * gave it, and names the slot it runs into.
+     */
+    public function test_an_overlap_of_one_minute_is_refused_on_the_later_slot_naming_the_other(): void
+    {
+        try {
+            $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => [
+                'b' => ['jenis' => 'istirahat', 'mulai' => '08:44', 'selesai' => '09:00'],
+                'a' => ['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:45'],
+            ]]);
+            $this->fail('Expected a validation error.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['slot.b.mulai' => ['Bertabrakan dengan slot Pelajaran 08.00–08.45.']], $exception->errors());
+        }
+
+        $this->assertSame(0, PolaJam::query()->count());
+    }
+
+    public function test_two_slots_with_the_same_start_are_refused(): void
+    {
+        $this->assertValidationError('slot.1.mulai', fn () => $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => [
+            ['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:45'],
+            ['jenis' => 'apel', 'mulai' => '08:00', 'selesai' => '08:15'],
+        ]]));
+    }
+
+    public function test_a_slot_inside_another_is_refused(): void
+    {
+        $this->assertValidationError('slot.1.mulai', fn () => $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => [
+            ['jenis' => 'upacara', 'mulai' => '07:00', 'selesai' => '09:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:30', 'selesai' => '08:00'],
+        ]]));
+    }
+
+    public function test_the_name_held_by_another_pattern_is_refused_with_a_message(): void
+    {
+        $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]);
+
+        try {
+            $this->service()->buat($this->operator, ['nama' => 'senin', 'slot' => self::satuSlot()]);
+            $this->fail('Expected a validation error.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['nama' => ['Nama ini sudah dipakai pola jam lain.']], $exception->errors());
+        }
+    }
+
+    public function test_a_concurrent_create_with_the_same_name_ends_as_a_field_error(): void
+    {
+        PolaJam::creating(function (PolaJam $pola): void {
+            DB::table('pola_jam')->insert(['nama' => $pola->nama]);
+        });
+
+        $this->assertValidationError('nama', fn () => $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]));
+
+        $this->assertSame(0, PolaJam::query()->count());
+    }
+
+    public function test_update_replaces_the_slots_and_the_name(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::slotSenin()]);
+
+        $this->service()->ubah($this->operator, $pola, ['nama' => 'Senin Baru', 'slot' => [
+            ['jenis' => 'pelajaran', 'mulai' => '07:15', 'selesai' => '08:00'],
+            ['jenis' => 'apel', 'mulai' => '07:00', 'selesai' => '07:15'],
+        ]]);
+
+        $this->assertSame('Senin Baru', $pola->fresh()->nama);
+        $this->assertSame([
+            [1, '07:00:00', '07:15:00', 'apel'],
+            [2, '07:15:00', '08:00:00', 'pelajaran'],
+        ], $this->slotTersimpan($pola));
+        $this->assertSame(2, SlotPolaJam::query()->count());
+    }
+
+    public function test_update_applies_the_same_rules(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]);
+        $this->service()->buat($this->operator, ['nama' => 'Reguler', 'slot' => self::satuSlot()]);
+
+        $this->assertValidationError('nama', fn () => $this->service()->ubah($this->operator, $pola, ['nama' => 'Reguler', 'slot' => self::satuSlot()]));
+        $this->assertValidationError('slot.1.mulai', fn () => $this->service()->ubah($this->operator, $pola, ['nama' => 'Senin', 'slot' => [
+            ['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:30', 'selesai' => '08:15'],
+        ]]));
+
+        $this->assertSame([[1, '07:00:00', '07:45:00', 'pelajaran']], $this->slotTersimpan($pola));
+    }
+
+    public function test_a_slot_change_is_logged_with_the_old_and_new_slots(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Jumat', 'slot' => self::satuSlot()]);
+
+        $this->service()->ubah($this->operator, $pola, ['nama' => 'Jumat', 'slot' => [
+            ['jenis' => 'apel', 'mulai' => '06:45', 'selesai' => '07:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45'],
+        ]]);
+
+        $log = Activity::query()->where('event', 'pola_jam_slot_diubah')->latest('id')->firstOrFail();
+        $this->assertSame('Slot pola jam diubah', $log->description);
+        $this->assertSame('akademik', $log->log_name);
+        $this->assertTrue($log->causer->is($this->operator));
+        $this->assertSame(['06.45–07.00 Apel', '07.00–07.45 Pelajaran'], $log->attribute_changes['attributes']['slot']);
+        $this->assertSame(['07.00–07.45 Pelajaran'], $log->attribute_changes['old']['slot']);
+        $this->assertSame('Pola jam Jumat', $log->properties['label']);
+    }
+
+    public function test_saving_the_same_slots_logs_no_slot_change(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Jumat', 'slot' => self::satuSlot()]);
+        $jumlah = Activity::query()->where('event', 'pola_jam_slot_diubah')->count();
+
+        $this->service()->ubah($this->operator, $pola, ['nama' => 'Jumat', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:00:00', 'selesai' => '07:45']]]);
+
+        $this->assertSame($jumlah, Activity::query()->where('event', 'pola_jam_slot_diubah')->count());
+    }
+
+    public function test_creating_logs_the_name_and_the_first_slots(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Jumat', 'slot' => self::satuSlot()]);
+
+        $dibuat = Activity::query()->where('event', 'created')->where('subject_type', $pola->getMorphClass())->sole();
+        $this->assertSame('Pola jam dibuat', $dibuat->description);
+        $this->assertSame('Pola jam Jumat', $dibuat->properties['label']);
+
+        $slot = Activity::query()->where('event', 'pola_jam_slot_diubah')->sole();
+        $this->assertSame(['07.00–07.45 Pelajaran'], $slot->attribute_changes['attributes']['slot']);
+        $this->assertSame([], $slot->attribute_changes['old']['slot']);
+    }
+
+    public function test_copying_makes_an_editable_pattern_with_the_same_slots(): void
+    {
+        $senin = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::slotSenin()]);
+
+        $salinan = $this->service()->salin($this->operator, $senin);
+
+        $this->assertFalse($salinan->is($senin));
+        $this->assertSame('Salinan Senin', $salinan->fresh()->nama);
+        $this->assertSame($this->slotTersimpan($senin), $this->slotTersimpan($salinan));
+
+        $this->service()->ubah($this->operator, $salinan, ['nama' => 'Senin Ramadan', 'slot' => self::satuSlot()]);
+        $this->assertSame(10, $senin->slot()->count());
+    }
+
+    public function test_copies_are_numbered_and_the_name_kept_within_fifty_characters(): void
+    {
+        $senin = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]);
+        $panjang = $this->service()->buat($this->operator, ['nama' => str_repeat('b', 50), 'slot' => self::satuSlot()]);
+
+        $this->assertSame('Salinan Senin', $this->service()->salin($this->operator, $senin)->nama);
+        $this->assertSame('Salinan Senin (2)', $this->service()->salin($this->operator, $senin)->nama);
+        $this->assertSame('Salinan Senin (3)', $this->service()->salin($this->operator, $senin)->nama);
+        $this->assertSame('Salinan '.str_repeat('b', 42), $this->service()->salin($this->operator, $panjang)->nama);
+        $this->assertSame('Salinan '.str_repeat('b', 38).' (2)', $this->service()->salin($this->operator, $panjang)->nama);
+    }
+
+    public function test_copying_is_logged_naming_the_source(): void
+    {
+        $senin = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]);
+
+        $salinan = $this->service()->salin($this->operator, $senin);
+
+        $log = Activity::query()->where('event', 'pola_jam_disalin')->sole();
+        $this->assertSame('Pola jam disalin', $log->description);
+        $this->assertTrue($log->subject->is($salinan));
+        $this->assertSame(['id' => $senin->getKey(), 'label' => 'Pola jam Senin'], $log->properties['sumber']);
+    }
+
+    public function test_deleting_removes_the_pattern_and_its_slots_and_keeps_its_label_in_the_log(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::slotSenin()]);
+        $lain = $this->service()->buat($this->operator, ['nama' => 'Jumat', 'slot' => self::satuSlot()]);
+
+        $this->service()->hapus($this->operator, $pola);
+
+        $this->assertNull($pola->fresh());
+        $this->assertSame(1, SlotPolaJam::query()->count());
+        $this->assertSame(1, $lain->slot()->count());
+        $log = Activity::query()->where('event', 'deleted')->where('subject_type', $pola->getMorphClass())->sole();
+        $this->assertSame('Pola jam Senin', $log->properties['label']);
+    }
+
+    /**
+     * The Senin pattern of the test data, in order.
+     *
+     * @return list<array{jenis: string, mulai: string, selesai: string}>
+     */
+    private static function slotSenin(): array
+    {
+        return [
+            ['jenis' => 'upacara', 'mulai' => '07:00', 'selesai' => '08:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '08:45', 'selesai' => '09:30'],
+            ['jenis' => 'pelajaran', 'mulai' => '09:30', 'selesai' => '10:15'],
+            ['jenis' => 'istirahat', 'mulai' => '10:15', 'selesai' => '10:30'],
+            ['jenis' => 'pelajaran', 'mulai' => '10:30', 'selesai' => '11:15'],
+            ['jenis' => 'pelajaran', 'mulai' => '11:15', 'selesai' => '12:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '12:00', 'selesai' => '12:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '12:45', 'selesai' => '13:30'],
+            ['jenis' => 'apel', 'mulai' => '13:30', 'selesai' => '13:45'],
+        ];
+    }
+
+    /**
+     * @return list<array{jenis: string, mulai: string, selesai: string}>
+     */
+    private static function satuSlot(): array
+    {
+        return [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']];
+    }
+
+    /**
+     * $jumlah lessons of 30 minutes from 06:00, one after another.
+     *
+     * @return list<array{jenis: string, mulai: string, selesai: string}>
+     */
+    private static function slotBerurutan(int $jumlah): array
+    {
+        $slot = [];
+
+        for ($i = 0; $i < $jumlah; $i++) {
+            $slot[] = [
+                'jenis' => 'pelajaran',
+                'mulai' => sprintf('%02d:%02d', 6 + intdiv($i * 30, 60), ($i * 30) % 60),
+                'selesai' => sprintf('%02d:%02d', 6 + intdiv(($i + 1) * 30, 60), (($i + 1) * 30) % 60),
+            ];
+        }
+
+        return $slot;
+    }
+
+    /**
+     * @return list<array<int, int|string>>
+     */
+    private function slotTersimpan(PolaJam $pola): array
+    {
+        return SlotPolaJam::query()
+            ->where('pola_jam_id', $pola->getKey())
+            ->orderBy('urutan')
+            ->get()
+            ->map(fn (SlotPolaJam $slot): array => [$slot->urutan, $slot->mulai, $slot->selesai, $slot->jenis->value])
+            ->all();
+    }
+
+    private function service(): PolaJamService
+    {
+        return app(PolaJamService::class);
+    }
+
+    private function assertValidationError(string $field, callable $operation): void
+    {
+        try {
+            $operation();
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey($field, $exception->errors(), 'Errors: '.json_encode($exception->errors()));
+
+            return;
+        }
+
+        $this->fail("Expected a validation error on [{$field}].");
+    }
+}
