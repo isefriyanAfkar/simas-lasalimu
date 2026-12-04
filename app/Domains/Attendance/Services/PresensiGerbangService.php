@@ -16,6 +16,7 @@ use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Models\ScanPresensi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;

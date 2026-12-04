@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Domains\Attendance\Enums;
+namespace App\Domains\Foundation\Enums;
 
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;

@@ -2,11 +2,11 @@
 
 namespace Tests\Feature\Domains\Attendance\Services;
 
-use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\WaktuPresensiService;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;

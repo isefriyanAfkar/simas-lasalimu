@@ -2,8 +2,8 @@
 
 namespace Tests\Feature\Filament\Pages;
 
-use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Services\HariWajibPtkService;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;

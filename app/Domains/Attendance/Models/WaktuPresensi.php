@@ -2,9 +2,9 @@
 
 namespace App\Domains\Attendance\Models;
 
-use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Policies\WaktuPresensiPolicy;
+use App\Domains\Foundation\Enums\Hari;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Table;

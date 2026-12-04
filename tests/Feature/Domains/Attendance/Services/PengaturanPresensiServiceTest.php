@@ -3,12 +3,12 @@
 namespace Tests\Feature\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\FormatRfid;
-use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Enums\JenisKartu;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\PengaturanPresensiService;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use Carbon\CarbonImmutable;

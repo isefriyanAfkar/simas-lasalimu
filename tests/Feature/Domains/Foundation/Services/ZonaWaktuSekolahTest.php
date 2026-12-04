@@ -2,10 +2,10 @@
 
 namespace Tests\Feature\Domains\Foundation\Services;
 
-use App\Domains\Attendance\Services\WaktuSekolah;
 use App\Domains\Foundation\Enums\ZonaWaktu;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Providers\AppServiceProvider;
 use Carbon\CarbonImmutable;

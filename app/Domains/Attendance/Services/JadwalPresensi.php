@@ -2,11 +2,12 @@
 
 namespace App\Domains\Attendance\Services;
 
-use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Foundation\Enums\Hari;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use Illuminate\Database\Eloquent\Builder;
 
 /**

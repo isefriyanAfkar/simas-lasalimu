@@ -4,8 +4,8 @@ namespace App\Filament\Pages;
 
 use App\Domains\Attendance\Enums\HasilScan;
 use App\Domains\Attendance\Services\PresensiGerbangService;
-use App\Domains\Attendance\Services\WaktuSekolah;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;

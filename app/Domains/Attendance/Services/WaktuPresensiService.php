@@ -2,8 +2,9 @@
 
 namespace App\Domains\Attendance\Services;
 
-use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Foundation\Enums\Hari;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;

@@ -2,13 +2,13 @@
 
 namespace Tests\Feature\Domains\Attendance\Services;
 
-use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\JadwalHarian;
 use App\Domains\Attendance\Services\JadwalPresensi;
+use App\Domains\Foundation\Enums\Hari;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;

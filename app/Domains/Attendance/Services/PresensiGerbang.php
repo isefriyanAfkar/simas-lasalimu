@@ -7,6 +7,7 @@ use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;

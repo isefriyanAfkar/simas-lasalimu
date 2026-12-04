@@ -178,7 +178,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   WITA, atau WIT), diterapkan saat boot lewat
   PengaturanSekolahService::terapkanZonaWaktu, dengan APP_TIMEZONE sebagai
   cadangan. Jam dan tanggal presensi selalu dibaca lewat
-  App\Domains\Attendance\Services\WaktuSekolah (sekarang, hariIni), dan jam
+  App\Domains\Foundation\Services\WaktuSekolah (sekarang, hariIni), dan jam
   yang berlaku untuk suatu tanggal lewat JadwalPresensi::untuk. Jangan
   menghitung jam presensi sendiri dari now() atau dari tabel
   waktu_presensi, hari_libur, atau pengecualian_waktu_presensi.

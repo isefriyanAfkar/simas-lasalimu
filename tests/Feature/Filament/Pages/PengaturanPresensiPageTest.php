@@ -3,10 +3,10 @@
 namespace Tests\Feature\Filament\Pages;
 
 use App\Domains\Attendance\Enums\FormatRfid;
-use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\WaktuPresensiService;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanPresensi;

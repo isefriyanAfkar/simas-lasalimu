@@ -2,7 +2,7 @@
 
 namespace App\Domains\Attendance\Models;
 
-use App\Domains\Attendance\Enums\Hari;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\People\Models\Ptk;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Table;
