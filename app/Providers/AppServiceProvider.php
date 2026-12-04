@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Domains\Academic\Services\HariLiburPelajaran;
+use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
 use App\Domains\Foundation\Policies\ActivityPolicy;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Filament\Support\GalatKonkurensi;
@@ -20,6 +22,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(LoginResponse::class, ResponsLogin::class);
+        $this->app->bind(HariLiburPelajaran::class, HariLiburUntukPelajaran::class);
     }
 
     /**

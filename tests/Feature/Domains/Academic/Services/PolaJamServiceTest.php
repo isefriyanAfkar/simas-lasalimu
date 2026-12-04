@@ -4,9 +4,13 @@ namespace Tests\Feature\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\JenisSlotJam;
 use App\Domains\Academic\Models\PolaJam;
+use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\SlotPolaJam;
+use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\PolaJamService;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -306,6 +310,69 @@ class PolaJamServiceTest extends TestCase
         $this->assertSame(1, $lain->slot()->count());
         $log = Activity::query()->where('event', 'deleted')->where('subject_type', $pola->getMorphClass())->sole();
         $this->assertSame('Pola jam Senin', $log->properties['label']);
+    }
+
+    /**
+     * Today is Monday 2026-12-07. A version dated today or earlier has
+     * started; one dated later has not.
+     *
+     * @return array<string, array{string, bool}>
+     */
+    public static function versiPemakai(): array
+    {
+        return [
+            'versi lampau' => ['2026-11-02', true],
+            'versi hari ini' => ['2026-12-07', true],
+            'versi terjadwal besok' => ['2026-12-08', false],
+        ];
+    }
+
+    #[DataProvider('versiPemakai')]
+    public function test_the_slots_of_a_pattern_in_force_cannot_change(string $berlakuMulai, bool $terkunci): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 06:00:00', 'Asia/Jakarta'));
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => $berlakuMulai, 'pola_jam_id' => $pola->getKey()]);
+        $baru = [['jenis' => 'pelajaran', 'mulai' => '07:15', 'selesai' => '08:00']];
+
+        try {
+            $this->service()->ubah($this->operator, $pola, ['nama' => 'Senin', 'slot' => $baru]);
+            $this->assertFalse($terkunci, 'Expected the slot change to be refused.');
+            $this->assertSame([[1, '07:15:00', '08:00:00', 'pelajaran']], $this->slotTersimpan($pola));
+        } catch (ValidationException $exception) {
+            $this->assertTrue($terkunci, 'Errors: '.json_encode($exception->errors()));
+            $this->assertSame(['slot' => ['Pola jam ini sudah dipakai jadwal yang mulai berlaku, jadi slotnya tidak bisa diubah. Salin pola ini, ubah salinannya, lalu jadwalkan salinan itu.']], $exception->errors());
+            $this->assertSame([[1, '07:00:00', '07:45:00', 'pelajaran']], $this->slotTersimpan($pola));
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
+    }
+
+    public function test_a_pattern_in_force_may_still_be_renamed(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-11-02', 'pola_jam_id' => $pola->getKey()]);
+
+        $this->service()->ubah($this->operator, $pola, ['nama' => 'Senin Upacara', 'slot' => self::satuSlot()]);
+
+        $this->assertSame('Senin Upacara', $pola->fresh()->nama);
+    }
+
+    public function test_a_pattern_used_by_any_weekly_version_cannot_be_deleted(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-11-02', 'pola_jam_id' => $pola->getKey()]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2099-01-05', 'pola_jam_id' => $pola->getKey()]);
+
+        try {
+            $this->service()->hapus($this->operator, $pola);
+            $this->fail('Expected the deletion to be refused.');
+        } catch (PelanggaranAturanAkademik $exception) {
+            $this->assertSame('Pola jam Senin dipakai oleh 2 jadwal mingguan, jadi tidak bisa dihapus.', $exception->getMessage());
+        }
+
+        $this->assertNotNull($pola->fresh());
+        $this->assertSame(1, SlotPolaJam::query()->count());
     }
 
     /**

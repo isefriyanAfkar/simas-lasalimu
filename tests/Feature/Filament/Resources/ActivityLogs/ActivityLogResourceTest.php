@@ -6,6 +6,7 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Services\MataPelajaranService;
 use App\Domains\Academic\Services\PenempatanRombelService;
+use App\Domains\Academic\Services\PolaJamMingguanService;
 use App\Domains\Academic\Services\PolaJamService;
 use App\Domains\Academic\Services\RombelService;
 use App\Domains\Academic\Services\TahunAjaranService;
@@ -218,6 +219,25 @@ class ActivityLogResourceTest extends TestCase
 
         Livewire::test(ListActivityLogs::class)
             ->assertTableColumnStateSet('objek', 'Pola jam Jumat Ramadan', $disalin);
+    }
+
+    public function test_weekly_lesson_schedule_entries_name_the_day_the_date_and_the_patterns(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin);
+        $senin = app(PolaJamService::class)->buat($superAdmin, ['nama' => 'Senin', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]]);
+        $versi = app(PolaJamMingguanService::class)->ubah($superAdmin, ['hari' => 1, 'berlaku_mulai' => '2099-01-05', 'pola_jam_id' => $senin->getKey()]);
+        app(PolaJamMingguanService::class)->batalkan($superAdmin, $versi);
+
+        $dijadwalkan = Activity::query()->where('event', 'jam_pelajaran_dijadwalkan')->sole();
+        $dibatalkan = Activity::query()->where('event', 'jam_pelajaran_dibatalkan')->sole();
+
+        Livewire::test(ListActivityLogs::class)
+            ->assertTableColumnStateSet('objek', 'Jam pelajaran Senin, mulai 2099-01-05', $dijadwalkan)
+            ->assertTableColumnFormattedStateSet('event', 'Jadwal jam pelajaran dijadwalkan', $dijadwalkan)
+            ->assertTableColumnStateSet('rincian', 'pola: Tidak ada pelajaran → Senin', $dijadwalkan)
+            ->assertTableColumnStateSet('objek', 'Jam pelajaran Senin, mulai 2099-01-05', $dibatalkan)
+            ->assertTableColumnStateSet('rincian', 'pola: Senin', $dibatalkan);
     }
 
     public function test_rombel_entries_name_the_rombel_and_its_school_year(): void

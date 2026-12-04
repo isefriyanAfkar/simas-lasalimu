@@ -5,9 +5,11 @@ namespace App\Domains\Academic\Services;
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisSlotJam;
 use App\Domains\Academic\Models\PolaJam;
+use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\SlotPolaJam;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -35,7 +37,16 @@ use Illuminate\Validation\Validator as ValidatorInstance;
  * - salin makes a new pattern "Salinan <nama>" (numbered "(2)", "(3)" when
  *   taken, the source name shortened to stay within 50 characters) with the
  *   same slots, free to change
- * - hapus removes the pattern and its slots
+ * - the slots of a pattern used by a weekly version that has started (dated
+ *   today or earlier) never change, so a past date keeps the times that
+ *   held on it: copy it, change the copy and schedule that. Its name may
+ *   still change, since a name changes no lesson time
+ * - hapus removes the pattern and its slots, only while no weekly version
+ *   uses it, whatever its date; the message says how many do
+ *
+ * Locks, in this order: the pattern (for update), then a locking count of
+ * the weekly versions that use it, the same order PolaJamMingguanService
+ * follows.
  *
  * Logged: nama by the model's LogsActivity trait (log "akademik", with the
  * pattern's label kept for when it is deleted); every change of the slots
@@ -45,6 +56,10 @@ use Illuminate\Validation\Validator as ValidatorInstance;
 class PolaJamService
 {
     public const int SLOT_MAKS = 20;
+
+    public const string PESAN_TERKUNCI = 'Pola jam ini sudah dipakai jadwal yang mulai berlaku, jadi slotnya tidak bisa diubah. Salin pola ini, ubah salinannya, lalu jadwalkan salinan itu.';
+
+    public function __construct(private WaktuSekolah $waktuSekolah) {}
 
     /**
      * Two first saves into an empty table can deadlock on the gap lock; the
@@ -98,6 +113,7 @@ class PolaJamService
             $terkunci->update(['nama' => $valid['nama']]);
 
             if ($lama !== $baru) {
+                $this->pastikanSlotBolehDiubah($terkunci);
                 SlotPolaJam::query()->where('pola_jam_id', $terkunci->getKey())->delete();
                 $this->tulisSlot($terkunci, $valid['slot']);
                 $this->catatSlot($pelaku, $terkunci, $lama, $baru);
@@ -134,10 +150,36 @@ class PolaJamService
     {
         DB::transaction(function () use ($polaJam): void {
             $terkunci = PolaJam::query()->lockForUpdate()->findOrFail($polaJam->getKey());
+            $jumlahMingguan = PolaJamMingguan::query()->where('pola_jam_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahMingguan > 0) {
+                throw PelanggaranAturanAkademik::polaJamDipakai($terkunci->nama, $jumlahMingguan);
+            }
 
             SlotPolaJam::query()->where('pola_jam_id', $terkunci->getKey())->delete();
             $terkunci->delete();
         });
+    }
+
+    /**
+     * The slots of a pattern used by a weekly version that has started
+     * (dated today or earlier) never change, so a past date keeps the times
+     * that held on it. Runs after the pattern is locked; the versions are
+     * counted with a locking read.
+     *
+     * @throws ValidationException
+     */
+    private function pastikanSlotBolehDiubah(PolaJam $polaJam): void
+    {
+        $dipakai = PolaJamMingguan::query()
+            ->where('pola_jam_id', $polaJam->getKey())
+            ->whereDate('berlaku_mulai', '<=', $this->waktuSekolah->hariIni())
+            ->sharedLock()
+            ->count();
+
+        if ($dipakai > 0) {
+            throw ValidationException::withMessages(['slot' => self::PESAN_TERKUNCI]);
+        }
     }
 
     /**

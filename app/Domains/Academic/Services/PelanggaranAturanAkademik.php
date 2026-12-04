@@ -198,4 +198,19 @@ class PelanggaranAturanAkademik extends RuntimeException
     {
         return new self("{$namaSiswa} sudah tidak aktif. Penempatannya menjadi riwayat dan tidak bisa dihapus.");
     }
+
+    public static function polaJamDipakai(string $namaPola, int $jumlahMingguan): self
+    {
+        return new self("Pola jam {$namaPola} dipakai oleh {$jumlahMingguan} jadwal mingguan, jadi tidak bisa dihapus.");
+    }
+
+    public static function jadwalJamPelajaranSudahBerlaku(): self
+    {
+        return new self('Jadwal ini sudah mulai berlaku dan tidak bisa dibatalkan.');
+    }
+
+    public static function jadwalJamPelajaranSudahDibatalkan(): self
+    {
+        return new self('Jadwal ini sudah dibatalkan.');
+    }
 }

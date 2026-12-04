@@ -42,6 +42,16 @@ class PolaJam extends Model
     }
 
     /**
+     * The weekly schedule versions that use this pattern.
+     *
+     * @return HasMany<PolaJamMingguan, $this>
+     */
+    public function mingguan(): HasMany
+    {
+        return $this->hasMany(PolaJamMingguan::class);
+    }
+
+    /**
      * The slots in order, each with its lesson number: 1, 2, ... for the
      * slots of kind pelajaran, counted from the first slot; null for the
      * others.

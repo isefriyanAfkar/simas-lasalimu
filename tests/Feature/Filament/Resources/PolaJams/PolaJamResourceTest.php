@@ -3,8 +3,10 @@
 namespace Tests\Feature\Filament\Resources\PolaJams;
 
 use App\Domains\Academic\Models\PolaJam;
+use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\SlotPolaJam;
 use App\Domains\Academic\Services\PolaJamService;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Filament\Resources\PolaJams\Pages\CreatePolaJam;
@@ -160,6 +162,63 @@ class PolaJamResourceTest extends TestCase
     public function test_the_resource_is_excluded_from_shield(): void
     {
         $this->assertContains(PolaJamResource::class, config('filament-shield.resources.exclude'));
+    }
+
+    public function test_the_list_marks_a_pattern_in_force_as_locked(): void
+    {
+        $this->actingAs($this->operator);
+        $berlaku = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+        $terjadwal = $this->pola('Baru', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+        $bebas = $this->pola('Cadangan', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-11-02', 'pola_jam_id' => $berlaku->getKey()]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2099-01-05', 'pola_jam_id' => $terjadwal->getKey()]);
+
+        Livewire::test(ListPolaJams::class)
+            ->assertTableColumnFormattedStateSet('status', 'Terkunci', $berlaku)
+            ->assertTableColumnFormattedStateSet('status', 'Bisa diubah', $terjadwal)
+            ->assertTableColumnFormattedStateSet('status', 'Bisa diubah', $bebas)
+            ->assertActionHidden(TestAction::make('hapus')->table($berlaku))
+            ->assertActionHidden(TestAction::make('hapus')->table($terjadwal))
+            ->assertActionVisible(TestAction::make('hapus')->table($bebas));
+    }
+
+    /**
+     * The pattern was put to use in another window while this one had the
+     * confirmation open: Filament reads the row again before the action
+     * runs, finds Hapus hidden, and closes the dialog without a message
+     * (the same accepted behaviour as Batalkan on Pengaturan Presensi). The
+     * pattern stays; PolaJamService would refuse it anyway.
+     */
+    public function test_deleting_a_pattern_used_meanwhile_closes_the_dialog_and_keeps_it(): void
+    {
+        $this->actingAs($this->operator);
+        $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+
+        $halaman = Livewire::test(ListPolaJams::class)
+            ->mountAction(TestAction::make('hapus')->table($senin));
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2099-01-05', 'pola_jam_id' => $senin->getKey()]);
+
+        $halaman->callMountedAction()
+            ->assertActionNotMounted(TestAction::make('hapus')->table($senin))
+            ->assertNotNotified('Pola jam Senin dihapus');
+
+        $this->assertNotNull($senin->fresh());
+    }
+
+    public function test_a_locked_slot_change_is_shown_on_the_slot_list(): void
+    {
+        $this->actingAs($this->operator);
+        $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-11-02', 'pola_jam_id' => $senin->getKey()]);
+        $undo = Repeater::fake();
+
+        Livewire::test(EditPolaJam::class, ['record' => $senin->getRouteKey()])
+            ->fillForm(['nama' => 'Senin', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:15', 'selesai' => '08:00']]])
+            ->call('save')
+            ->assertHasFormErrors(['slot']);
+
+        $undo();
+        $this->assertSame(['07:00:00'], $senin->fresh()->slot->pluck('mulai')->all());
     }
 
     public function test_there_is_no_bulk_delete(): void

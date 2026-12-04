@@ -24,4 +24,13 @@ class WaktuSekolah
     {
         return $this->sekarang()->toDateString();
     }
+
+    /**
+     * A wall-clock time ("07:00" or "07:00:00") on a date (Y-m-d) at
+     * school, as a moment in the school's time zone.
+     */
+    public function pada(string $tanggal, string $jam): CarbonImmutable
+    {
+        return CarbonImmutable::parse("{$tanggal} {$jam}", (string) config('app.timezone'));
+    }
 }

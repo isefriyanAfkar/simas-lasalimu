@@ -1,0 +1,222 @@
+<?php
+
+namespace Tests\Feature\Filament\Pages;
+
+use App\Domains\Academic\Models\PolaJam;
+use App\Domains\Academic\Models\PolaJamMingguan;
+use App\Domains\Academic\Services\PolaJamService;
+use App\Domains\Attendance\Models\HariLibur;
+use App\Domains\Foundation\Enums\Hari;
+use App\Domains\Foundation\Enums\Peran;
+use App\Domains\Foundation\Models\User;
+use App\Filament\Pages\KelolaJadwalJamPelajaran;
+use Carbon\CarbonImmutable;
+use Database\Seeders\PeranDanIzinSeeder;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+/**
+ * Today is Monday 2026-12-07 at 06:30 WIB; the 8th is a Tuesday, the 11th a
+ * Friday, the 14th a Monday.
+ */
+class JadwalJamPelajaranPageTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    private User $operator;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(PeranDanIzinSeeder::class);
+        Filament::setCurrentPanel('admin');
+        app()->setLocale('id');
+        config(['app.timezone' => 'Asia/Jakarta']);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 06:30:00', 'Asia/Jakarta'));
+        $this->operator = User::factory()->operator()->create();
+    }
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
+    public function test_super_admin_and_operator_open_the_page(): void
+    {
+        foreach ([User::factory()->superAdmin()->create(), $this->operator] as $user) {
+            $this->actingAs($user)
+                ->get(KelolaJadwalJamPelajaran::getUrl())
+                ->assertOk()
+                ->assertSeeText('Jadwal Jam Pelajaran');
+        }
+    }
+
+    /**
+     * @return array<string, array{Peran|null}>
+     */
+    public static function bukanPengelola(): array
+    {
+        return [
+            'petugas presensi' => [Peran::PetugasPresensi],
+            'perangkat presensi' => [Peran::PerangkatPresensi],
+            'tanpa role' => [null],
+        ];
+    }
+
+    #[DataProvider('bukanPengelola')]
+    public function test_other_roles_get_403(?Peran $peran): void
+    {
+        $user = User::factory()->create();
+
+        if ($peran !== null) {
+            $user->assignRole($peran->value);
+        }
+
+        $this->actingAs($user)
+            ->get(KelolaJadwalJamPelajaran::getUrl())
+            ->assertForbidden();
+    }
+
+    public function test_the_list_shows_each_version_with_its_pattern_and_status(): void
+    {
+        $this->actingAs($this->operator);
+        $lama = $this->versi(Hari::Senin, '2026-11-02', $this->pola('Lama', '07:00'));
+        $berlaku = $this->versi(Hari::Senin, '2026-11-30', $this->pola('Senin', '07:00'));
+        $terjadwal = $this->versi(Hari::Senin, '2026-12-14', null);
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->assertCanSeeTableRecords([$lama, $berlaku, $terjadwal], inOrder: true)
+            ->assertTableColumnFormattedStateSet('pola', 'Lama', $lama)
+            ->assertTableColumnFormattedStateSet('pola', 'Tidak ada pelajaran', $terjadwal)
+            ->assertTableColumnFormattedStateSet('status', 'Lama', $lama)
+            ->assertTableColumnFormattedStateSet('status', 'Berlaku', $berlaku)
+            ->assertTableColumnFormattedStateSet('status', 'Terjadwal', $terjadwal)
+            ->assertActionHidden(TestAction::make('ubah')->table($lama))
+            ->assertActionVisible(TestAction::make('ubah')->table($berlaku))
+            ->assertActionHidden(TestAction::make('batalkan')->table($berlaku))
+            ->assertActionVisible(TestAction::make('batalkan')->table($terjadwal));
+    }
+
+    public function test_operator_schedules_a_pattern_for_a_day_through_the_service(): void
+    {
+        $this->actingAs($this->operator);
+        $reguler = $this->pola('Reguler', '07:15');
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->callAction('aturJadwal', ['hari' => '2', 'berlaku_mulai' => '2026-12-08', 'ada_pelajaran' => true, 'pola_jam_id' => $reguler->getKey()])
+            ->assertHasNoFormErrors()
+            ->assertNotified('Jam pelajaran Selasa dijadwalkan mulai 2026-12-08');
+
+        $versi = PolaJamMingguan::query()->sole();
+        $this->assertSame([Hari::Selasa, '2026-12-08', $reguler->getKey()], [$versi->hari, $versi->berlaku_mulai->toDateString(), $versi->pola_jam_id]);
+    }
+
+    public function test_no_lessons_is_chosen_by_switching_lessons_off(): void
+    {
+        $this->actingAs($this->operator);
+        $this->versi(Hari::Sabtu, '2026-11-02', $this->pola('Reguler', '07:15'));
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->callAction('aturJadwal', ['hari' => '6', 'berlaku_mulai' => '2026-12-12', 'ada_pelajaran' => false, 'pola_jam_id' => null])
+            ->assertHasNoFormErrors();
+
+        $this->assertNull(PolaJamMingguan::query()->whereDate('berlaku_mulai', '2026-12-12')->sole()->pola_jam_id);
+    }
+
+    public function test_a_refused_date_is_shown_on_its_field(): void
+    {
+        $this->actingAs($this->operator);
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->callAction('aturJadwal', ['hari' => '2', 'berlaku_mulai' => '2026-12-06', 'ada_pelajaran' => true, 'pola_jam_id' => $this->pola('Reguler', '07:15')->getKey()])
+            ->assertHasFormErrors(['berlaku_mulai']);
+
+        $this->assertSame(0, PolaJamMingguan::query()->count());
+    }
+
+    public function test_changing_a_row_keeps_its_day(): void
+    {
+        $this->actingAs($this->operator);
+        $berlaku = $this->versi(Hari::Jumat, '2026-11-06', $this->pola('Jumat', '06:45'));
+        $ramping = $this->pola('Jumat Ramping', '06:45');
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->mountAction(TestAction::make('ubah')->table($berlaku))
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-08', 'ada_pelajaran' => true, 'pola_jam_id' => $berlaku->pola_jam_id])
+            ->setActionData(['berlaku_mulai' => '2026-12-11', 'pola_jam_id' => $ramping->getKey()])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $baru = PolaJamMingguan::query()->whereDate('berlaku_mulai', '2026-12-11')->sole();
+        $this->assertSame([Hari::Jumat, $ramping->getKey()], [$baru->hari, $baru->pola_jam_id]);
+    }
+
+    public function test_a_scheduled_version_is_cancelled(): void
+    {
+        $this->actingAs($this->operator);
+        $terjadwal = $this->versi(Hari::Senin, '2026-12-14', null);
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->callAction(TestAction::make('batalkan')->table($terjadwal))
+            ->assertNotified('Jadwal jam pelajaran Senin mulai 2026-12-14 dibatalkan');
+
+        $this->assertNull($terjadwal->fresh());
+    }
+
+    public function test_looking_at_a_date_shows_its_lessons_with_their_number(): void
+    {
+        $this->actingAs($this->operator);
+        $jumat = app(PolaJamService::class)->buat($this->operator, ['nama' => 'Jumat', 'slot' => [
+            ['jenis' => 'apel', 'mulai' => '06:45', 'selesai' => '07:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:45', 'selesai' => '08:30'],
+        ]]);
+        $this->versi(Hari::Jumat, '2026-11-06', $jumat);
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->callAction('lihatTanggal', ['tanggal' => '2026-12-11'])
+            ->assertSeeText('Jumat, 11 Desember 2026: pola Jumat, 2 jam pelajaran')
+            ->assertSeeText('Apel 06.45–07.00')
+            ->assertSeeText('Jam ke-1 07.00–07.45')
+            ->assertSeeText('Jam ke-2 07.45–08.30');
+    }
+
+    public function test_looking_at_a_holiday_names_the_holiday(): void
+    {
+        $this->actingAs($this->operator);
+        $this->versi(Hari::Jumat, '2026-11-06', $this->pola('Jumat', '06:45'));
+        HariLibur::factory()->create(['nama' => 'Hari Guru', 'tanggal_mulai' => '2026-12-11', 'tanggal_selesai' => '2026-12-11', 'kelompok' => null]);
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->callAction('lihatTanggal', ['tanggal' => '2026-12-11'])
+            ->assertSeeText('Jumat, 11 Desember 2026: libur (Hari Guru), tidak ada pelajaran');
+    }
+
+    /**
+     * shield:generate would otherwise make a page permission for it; access
+     * follows PolaJamMingguanPolicy.
+     */
+    public function test_the_page_is_excluded_from_shield(): void
+    {
+        $this->assertContains(KelolaJadwalJamPelajaran::class, config('filament-shield.pages.exclude'));
+    }
+
+    private function pola(string $nama, string $mulai): PolaJam
+    {
+        $selesai = CarbonImmutable::parse("2026-12-07 {$mulai}")->addMinutes(45)->format('H:i');
+
+        return app(PolaJamService::class)->buat($this->operator, ['nama' => $nama, 'slot' => [['jenis' => 'pelajaran', 'mulai' => $mulai, 'selesai' => $selesai]]]);
+    }
+
+    private function versi(Hari $hari, string $berlakuMulai, ?PolaJam $pola): PolaJamMingguan
+    {
+        return PolaJamMingguan::query()->create(['hari' => $hari, 'berlaku_mulai' => $berlakuMulai, 'pola_jam_id' => $pola?->getKey()]);
+    }
+}
