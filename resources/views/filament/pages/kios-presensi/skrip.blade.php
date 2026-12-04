@@ -1,7 +1,8 @@
 {{--
     The kiosk's browser logic, in one place. Not covered by PHPUnit: tested by
-    hand with docs/uji-manual-kios.md. The server side (what a scan records
-    and which kind of result it answers) is in App\Filament\Pages\KiosPresensi.
+    hand with docs/uji-manual-kios.md. The server side (what a scan records,
+    which kind of result it answers, the server time for the clock) is in
+    App\Filament\Pages\KiosPresensi.
 --}}
 <script>
     /**
@@ -25,13 +26,29 @@
      * - ganda (already recorded, nothing changed): one middle tone
      * - ditolak, and a failed request: three low buzzes
      *
+     * Clock: the time shown is the server time (waktuServerMs, from
+     * tetapHidup()) plus the time passed on the device since, drawn every
+     * second in the school's time zone. It never counts seconds itself, so a
+     * timer held back while the window is hidden cannot make it wrong; the
+     * device's own clock and time zone do not matter. When the page is seen
+     * again (visibilitychange, focus) it asks the server at once
+     * (tetapHidup), which also renews the session or, if the session is
+     * gone, reloads the page (see Errors) before anyone scans.
+     *
      * Errors: the Livewire error window never covers the kiosk.
      * - 419 (page expired, for example after the laptop slept past the
-     *   session): the page reloads by itself, the "remember me" cookie signs
-     *   the device in again, and the page asks for the scan once more
+     *   session on plain HTTP): the page reloads by itself, the "remember
+     *   me" cookie signs the device in again, and the page asks for the scan
+     *   once more
      * - any other server error, or no connection: the screen shows
      *   "Tidak terhubung ke server. Ulangi scan." with the refusal tone, and
      *   the next reading in the queue is sent as usual
+     * Two layers, so that a missed interceptor cannot bring the window back:
+     * a Livewire request interceptor (preventDefault), and a fallback that
+     * answers Livewire's "This page has expired" / empty-response question
+     * by reloading, and closes an error window that still appears. When the
+     * interceptor is in place, <html data-kios-sesi="aktif"> is set, to check
+     * in the browser console during manual tests.
      *
      * Focus: the hidden field takes the focus back every second, after it
      * loses it, and after every scan, so the reader always types into it.
@@ -40,6 +57,7 @@
         const MAKS_ANTREAN = 20;
         const TAMPIL_MS = 6000;
         const TAMPIL_MIN_MS = 1500;
+        const JEDA_SINKRON_MS = 2000;
         const NADA = {
             diterima: { frekuensi: [880, 1320], bentuk: 'sine' },
             ganda: { frekuensi: [660], bentuk: 'sine' },
@@ -55,6 +73,10 @@
             ulangi: false,
             pemutar: null,
             penghapus: null,
+            jam: '',
+            selisihMs: 0,
+            zona: undefined,
+            sinkronTerakhir: 0,
 
             mulai() {
                 try {
@@ -62,8 +84,55 @@
                     sessionStorage.removeItem('kios-ulangi');
                 } catch (e) {}
 
+                this.aturJam(this.$wire.waktuServerMs, this.$wire.zonaWaktu, 0);
+                setInterval(() => this.gambarJam(), 1000);
+                document.addEventListener('visibilitychange', () => {
+                    if (! document.hidden) {
+                        this.sinkron();
+                    }
+                });
+                window.addEventListener('focus', () => this.sinkron());
+
                 this.fokus();
                 setInterval(() => this.fokus(), 1000);
+            },
+
+            /**
+             * Server time $ms seen $perjalananMs after the request left:
+             * half of the round trip is taken as the way back.
+             */
+            aturJam(ms, zona, perjalananMs) {
+                if (ms > 0) {
+                    this.selisihMs = ms + perjalananMs / 2 - Date.now();
+                }
+
+                this.zona = zona || undefined;
+                this.gambarJam();
+            },
+
+            gambarJam() {
+                try {
+                    this.jam = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: this.zona })
+                        .format(new Date(Date.now() + this.selisihMs))
+                        .replace(':', '.');
+                } catch (e) {}
+            },
+
+            async sinkron() {
+                if (Date.now() - this.sinkronTerakhir < JEDA_SINKRON_MS) {
+                    return;
+                }
+
+                this.sinkronTerakhir = Date.now();
+                this.gambarJam();
+                const berangkat = Date.now();
+
+                try {
+                    const waktu = await this.$wire.tetapHidup();
+                    this.aturJam(waktu.ms, waktu.zona, Date.now() - berangkat);
+                } catch (e) {}
+
+                this.fokus();
             },
 
             fokus() {
@@ -159,24 +228,31 @@
     };
 
     (() => {
-        let terpasang = false;
+        const muatUlang = () => {
+            try {
+                sessionStorage.setItem('kios-ulangi', '1');
+            } catch (e) {}
 
+            window.location.reload();
+        };
+
+        // Layer 1: the request interceptor. This script runs before
+        // livewire.js, so it is installed on livewire:init; the other events
+        // and the direct call are spare chances, guarded by `terpasang`.
+        let terpasang = false;
         const pasang = () => {
             if (terpasang || ! window.Livewire?.interceptRequest) {
                 return;
             }
 
             terpasang = true;
+            document.documentElement.dataset.kiosSesi = 'aktif';
             window.Livewire.interceptRequest(({ onError }) => {
                 onError(({ response, preventDefault }) => {
                     preventDefault();
 
                     if (response.status === 419) {
-                        try {
-                            sessionStorage.setItem('kios-ulangi', '1');
-                        } catch (e) {}
-
-                        window.location.reload();
+                        muatUlang();
                     }
                 });
             });
@@ -184,5 +260,34 @@
 
         pasang();
         document.addEventListener('livewire:init', pasang);
+        document.addEventListener('livewire:initialized', pasang);
+        document.addEventListener('alpine:init', pasang);
+        document.addEventListener('DOMContentLoaded', pasang);
+
+        // Layer 2: Livewire asks window.confirm() on an unhandled 419 or an
+        // empty response; on the kiosk the answer is always to reload.
+        const tanyaAsli = window.confirm.bind(window);
+        window.confirm = (pertanyaan) => {
+            if (typeof pertanyaan === 'string' && (pertanyaan.startsWith('This page has expired') || pertanyaan.startsWith('The server returned an empty response'))) {
+                muatUlang();
+
+                return false;
+            }
+
+            return tanyaAsli(pertanyaan);
+        };
+
+        // ...and an unhandled server error window (<dialog id="livewire-error">)
+        // is closed as soon as it appears; the scan itself already shows the
+        // "Tidak terhubung" card.
+        new MutationObserver(() => {
+            const jendela = document.getElementById('livewire-error');
+
+            if (jendela) {
+                jendela.close?.();
+                jendela.remove();
+                document.body.style.overflow = '';
+            }
+        }).observe(document.documentElement, { childList: true, subtree: true });
     })();
 </script>

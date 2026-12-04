@@ -229,4 +229,31 @@ class KiosPresensiPageTest extends TestCase
             ->call('tetapHidup')
             ->assertSet('jamServer', '09.41');
     }
+
+    /**
+     * 2026-12-01 09:41:30 WITA is 01:41:30 UTC, epoch 1796089290 s. The page
+     * gets the server time in milliseconds and the school's time zone, so the
+     * browser clock follows the server whatever the device clock says.
+     */
+    public function test_the_page_and_the_keep_alive_give_the_server_time_and_the_school_time_zone(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 09:41:30', 'Asia/Makassar'));
+        $this->actingAs($this->perangkat);
+
+        $kios = Livewire::test(KiosPresensi::class)
+            ->assertSet('waktuServerMs', 1796089290000)
+            ->assertSet('zonaWaktu', 'Asia/Makassar');
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 09:46:30', 'Asia/Makassar'));
+        $kios->call('tetapHidup')
+            ->assertReturned(['ms' => 1796089590000, 'zona' => 'Asia/Makassar'])
+            ->assertSet('waktuServerMs', 1796089590000);
+    }
+
+    public function test_the_page_keeps_polling_while_hidden(): void
+    {
+        $this->actingAs($this->perangkat);
+
+        Livewire::test(KiosPresensi::class)->assertSeeHtml('wire:poll.300s.keep-alive="tetapHidup"');
+    }
 }

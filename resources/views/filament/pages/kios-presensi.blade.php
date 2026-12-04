@@ -1,6 +1,6 @@
 <div
     class="kios"
-    wire:poll.300s="tetapHidup"
+    wire:poll.300s.keep-alive="tetapHidup"
     x-data="kiosPresensi()"
     x-init="mulai()"
 >
@@ -28,7 +28,7 @@
     <div class="kios-atas">
         <span>{{ filament()->getBrandName() }} · Kios Presensi</span>
         <span>
-            <strong>{{ $jamServer }}</strong>
+            <strong class="kios-jam-atas" wire:ignore x-text="jam">{{ $jamServer }}</strong>
             <button type="button" x-on:click="layarPenuh()">Layar penuh</button>
             <form method="POST" action="{{ filament()->getLogoutUrl() }}" style="display:inline">
                 @csrf

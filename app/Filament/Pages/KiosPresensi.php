@@ -27,11 +27,14 @@ use UnitEnum;
  * account lands here after signing in (App\Filament\Support\ResponsLogin).
  *
  * Staying signed in all day: the page calls tetapHidup() every five
- * minutes, so the session (SESSION_LIFETIME) never runs out while it is
+ * minutes, also while hidden (keep-alive), and at once when it is seen
+ * again, so the session (SESSION_LIFETIME) never runs out while it is
  * open; after a laptop sleeps past it, the 419 answer reloads the page
  * (the "remember me" cookie signs the device in again) and asks for the
- * scan once more. Deactivating the account or resetting its password ends
- * it at once.
+ * scan once more. On HTTPS a same-origin request passes Laravel's request
+ * forgery check by its Sec-Fetch-Site header, so a lost session is simply
+ * renewed by the "remember me" cookie without any 419. Deactivating the
+ * account or resetting its password ends it at once.
  *
  * The photo comes through a signed link to the presensi.foto route, valid
  * for two minutes, so the device never needs the right to view students.
@@ -61,6 +64,14 @@ class KiosPresensi extends Page
     public ?array $hasil = null;
 
     public string $jamServer = '';
+
+    /**
+     * The server time of the last tetapHidup() in milliseconds since the
+     * epoch, and the school's time zone, for the browser clock.
+     */
+    public int $waktuServerMs = 0;
+
+    public string $zonaWaktu = '';
 
     public static function canAccess(): bool
     {
@@ -108,12 +119,22 @@ class KiosPresensi extends Page
     }
 
     /**
-     * Called every five minutes by the page: keeps the session alive and
-     * shows the school's clock.
+     * Called every five minutes by the page (also while it is hidden), and at
+     * once when it is seen again: keeps the session alive and gives the
+     * school's clock. The browser shows the time from the server time and
+     * the school's time zone returned here, plus the time passed on the
+     * device since, so a clock held back while hidden is right again.
+     *
+     * @return array{ms: int, zona: string}
      */
-    public function tetapHidup(): void
+    public function tetapHidup(): array
     {
-        $this->jamServer = str_replace(':', '.', app(WaktuSekolah::class)->sekarang()->format('H:i'));
+        $sekarang = app(WaktuSekolah::class)->sekarang();
+        $this->jamServer = str_replace(':', '.', $sekarang->format('H:i'));
+        $this->waktuServerMs = (int) $sekarang->getTimestampMs();
+        $this->zonaWaktu = $sekarang->getTimezone()->getName();
+
+        return ['ms' => $this->waktuServerMs, 'zona' => $this->zonaWaktu];
     }
 
     private function pelaku(): User
