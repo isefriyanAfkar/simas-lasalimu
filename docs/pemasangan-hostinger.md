@@ -354,3 +354,27 @@ Skrip ini menjalankan berurutan: `down`, `git pull --ff-only`,
 
   Perbaiki penyebabnya dulu, ulangi langkah yang gagal dan langkah sesudahnya,
   baru nyalakan situs.
+
+## Pemeliharaan
+
+- **Pustaka pembaca QR kamera kios** (`public/vendor/kios-qr/`:
+  barcode-detector dan zxing-wasm, beserta zxing-cpp di dalam file `.wasm`)
+  di-commit sebagai file jadi dan **tidak** diperiksa `composer audit`. Setiap
+  kali dependensi diperbarui (pembaruan Composer, pembaruan Filament atau
+  Laravel), periksa juga secara manual advisory dan rilis ketiga proyek itu di
+  GitHub. Kalau ada perbaikan keamanan, perbarui dengan langkah di
+  `public/vendor/kios-qr/README.md`.
+- **Jenis file `.wasm`.** Sesudah pemasangan pertama dan setiap pindah server,
+  jalankan uji K1 di `docs/uji-manual-kios.md`: file `.wasm` harus dilayani
+  dengan `Content-Type: application/wasm`. Kalau tidak, jangan langsung
+  mengubah `public/.htaccess`; usulkan dulu aturan berikut untuk diputuskan:
+
+  ```apache
+  <IfModule mod_mime.c>
+      AddType application/wasm .wasm
+  </IfModule>
+  ```
+
+  Pembaca masih bisa berjalan dengan jenis yang salah (browser memakai cara
+  muat yang lebih lambat), tetapi jenis yang benar membuat kamera siap lebih
+  cepat.

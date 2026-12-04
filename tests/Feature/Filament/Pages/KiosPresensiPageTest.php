@@ -250,6 +250,45 @@ class KiosPresensiPageTest extends TestCase
             ->assertSet('waktuServerMs', 1796089590000);
     }
 
+    public function test_the_kiosk_points_a_forgotten_card_to_presensi_harian_and_takes_no_manual_entry(): void
+    {
+        $this->actingAs($this->perangkat)
+            ->get(KiosPresensi::getUrl())
+            ->assertOk()
+            ->assertSeeText('Kartu ketinggalan? Catat lewat Presensi Harian dengan akun Anda.')
+            ->assertDontSee('catatManual');
+    }
+
+    /**
+     * The QR reader for the camera is served by this server, never a CDN:
+     * the barcode-detector 3.2.5 ponyfill (IIFE) and the zxing-wasm 3.1.8
+     * reader it was built for, with the sha256 written in
+     * public/vendor/kios-qr/README.md.
+     */
+    public function test_the_qr_reader_comes_from_this_server_with_its_checked_files(): void
+    {
+        $berkas = [
+            'barcode-detector-3.2.5.ponyfill.iife.js' => '0df035ef68b362e79ff2dba2f70834df075eb91e38b0f4f5c962df7a57aeaa6c',
+            'zxing-wasm-3.1.8.reader.wasm' => '8451d7fe72f3d8e9ced56c7b6805e8bab88a0c218bfcd25c47c0a999e8188f3d',
+            'LICENSE' => 'fb506e4ade12d7a9efa67c9d76a9a28c8e15d347ca49a69e48e29b40b34ad2ab',
+            'LICENSE-zxing-cpp' => 'c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08',
+            'LICENSE-zxing-wasm-cpp' => '80caa1dd3fca8e626335ca3b936c97b71463241718f77d51589727a8cfd9b41b',
+        ];
+
+        foreach ($berkas as $nama => $sha256) {
+            $this->assertFileExists(public_path("vendor/kios-qr/{$nama}"));
+            $this->assertSame($sha256, hash_file('sha256', public_path("vendor/kios-qr/{$nama}")), $nama);
+        }
+
+        $this->actingAs($this->perangkat)
+            ->get(KiosPresensi::getUrl())
+            ->assertOk()
+            ->assertSee(asset('vendor/kios-qr/barcode-detector-3.2.5.ponyfill.iife.js'), false)
+            ->assertSee(asset('vendor/kios-qr/zxing-wasm-3.1.8.reader.wasm'), false)
+            ->assertDontSee('jsdelivr', false)
+            ->assertDontSee('unpkg', false);
+    }
+
     public function test_the_page_keeps_polling_while_hidden(): void
     {
         $this->actingAs($this->perangkat);

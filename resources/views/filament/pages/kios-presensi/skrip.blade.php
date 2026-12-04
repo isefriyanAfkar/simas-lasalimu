@@ -51,9 +51,13 @@
      * in the browser console during manual tests.
      *
      * Focus: the hidden field takes the focus back every second, after it
-     * loses it, and after every scan, so the reader always types into it.
+     * loses it, and after every scan, so the reader always types into it;
+     * except while the camera list (data-kios-tetap-fokus) is in use.
+     *
+     * Camera: merged in from kamera.blade.php (window.kiosKamera); a code
+     * read by the camera goes into the same queue through masukkan().
      */
-    window.kiosPresensi = function () {
+    window.kiosPresensi = function (sumber = {}) {
         const MAKS_ANTREAN = 20;
         const TAMPIL_MS = 6000;
         const TAMPIL_MIN_MS = 1500;
@@ -65,6 +69,7 @@
         };
 
         return {
+            ...(window.kiosKamera ? window.kiosKamera(sumber) : {}),
             kode: '',
             antrean: [],
             sibuk: false,
@@ -93,6 +98,7 @@
                 });
                 window.addEventListener('focus', () => this.sinkron());
 
+                this.mulaiKamera?.();
                 this.fokus();
                 setInterval(() => this.fokus(), 1000);
             },
@@ -136,6 +142,10 @@
             },
 
             fokus() {
+                if (document.activeElement?.closest?.('[data-kios-tetap-fokus]')) {
+                    return;
+                }
+
                 if (document.activeElement !== this.$refs.kode) {
                     this.$refs.kode.focus();
                 }
@@ -144,13 +154,18 @@
             kirim() {
                 const kode = this.kode.trim();
                 this.kode = '';
+                this.masukkan(kode);
+                this.fokus();
+            },
 
+            /**
+             * A reading from the keyboard field or the camera joins the queue.
+             */
+            masukkan(kode) {
                 if (kode !== '' && this.antrean.length < MAKS_ANTREAN) {
                     this.antrean.push(kode);
                     this.proses();
                 }
-
-                this.fokus();
             },
 
             async proses() {

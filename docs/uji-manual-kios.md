@@ -1,10 +1,11 @@
 # Uji manual kios presensi
 
 Logika browser kios (antrean scan, penyembunyian hasil lama, nada, jam,
-penanganan sesi dan galat, fokus) ada di `resources/views/filament/pages/kios-presensi/skrip.blade.php`
-dan tidak tercakup PHPUnit. Jalankan daftar ini setiap kali file itu, view kios,
-atau `App\Filament\Pages\KiosPresensi` diubah, dan sebelum kios dipasang di
-sekolah.
+penanganan sesi dan galat, fokus) ada di `resources/views/filament/pages/kios-presensi/skrip.blade.php`,
+dan logika kamera ada di `resources/views/filament/pages/kios-presensi/kamera.blade.php`.
+Keduanya tidak tercakup PHPUnit. Jalankan daftar ini setiap kali file itu, view kios,
+`App\Filament\Pages\KiosPresensi`, atau isi `public/vendor/kios-qr/` diubah, dan
+sebelum kios dipasang di sekolah.
 
 ## Persiapan
 
@@ -36,6 +37,28 @@ Setiap hasil seharusnya tampil sekitar 6 detik, lalu layar kembali ke
 | 8 | **Server dimatikan sebentar:** hentikan web server (atau putuskan jaringan laptop kios), tempelkan kartu siswa B, lalu nyalakan lagi dan tempelkan kartu siswa B. | Saat server mati: kartu merah "Gagal" dengan pesan "Tidak terhubung ke server. Ulangi scan." dan nada tolak. **Tidak ada** jendela galat Livewire yang menutupi layar. Setelah server hidup: scan tercatat normal tanpa perlu menyentuh laptop. |
 | 9 | **Jam saat jendela tidak dilihat.** (a) Catat jam di pojok kanan atas kios dan jam sekolah sebenarnya (mis. jam HP). (b) Buka jendela atau tab lain sehingga kios **tidak terlihat sama sekali** (di dua layar: jendela lain dimaksimalkan di atas kios, atau kios diminimalkan), lalu tunggu **2 menit**. (c) Tampilkan kios lagi dan langsung lihat jam. (d) Biarkan kios terlihat 1 menit lagi. | (a) jam kios sama dengan jam sekolah (WITA/WIB/WIT sesuai Pengaturan Sekolah), walaupun jam atau zona waktu laptop berbeda. (c) begitu kios terlihat, jam langsung menunjukkan menit yang benar (paling lambat 1 detik), tidak tertinggal 2 menit. (d) menit berganti tepat waktu sambil kios terlihat. Tidak ada galat. |
 | 10 | Tekan **Keluar**. | Kembali ke halaman masuk. |
+
+## Kamera QR
+
+Kamera hanya bisa dipakai di alamat **https://** (staging/produksi) atau
+`localhost`. Di situs lokal `http://…` jalankan hanya nomor K7. Siapkan kartu
+QR siswa C yang dicetak atau ditampilkan di HP lain.
+
+| No | Langkah | Hasil yang diharapkan |
+|---:|---|---|
+| K1 | **Jenis file pembaca (sekali per server).** Di staging, buka F12 → tab **Network**, tekan **Nyalakan kamera**, lalu klik baris `zxing-wasm-3.1.8.reader.wasm`. | Status **200** dan *Response Headers* `Content-Type: application/wasm`. Kalau berbeda (mis. `application/octet-stream`), catat dan laporkan; jangan ubah `.htaccess` sendiri. |
+| K2 | Tekan **Nyalakan kamera**, izinkan kamera kalau ditanya. | Tampil "Menyiapkan kamera…", lalu gambar kamera. Tombol berubah menjadi **Matikan kamera**. |
+| K3 | Tunjukkan QR siswa C ke kamera, tahan diam ±1 detik. | Hasil siswa C tampil seperti scan biasa (nama, foto kalau ada, rombel, status), dengan nada yang sama. |
+| K4 | Biarkan QR yang sama tetap di depan kamera 15 detik. | Tidak ada scan baru selama QR tetap terlihat. Di Presensi Harian hanya ada satu scan siswa C. |
+| K5 | Jauhkan QR selama lebih dari 3 detik, lalu tunjukkan lagi, setidaknya 10 detik sesudah scan pertama. | Terbaca lagi dan tampil kartu biru "Sudah tercatat". |
+| K6 | **Bersamaan:** saat kamera menyala, tempelkan kartu RFID siswa A, lalu segera tunjukkan QR siswa C (yang belum tercatat hari ini) ke kamera. | Keduanya tercatat, berurutan, lewat antrean yang sama. |
+| K7 | Buka kios di alamat **http://** (bukan https, bukan localhost), lalu tekan **Nyalakan kamera**. | Pesan kuning "Kamera hanya bisa dipakai di alamat https://…". Kartu dan pemindai tetap bisa dipakai. |
+| K8 | Di pengaturan situs browser, blokir kamera untuk alamat kios, muat ulang, lalu tekan **Nyalakan kamera**. | Pesan "Izin kamera ditolak…". Tidak ada gambar kamera. Scan RFID tetap jalan. |
+| K9 | **Pembaca gagal dimuat.** F12 → tab **Network** → klik kanan baris `zxing-wasm-3.1.8.reader.wasm` → **Block request URL**, muat ulang, lalu tekan **Nyalakan kamera**. Sesudah selesai, buka lagi blokirnya. | Pesan "Pembaca QR gagal dimuat dari server, jadi kamera tidak dinyalakan…". Kamera **tidak** tampil menyala, dan lampu kamera tidak menyala. |
+| K10 | **Ingat per perangkat.** Dengan kamera menyala, muat ulang halaman. Lalu Matikan kamera dan muat ulang lagi. | Kamera menyala sendiri sesudah muat ulang pertama, dan tetap mati sesudah muat ulang kedua. |
+| K11 | **Hemat daya.** Dengan kamera menyala, buka tab atau jendela lain sampai kios tidak terlihat sama sekali, tunggu 10 detik, lalu tampilkan kios lagi. | Selama kios tidak terlihat, lampu kamera mati. Saat terlihat lagi, kamera menyala sendiri. |
+| K12 | **Dua kamera** (laptop dengan kamera USB, atau HP): pilih kamera lain di daftar sebelah tombol kamera, lalu muat ulang. | Gambar berpindah ke kamera yang dipilih, dan pilihan itu tetap dipakai sesudah muat ulang. Daftar tidak muncul kalau hanya ada satu kamera. |
+| K13 | **HP tegak.** Buka kios di HP (https), nyalakan kamera, lalu scan QR. | Semua tombol terlihat tanpa geser ke samping. Gambar kamera, kartu hasil, dan petunjuk "Kartu ketinggalan? Catat lewat Presensi Harian dengan akun Anda." terbaca utuh. |
 
 Catat hasil setiap nomor (lolos/gagal, dan apa yang terlihat kalau gagal)
 di laporan tugas yang mengubah kios.
