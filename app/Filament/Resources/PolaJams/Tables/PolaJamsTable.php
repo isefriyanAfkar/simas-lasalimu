@@ -19,8 +19,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Each pattern with its number of lessons, the span of its day, and whether
- * it is locked (used by a weekly version that has started, so its slots no
- * longer change). Salin makes an editable copy; Hapus removes an unused
+ * it is locked (used by a weekly version or a special period that has
+ * started, so its slots no longer change). Salin makes an editable copy; Hapus removes an unused
  * pattern, one at a time (no bulk delete). Both go through PolaJamService,
  * which decides; a refusal shows as a notification.
  */
@@ -32,6 +32,8 @@ class PolaJamsTable
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('slot')->withCount([
                 'mingguan as jumlah_pemakai',
                 'mingguan as jumlah_pemakai_berlaku' => fn (Builder $mingguan): Builder => $mingguan->whereDate('berlaku_mulai', '<=', app(WaktuSekolah::class)->hariIni()),
+                'hariPeriode as jumlah_pemakai_periode',
+                'hariPeriode as jumlah_pemakai_periode_berlaku' => fn (Builder $hari): Builder => $hari->whereHas('periodeKhusus', fn (Builder $periode): Builder => $periode->whereDate('tanggal_mulai', '<=', app(WaktuSekolah::class)->hariIni())),
             ]))
             ->defaultSort('nama')
             ->columns([
@@ -48,7 +50,7 @@ class PolaJamsTable
                     ->placeholder('—'),
                 TextColumn::make('status')
                     ->label('Status')
-                    ->state(fn (PolaJam $record): string => $record->getAttribute('jumlah_pemakai_berlaku') > 0 ? 'Terkunci' : 'Bisa diubah')
+                    ->state(fn (PolaJam $record): string => $record->getAttribute('jumlah_pemakai_berlaku') + $record->getAttribute('jumlah_pemakai_periode_berlaku') > 0 ? 'Terkunci' : 'Bisa diubah')
                     ->badge()
                     ->color(fn (string $state): string => $state === 'Terkunci' ? 'gray' : 'success')
                     ->tooltip(fn (string $state): ?string => $state === 'Terkunci' ? 'Dipakai jadwal yang sudah berlaku: slotnya tidak bisa diubah. Salin pola ini untuk membuat versi baru.' : null),
@@ -72,7 +74,7 @@ class PolaJamsTable
                     ->color('danger')
                     ->requiresConfirmation()
                     ->authorize('delete')
-                    ->visible(fn (PolaJam $record): bool => (int) $record->getAttribute('jumlah_pemakai') === 0)
+                    ->visible(fn (PolaJam $record): bool => (int) $record->getAttribute('jumlah_pemakai') + (int) $record->getAttribute('jumlah_pemakai_periode') === 0)
                     ->action(function (PolaJam $record): void {
                         try {
                             app(PolaJamService::class)->hapus(self::pelaku(), $record);

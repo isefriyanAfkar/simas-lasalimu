@@ -28,6 +28,7 @@ enum AksiAkademik: string
     case JamPelajaranDijadwalkan = 'jam_pelajaran_dijadwalkan';
     case JamPelajaranDiubah = 'jam_pelajaran_diubah';
     case JamPelajaranDibatalkan = 'jam_pelajaran_dibatalkan';
+    case PeriodeKhususHariDiubah = 'periode_khusus_hari_diubah';
 
     public function label(): string
     {
@@ -52,6 +53,7 @@ enum AksiAkademik: string
             self::JamPelajaranDijadwalkan => 'Jadwal jam pelajaran dijadwalkan',
             self::JamPelajaranDiubah => 'Jadwal jam pelajaran diubah',
             self::JamPelajaranDibatalkan => 'Jadwal jam pelajaran dibatalkan',
+            self::PeriodeKhususHariDiubah => 'Pola hari periode khusus diubah',
         };
     }
 }

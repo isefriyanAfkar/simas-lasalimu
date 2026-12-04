@@ -18,6 +18,7 @@ use App\Filament\Resources\KelompokMapelPilihans\KelompokMapelPilihanResource;
 use App\Filament\Resources\MataPelajarans\MataPelajaranResource;
 use App\Filament\Resources\PengecualianWaktuPresensis\PengecualianWaktuPresensiResource;
 use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
+use App\Filament\Resources\PeriodeKhususes\PeriodeKhususResource;
 use App\Filament\Resources\PolaJams\PolaJamResource;
 use App\Filament\Resources\PresensiHarians\PresensiHarianResource;
 use App\Filament\Resources\Ptks\PtkResource;
@@ -228,6 +229,7 @@ return [
             PenugasanMengajarResource::class,
             KelompokMapelPilihanResource::class,
             PolaJamResource::class,
+            PeriodeKhususResource::class,
             StatusKepegawaianResource::class,
             PtkResource::class,
             SiswaResource::class,

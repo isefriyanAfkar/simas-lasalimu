@@ -3,6 +3,8 @@
 namespace Tests\Feature\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\SumberJamPelajaran;
+use App\Domains\Academic\Models\HariPeriodeKhusus;
+use App\Domains\Academic\Models\PeriodeKhusus;
 use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Services\HariPelajaran;
@@ -143,6 +145,54 @@ class JamPelajaranTest extends TestCase
         $this->assertSame('Senin', $this->jamPelajaran()->untuk('2026-12-14')->nama);
     }
 
+    /**
+     * A period from Monday the 14th to Sunday the 20th: Monday Ramadan,
+     * Tuesday no lessons, the rest not shown.
+     *
+     * @return array<string, array{string, SumberJamPelajaran, string|null, int}>
+     */
+    public static function tanggalSekitarPeriode(): array
+    {
+        return [
+            'sebelum periode' => ['2026-12-07', SumberJamPelajaran::Mingguan, 'Senin', 7],
+            'hari pertama periode' => ['2026-12-14', SumberJamPelajaran::PeriodeKhusus, 'Ramadan', 1],
+            'tanpa pelajaran dalam periode' => ['2026-12-15', SumberJamPelajaran::PeriodeKhusus, 'Ramadan', 0],
+            'sesudah periode' => ['2026-12-21', SumberJamPelajaran::Mingguan, 'Senin', 7],
+        ];
+    }
+
+    #[DataProvider('tanggalSekitarPeriode')]
+    public function test_a_special_period_comes_before_the_weekly_schedule_and_ends_by_itself(string $tanggal, SumberJamPelajaran $sumber, ?string $nama, int $jumlah): void
+    {
+        $this->versi(Hari::Senin, '2026-11-02', $this->polaSenin());
+        $this->versi(Hari::Selasa, '2026-11-02', $this->pola('Reguler'));
+        $this->periode('2026-12-14', '2026-12-20', [1 => $this->pola('Ramadan')]);
+
+        $hari = $this->jamPelajaran()->untuk($tanggal);
+
+        $this->assertSame([$sumber, $nama, $jumlah], [$hari->sumber, $hari->nama, $hari->jumlahJamPelajaran()]);
+    }
+
+    public function test_a_holiday_comes_before_a_special_period(): void
+    {
+        $this->periode('2026-12-14', '2026-12-20', [1 => $this->pola('Ramadan')]);
+        HariLibur::factory()->create(['nama' => 'Hari Guru', 'tanggal_mulai' => '2026-12-14', 'tanggal_selesai' => '2026-12-14', 'kelompok' => KelompokPresensi::Ptk]);
+
+        $hari = $this->jamPelajaran()->untuk('2026-12-14');
+
+        $this->assertSame([SumberJamPelajaran::Libur, 'Hari Guru'], [$hari->sumber, $hari->nama]);
+    }
+
+    public function test_the_earliest_date_follows_the_first_slot_of_a_special_period(): void
+    {
+        $this->versi(Hari::Senin, '2026-11-02', $this->polaSenin());
+        $siang = app(PolaJamService::class)->buat($this->operator, ['nama' => 'Siang', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:45']]]);
+        $this->periode('2026-12-07', '2026-12-13', [1 => $siang]);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 07:30:00', 'Asia/Jakarta'));
+
+        $this->assertSame('2026-12-07', $this->jamPelajaran()->tanggalBerlakuTerawal());
+    }
+
     public function test_the_slot_times_are_moments_in_the_school_time_zone(): void
     {
         config(['app.timezone' => 'Asia/Makassar']);
@@ -234,6 +284,23 @@ class JamPelajaranTest extends TestCase
     private function versi(Hari $hari, string $berlakuMulai, ?PolaJam $pola): PolaJamMingguan
     {
         return PolaJamMingguan::query()->create(['hari' => $hari, 'berlaku_mulai' => $berlakuMulai, 'pola_jam_id' => $pola?->getKey()]);
+    }
+
+    /**
+     * A period stored directly as a fixture; the days not given have no
+     * lessons.
+     *
+     * @param  array<int, PolaJam>  $pola  day of the week (1..7) => pattern
+     */
+    private function periode(string $mulai, string $selesai, array $pola): PeriodeKhusus
+    {
+        $periode = PeriodeKhusus::query()->create(['nama' => 'Ramadan', 'tanggal_mulai' => $mulai, 'tanggal_selesai' => $selesai]);
+
+        foreach (Hari::cases() as $hari) {
+            HariPeriodeKhusus::query()->create(['periode_khusus_id' => $periode->getKey(), 'hari' => $hari, 'pola_jam_id' => ($pola[$hari->value] ?? null)?->getKey()]);
+        }
+
+        return $periode;
     }
 
     /**

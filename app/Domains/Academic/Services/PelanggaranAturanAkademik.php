@@ -199,9 +199,19 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("{$namaSiswa} sudah tidak aktif. Penempatannya menjadi riwayat dan tidak bisa dihapus.");
     }
 
-    public static function polaJamDipakai(string $namaPola, int $jumlahMingguan): self
+    public static function polaJamDipakai(string $namaPola, int $jumlahMingguan, int $jumlahPeriode): self
     {
-        return new self("Pola jam {$namaPola} dipakai oleh {$jumlahMingguan} jadwal mingguan, jadi tidak bisa dihapus.");
+        $pemakai = array_filter([
+            $jumlahMingguan > 0 ? "{$jumlahMingguan} jadwal mingguan" : null,
+            $jumlahPeriode > 0 ? "{$jumlahPeriode} periode khusus" : null,
+        ]);
+
+        return new self("Pola jam {$namaPola} dipakai oleh ".implode(' dan ', $pemakai).', jadi tidak bisa dihapus.');
+    }
+
+    public static function periodeKhususSudahBerlaku(): self
+    {
+        return new self('Periode khusus ini sudah mulai berlaku dan tidak bisa dihapus. Ubah tanggal selesainya kalau ingin mengakhirinya lebih cepat.');
     }
 
     public static function jadwalJamPelajaranSudahBerlaku(): self

@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Filament\Resources\PolaJams;
 
+use App\Domains\Academic\Models\HariPeriodeKhusus;
+use App\Domains\Academic\Models\PeriodeKhusus;
 use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\SlotPolaJam;
@@ -13,6 +15,7 @@ use App\Filament\Resources\PolaJams\Pages\CreatePolaJam;
 use App\Filament\Resources\PolaJams\Pages\EditPolaJam;
 use App\Filament\Resources\PolaJams\Pages\ListPolaJams;
 use App\Filament\Resources\PolaJams\PolaJamResource;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -182,6 +185,21 @@ class PolaJamResourceTest extends TestCase
             ->assertActionVisible(TestAction::make('hapus')->table($bebas));
     }
 
+    public function test_a_pattern_used_only_by_special_periods_is_locked_once_one_starts(): void
+    {
+        $this->actingAs($this->operator);
+        $berjalan = $this->pola('Ramadan', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+        $terjadwal = $this->pola('Ujian', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+        $this->periodeMemakai($berjalan, '2026-11-02');
+        $this->periodeMemakai($terjadwal, '2099-02-01');
+
+        Livewire::test(ListPolaJams::class)
+            ->assertTableColumnFormattedStateSet('status', 'Terkunci', $berjalan)
+            ->assertTableColumnFormattedStateSet('status', 'Bisa diubah', $terjadwal)
+            ->assertActionHidden(TestAction::make('hapus')->table($berjalan))
+            ->assertActionHidden(TestAction::make('hapus')->table($terjadwal));
+    }
+
     /**
      * The pattern was put to use in another window while this one had the
      * confirmation open: Filament reads the row again before the action
@@ -227,6 +245,18 @@ class PolaJamResourceTest extends TestCase
 
         Livewire::test(ListPolaJams::class)
             ->assertActionDoesNotExist(TestAction::make('delete')->table()->bulk());
+    }
+
+    /**
+     * A one-week period from $mulai whose Monday uses $pola, stored directly.
+     */
+    private function periodeMemakai(PolaJam $pola, string $mulai): void
+    {
+        $periode = PeriodeKhusus::query()->create(['nama' => 'Periode', 'tanggal_mulai' => $mulai, 'tanggal_selesai' => CarbonImmutable::parse($mulai)->addDays(6)->toDateString()]);
+
+        foreach (Hari::cases() as $hari) {
+            HariPeriodeKhusus::query()->create(['periode_khusus_id' => $periode->getKey(), 'hari' => $hari, 'pola_jam_id' => $hari === Hari::Senin ? $pola->getKey() : null]);
+        }
     }
 
     /**

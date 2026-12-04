@@ -4,6 +4,7 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisSlotJam;
+use App\Domains\Academic\Models\HariPeriodeKhusus;
 use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\SlotPolaJam;
@@ -37,16 +38,17 @@ use Illuminate\Validation\Validator as ValidatorInstance;
  * - salin makes a new pattern "Salinan <nama>" (numbered "(2)", "(3)" when
  *   taken, the source name shortened to stay within 50 characters) with the
  *   same slots, free to change
- * - the slots of a pattern used by a weekly version that has started (dated
- *   today or earlier) never change, so a past date keeps the times that
- *   held on it: copy it, change the copy and schedule that. Its name may
- *   still change, since a name changes no lesson time
+ * - the slots of a pattern used by a weekly version or a special period
+ *   that has started (dated today or earlier) never change, so a past date
+ *   keeps the times that held on it: copy it, change the copy and schedule
+ *   that. Its name may still change, since a name changes no lesson time
  * - hapus removes the pattern and its slots, only while no weekly version
- *   uses it, whatever its date; the message says how many do
+ *   and no special period uses it, whatever their dates; the message says
+ *   how many do
  *
- * Locks, in this order: the pattern (for update), then a locking count of
- * the weekly versions that use it, the same order PolaJamMingguanService
- * follows.
+ * Locks, in this order: the pattern (for update), then locking counts of
+ * the weekly versions and of the period days that use it, the same order
+ * PolaJamMingguanService and PeriodeKhususService follow.
  *
  * Logged: nama by the model's LogsActivity trait (log "akademik", with the
  * pattern's label kept for when it is deleted); every change of the slots
@@ -151,9 +153,10 @@ class PolaJamService
         DB::transaction(function () use ($polaJam): void {
             $terkunci = PolaJam::query()->lockForUpdate()->findOrFail($polaJam->getKey());
             $jumlahMingguan = PolaJamMingguan::query()->where('pola_jam_id', $terkunci->getKey())->sharedLock()->count();
+            $jumlahPeriode = HariPeriodeKhusus::query()->where('pola_jam_id', $terkunci->getKey())->sharedLock()->distinct()->count('periode_khusus_id');
 
-            if ($jumlahMingguan > 0) {
-                throw PelanggaranAturanAkademik::polaJamDipakai($terkunci->nama, $jumlahMingguan);
+            if ($jumlahMingguan > 0 || $jumlahPeriode > 0) {
+                throw PelanggaranAturanAkademik::polaJamDipakai($terkunci->nama, $jumlahMingguan, $jumlahPeriode);
             }
 
             SlotPolaJam::query()->where('pola_jam_id', $terkunci->getKey())->delete();
@@ -177,7 +180,14 @@ class PolaJamService
             ->sharedLock()
             ->count();
 
-        if ($dipakai > 0) {
+        $dipakaiPeriode = HariPeriodeKhusus::query()
+            ->join('periode_khusus', 'periode_khusus.id', '=', 'hari_periode_khusus.periode_khusus_id')
+            ->where('hari_periode_khusus.pola_jam_id', $polaJam->getKey())
+            ->whereDate('periode_khusus.tanggal_mulai', '<=', $this->waktuSekolah->hariIni())
+            ->sharedLock()
+            ->count();
+
+        if ($dipakai > 0 || $dipakaiPeriode > 0) {
             throw ValidationException::withMessages(['slot' => self::PESAN_TERKUNCI]);
         }
     }

@@ -52,6 +52,16 @@ class PolaJam extends Model
     }
 
     /**
+     * The days of special periods that use this pattern.
+     *
+     * @return HasMany<HariPeriodeKhusus, $this>
+     */
+    public function hariPeriode(): HasMany
+    {
+        return $this->hasMany(HariPeriodeKhusus::class);
+    }
+
+    /**
      * The slots in order, each with its lesson number: 1, 2, ... for the
      * slots of kind pelajaran, counted from the first slot; null for the
      * others.

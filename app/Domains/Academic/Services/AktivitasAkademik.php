@@ -6,6 +6,7 @@ use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Models\PeriodeKhusus;
 use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\Rombel;
@@ -67,11 +68,13 @@ final class AktivitasAkademik
      * teaching assignment, "MTK X-A Ganjil 2026/2027: Hafida, S.Pd.", or for a
      * group of a subject of kind pilihan, "BIO 1 BIO Ganjil 2026/2027", or for
      * a lesson time pattern, "Pola jam Senin", or for a version of the weekly
-     * lesson schedule, "Jam pelajaran Senin, mulai 2026-12-14".
+     * lesson schedule, "Jam pelajaran Senin, mulai 2026-12-14", or for a
+     * special period, "Periode khusus Ramadan (2027-02-08 s.d. 2027-03-09)".
      */
-    public static function label(TahunAjaran|Semester|MataPelajaran|Rombel|PenugasanMengajar|KelompokMapelPilihan|PolaJam|PolaJamMingguan $subject): string
+    public static function label(TahunAjaran|Semester|MataPelajaran|Rombel|PenugasanMengajar|KelompokMapelPilihan|PolaJam|PolaJamMingguan|PeriodeKhusus $subject): string
     {
         return match (true) {
+            $subject instanceof PeriodeKhusus => "Periode khusus {$subject->nama} ({$subject->tanggal_mulai->toDateString()} s.d. {$subject->tanggal_selesai->toDateString()})",
             $subject instanceof PolaJam => "Pola jam {$subject->nama}",
             $subject instanceof PolaJamMingguan => "Jam pelajaran {$subject->hari->label()}, mulai {$subject->berlaku_mulai->toDateString()}",
             $subject instanceof TahunAjaran => "TA {$subject->nama}",

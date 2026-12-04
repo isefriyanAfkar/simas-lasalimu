@@ -3,24 +3,33 @@
 namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\SumberJamPelajaran;
+use App\Domains\Academic\Models\HariPeriodeKhusus;
+use App\Domains\Academic\Models\PeriodeKhusus;
 use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Services\WaktuSekolah;
+use Carbon\CarbonImmutable;
 
 /**
  * The one way to read which lessons take place on a date and at what time.
  * In this order:
  * 1. a holiday of any kind (HariLiburPelajaran): no lessons;
- * 2. the weekly schedule (pola_jam_mingguan): the version of that day of
+ * 2. a special period covering that date (periode_khusus, both ends
+ *    included): the pattern its day of the week has in the period, or no
+ *    lessons when it has none. Periods never overlap
+ *    (PeriodeKhususService); after one ends the weekly schedule holds
+ *    again by itself;
+ * 3. the weekly schedule (pola_jam_mingguan): the version of that day of
  *    the week in force on that date, the latest whose berlaku_mulai is on
  *    or before it; its pattern's slots, or no lessons when the version has
  *    no pattern. A past date keeps the version that held on it;
- * 3. no version on or before that date: no lessons.
+ * 4. no version on or before that date: no lessons.
  * The lesson number (jam ke-) is counted from the slots of kind pelajaran
  * (PolaJam::slotBernomor); times are on the school's clock (WaktuSekolah).
- * Other modules never read pola_jam, slot_pola_jam or pola_jam_mingguan
- * themselves. Reads only; never locks.
+ * Other modules never read pola_jam, slot_pola_jam, pola_jam_mingguan,
+ * periode_khusus or hari_periode_khusus themselves. Reads only; never
+ * locks.
  */
 class JamPelajaran
 {
@@ -35,6 +44,22 @@ class JamPelajaran
 
         if ($libur !== null) {
             return new HariPelajaran($tanggal, SumberJamPelajaran::Libur, $libur, []);
+        }
+
+        $periode = PeriodeKhusus::query()
+            ->whereDate('tanggal_mulai', '<=', $tanggal)
+            ->whereDate('tanggal_selesai', '>=', $tanggal)
+            ->first();
+
+        if ($periode !== null) {
+            $polaPeriode = HariPeriodeKhusus::query()
+                ->with('polaJam.slot')
+                ->where('periode_khusus_id', $periode->getKey())
+                ->where('hari', Hari::dari($tanggal)->value)
+                ->first()
+                ?->polaJam;
+
+            return new HariPelajaran($tanggal, SumberJamPelajaran::PeriodeKhusus, $periode->nama, $polaPeriode === null ? [] : $this->slot($tanggal, $polaPeriode));
         }
 
         $versi = $this->versiMingguan(Hari::dari($tanggal), $tanggal);
@@ -98,6 +123,37 @@ class JamPelajaran
             ->map(fn (PolaJamMingguan $versi): int => (int) $versi->getKey())
             ->values()
             ->all();
+    }
+
+    /**
+     * The number of lessons the weekly schedule alone gives each date from
+     * $mulai to $selesai (Y-m-d => count), ignoring holidays and special
+     * periods: what a day "usually" has. Two queries, whatever the range.
+     *
+     * @return array<string, int>
+     */
+    public function jumlahPelajaranMingguan(string $mulai, string $selesai): array
+    {
+        $versi = PolaJamMingguan::query()
+            ->with('polaJam.slot')
+            ->whereDate('berlaku_mulai', '<=', $selesai)
+            ->orderByDesc('berlaku_mulai')
+            ->get()
+            ->groupBy(fn (PolaJamMingguan $satu): int => $satu->hari->value);
+
+        $hasil = [];
+
+        for ($tanggal = CarbonImmutable::parse($mulai); $tanggal->toDateString() <= $selesai; $tanggal = $tanggal->addDay()) {
+            $berlaku = $versi->get($tanggal->dayOfWeekIso)?->first(fn (PolaJamMingguan $satu): bool => $satu->berlaku_mulai->toDateString() <= $tanggal->toDateString());
+            $hasil[$tanggal->toDateString()] = $berlaku?->polaJam === null ? 0 : self::jumlahPelajaran($berlaku->polaJam);
+        }
+
+        return $hasil;
+    }
+
+    public static function jumlahPelajaran(PolaJam $polaJam): int
+    {
+        return count(array_filter($polaJam->slotBernomor(), fn (array $slot): bool => $slot['jamKe'] !== null));
     }
 
     /**

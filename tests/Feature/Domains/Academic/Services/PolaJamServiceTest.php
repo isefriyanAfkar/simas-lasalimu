@@ -3,6 +3,8 @@
 namespace Tests\Feature\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\JenisSlotJam;
+use App\Domains\Academic\Models\HariPeriodeKhusus;
+use App\Domains\Academic\Models\PeriodeKhusus;
 use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\SlotPolaJam;
@@ -373,6 +375,73 @@ class PolaJamServiceTest extends TestCase
 
         $this->assertNotNull($pola->fresh());
         $this->assertSame(1, SlotPolaJam::query()->count());
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function periodePemakai(): array
+    {
+        return [
+            'periode yang sudah mulai' => ['2026-12-01', true],
+            'periode mulai hari ini' => ['2026-12-07', true],
+            'periode terjadwal' => ['2026-12-14', false],
+        ];
+    }
+
+    #[DataProvider('periodePemakai')]
+    public function test_the_slots_of_a_pattern_used_by_a_started_period_cannot_change(string $mulai, bool $terkunci): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 06:00:00', 'Asia/Jakarta'));
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Ramadan', 'slot' => self::satuSlot()]);
+        $this->periodeMemakai($pola, $mulai);
+
+        try {
+            $this->service()->ubah($this->operator, $pola, ['nama' => 'Ramadan', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:15', 'selesai' => '08:00']]]);
+            $this->assertFalse($terkunci, 'Expected the slot change to be refused.');
+        } catch (ValidationException $exception) {
+            $this->assertTrue($terkunci, 'Errors: '.json_encode($exception->errors()));
+            $this->assertSame(['slot' => [PolaJamService::PESAN_TERKUNCI]], $exception->errors());
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
+    }
+
+    public function test_the_deletion_message_names_both_kinds_of_use(): void
+    {
+        $pola = $this->service()->buat($this->operator, ['nama' => 'Ramadan', 'slot' => self::satuSlot()]);
+        $this->periodeMemakai($pola, '2099-02-01');
+
+        try {
+            $this->service()->hapus($this->operator, $pola);
+            $this->fail('Expected the deletion to be refused.');
+        } catch (PelanggaranAturanAkademik $exception) {
+            $this->assertSame('Pola jam Ramadan dipakai oleh 1 periode khusus, jadi tidak bisa dihapus.', $exception->getMessage());
+        }
+
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2099-01-05', 'pola_jam_id' => $pola->getKey()]);
+
+        try {
+            $this->service()->hapus($this->operator, $pola);
+            $this->fail('Expected the deletion to be refused.');
+        } catch (PelanggaranAturanAkademik $exception) {
+            $this->assertSame('Pola jam Ramadan dipakai oleh 1 jadwal mingguan dan 1 periode khusus, jadi tidak bisa dihapus.', $exception->getMessage());
+        }
+
+        $this->assertNotNull($pola->fresh());
+    }
+
+    /**
+     * A period of one week from $mulai whose Monday uses $pola, stored
+     * directly as a fixture.
+     */
+    private function periodeMemakai(PolaJam $pola, string $mulai): void
+    {
+        $periode = PeriodeKhusus::query()->create(['nama' => 'Ramadan', 'tanggal_mulai' => $mulai, 'tanggal_selesai' => CarbonImmutable::parse($mulai)->addDays(6)->toDateString()]);
+
+        foreach (Hari::cases() as $hari) {
+            HariPeriodeKhusus::query()->create(['periode_khusus_id' => $periode->getKey(), 'hari' => $hari, 'pola_jam_id' => $hari === Hari::Senin ? $pola->getKey() : null]);
+        }
     }
 
     /**

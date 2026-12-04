@@ -153,7 +153,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   PHPUnit, Pint. Jangan menambah paket tanpa persetujuan.
 - Lingkup saat ini: Foundation (pengguna, role, pengaturan, audit),
   Academic (tahun ajaran, semester, kelas, rombel, mapel, penugasan guru,
-  pola jam pelajaran dan jadwal mingguannya),
+  pola jam pelajaran, jadwal mingguannya, dan periode khusus),
   People (guru, siswa, wali murid), dan Attendance (presensi gerbang masuk
   dan pulang: jadwal, kalender, kartu, scan, rekap harian, laporan). Jangan
   membuat tabel atau kode untuk presensi kegiatan, presensi kelas, jurnal,
@@ -203,12 +203,14 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   dan modul lain.
 - Jam pelajaran pada suatu tanggal (jam ke berapa berlangsung pukul
   berapa, dan apakah hari itu ada pelajaran) tidak pernah di-query sendiri
-  dari pola_jam, slot_pola_jam, atau pola_jam_mingguan, dan jam ke- tidak
-  pernah dihitung sendiri. Selalu baca lewat
-  App\Domains\Academic\Services\JamPelajaran (untuk, hariIni). Urutannya
-  ditentukan di sana: hari libur apa pun (lewat kontrak HariLiburPelajaran
-  yang diisi Attendance), lalu jadwal mingguan. Menulis pola jam hanya
-  lewat PolaJamService, jadwal mingguan hanya lewat PolaJamMingguanService.
+  dari pola_jam, slot_pola_jam, pola_jam_mingguan, periode_khusus, atau
+  hari_periode_khusus, dan jam ke- tidak pernah dihitung sendiri. Selalu
+  baca lewat App\Domains\Academic\Services\JamPelajaran (untuk, hariIni).
+  Urutannya ditentukan di sana: hari libur apa pun (lewat kontrak
+  HariLiburPelajaran yang diisi Attendance), lalu periode khusus, lalu
+  jadwal mingguan. Menulis pola jam hanya lewat PolaJamService, jadwal
+  mingguan hanya lewat PolaJamMingguanService, periode khusus hanya lewat
+  PeriodeKhususService.
   Berlaku untuk roster, jurnal kelas, presensi kelas, dan modul lain.
 - Presensi gerbang (rekap harian per rombel dan per PTK, rekap rentang
   tanggal per orang dan per rombel) tidak pernah di-query sendiri dari

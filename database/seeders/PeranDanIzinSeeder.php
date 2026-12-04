@@ -16,7 +16,7 @@ use Spatie\Permission\PermissionRegistrar;
  * The operator role receives ViewAny, View and Update:User (Kelola Pengguna,
  * fenced by UserService::canManageAccount: never an account holding
  * super_admin or operator) and ViewNik:User, but no Create:User; every TahunAjaran and Rombel permission except Delete, and
- * every MataPelajaran, PenugasanMengajar, KelompokMapelPilihan, PolaJam, Ptk, Siswa and WaliMurid permission,
+ * every MataPelajaran, PenugasanMengajar, KelompokMapelPilihan, PolaJam, PeriodeKhusus, Ptk, Siswa and WaliMurid permission,
  * and every attendance calendar permission (WaktuPresensi, HariLibur,
  * PengecualianWaktuPresensi), and every permission of Petugas Presensi.
  * Petugas Presensi holds PETUGAS_PRESENSI_PERMISSIONS only, Perangkat
@@ -110,6 +110,20 @@ class PeranDanIzinSeeder extends Seeder
         'Create:PolaJam',
         'Update:PolaJam',
         'Delete:PolaJam',
+    ];
+
+    /**
+     * Special periods of the lesson schedule (Periode Khusus); the operator
+     * gets every one.
+     *
+     * @var list<string>
+     */
+    public const array PERIODE_KHUSUS_PERMISSIONS = [
+        'ViewAny:PeriodeKhusus',
+        'View:PeriodeKhusus',
+        'Create:PeriodeKhusus',
+        'Update:PeriodeKhusus',
+        'Delete:PeriodeKhusus',
     ];
 
     /**
@@ -254,6 +268,7 @@ class PeranDanIzinSeeder extends Seeder
         ...self::PENUGASAN_MENGAJAR_PERMISSIONS,
         ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS,
         ...self::POLA_JAM_PERMISSIONS,
+        ...self::PERIODE_KHUSUS_PERMISSIONS,
         ...self::WAKTU_PRESENSI_PERMISSIONS,
         ...self::HARI_LIBUR_PERMISSIONS,
         ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS,
@@ -268,7 +283,7 @@ class PeranDanIzinSeeder extends Seeder
             Role::findOrCreate($peran->value, 'web');
         }
 
-        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::POLA_JAM_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS, ...self::PETUGAS_PRESENSI_PERMISSIONS] as $permission) {
+        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::POLA_JAM_PERMISSIONS, ...self::PERIODE_KHUSUS_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS, ...self::PETUGAS_PRESENSI_PERMISSIONS] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }
 

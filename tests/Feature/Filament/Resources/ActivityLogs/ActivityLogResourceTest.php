@@ -6,6 +6,7 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Services\MataPelajaranService;
 use App\Domains\Academic\Services\PenempatanRombelService;
+use App\Domains\Academic\Services\PeriodeKhususService;
 use App\Domains\Academic\Services\PolaJamMingguanService;
 use App\Domains\Academic\Services\PolaJamService;
 use App\Domains\Academic\Services\RombelService;
@@ -238,6 +239,29 @@ class ActivityLogResourceTest extends TestCase
             ->assertTableColumnStateSet('rincian', 'pola: Tidak ada pelajaran → Senin', $dijadwalkan)
             ->assertTableColumnStateSet('objek', 'Jam pelajaran Senin, mulai 2099-01-05', $dibatalkan)
             ->assertTableColumnStateSet('rincian', 'pola: Senin', $dibatalkan);
+    }
+
+    public function test_special_period_entries_name_the_period_and_list_its_days(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin);
+        $ramadan = app(PolaJamService::class)->buat($superAdmin, ['nama' => 'Ramadan', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]]);
+        app(PeriodeKhususService::class)->buat($superAdmin, [
+            'nama' => 'Ramadan',
+            'tanggal_mulai' => '2099-02-02',
+            'tanggal_selesai' => '2099-03-03',
+            'hari' => [1 => $ramadan->getKey(), 2 => null, 3 => null, 4 => null, 5 => null, 6 => null, 7 => null],
+            'konfirmasi' => true,
+        ]);
+
+        $dibuat = Activity::query()->where('event', 'created')->where('log_name', 'akademik')->latest('id')->firstOrFail();
+        $hari = Activity::query()->where('event', 'periode_khusus_hari_diubah')->sole();
+
+        Livewire::test(ListActivityLogs::class)
+            ->assertTableColumnStateSet('objek', 'Periode khusus Ramadan (2099-02-02 s.d. 2099-03-03)', $dibuat)
+            ->assertTableColumnFormattedStateSet('event', 'Periode khusus dibuat', $dibuat)
+            ->assertTableColumnFormattedStateSet('event', 'Pola hari periode khusus diubah', $hari)
+            ->assertTableColumnStateSet('rincian', 'hari: — → Senin: Ramadan, Selasa: Tidak ada pelajaran, Rabu: Tidak ada pelajaran, Kamis: Tidak ada pelajaran, Jumat: Tidak ada pelajaran, Sabtu: Tidak ada pelajaran, Minggu: Tidak ada pelajaran', $hari);
     }
 
     public function test_rombel_entries_name_the_rombel_and_its_school_year(): void
