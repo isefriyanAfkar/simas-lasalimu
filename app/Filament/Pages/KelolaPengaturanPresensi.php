@@ -204,6 +204,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                             throw GalatValidasi::prefix($exception, 'mountedActions.'.($action->getNestingIndex() ?? 0).'.data');
                         }
 
+                        $this->idVersiBerlaku = null;
                         Notification::make()->success()->title("Waktu presensi {$record->kelompok->label()}, {$record->hari->label()} dijadwalkan mulai {$data['berlaku_mulai']}")->send();
                     }),
                 Action::make('batalkan')
@@ -223,6 +224,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                             return;
                         }
 
+                        $this->idVersiBerlaku = null;
                         Notification::make()->success()->title("Jadwal waktu presensi {$record->kelompok->label()}, {$record->hari->label()} dibatalkan")->send();
                     }),
             ]);
@@ -231,7 +233,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
     /**
      * Berlaku when the version is the one in force today, Terjadwal when it
      * starts after today, else Lama. The versions in force today are read
-     * once per request.
+     * once per request, and again after Ubah or Batalkan changed them.
      */
     private function status(WaktuPresensi $record): string
     {

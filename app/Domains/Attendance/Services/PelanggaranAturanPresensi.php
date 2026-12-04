@@ -19,4 +19,9 @@ class PelanggaranAturanPresensi extends RuntimeException
     {
         return new self('Versi ini sudah berlaku, jadi tidak bisa dibatalkan. Jadwalkan waktu baru kalau perlu diubah.');
     }
+
+    public static function jadwalSudahDibatalkan(): self
+    {
+        return new self('Jadwal ini sudah dibatalkan.');
+    }
 }

@@ -34,9 +34,11 @@ use Illuminate\Validation\ValidationException;
  *
  * batalkan removes a version whose date is after today (status Terjadwal).
  *
- * The versions of that group and day are locked while one is written or
- * removed. Changes are logged by the model's LogsActivity trait (log
- * "presensi"), a cancellation as "Jadwal waktu presensi dibatalkan".
+ * ubah locks every version of that group and day while it writes one;
+ * batalkan locks only the version it removes (ubah, locking them all,
+ * still waits for it). Changes are logged by the model's LogsActivity
+ * trait (log "presensi"), a cancellation as "Jadwal waktu presensi
+ * dibatalkan".
  */
 class WaktuPresensiService
 {
@@ -109,14 +111,19 @@ class WaktuPresensiService
     }
 
     /**
-     * Remove a version that has not started (its date is after today).
+     * Remove a version that has not started (its date is after today). One
+     * already removed (another tab cancelled it first) is reported as such.
      *
      * @throws PelanggaranAturanPresensi
      */
     public function batalkan(WaktuPresensi $versi): void
     {
         DB::transaction(function () use ($versi): void {
-            $terkunci = WaktuPresensi::query()->lockForUpdate()->findOrFail($versi->getKey());
+            $terkunci = WaktuPresensi::query()->lockForUpdate()->find($versi->getKey());
+
+            if ($terkunci === null) {
+                throw PelanggaranAturanPresensi::jadwalSudahDibatalkan();
+            }
 
             if ($terkunci->berlaku_mulai === null || $terkunci->berlaku_mulai->toDateString() <= $this->waktuSekolah->hariIni()) {
                 throw PelanggaranAturanPresensi::versiSudahBerlaku();

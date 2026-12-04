@@ -78,6 +78,27 @@ class PengaturanPresensiPageTest extends TestCase
     }
 
     /**
+     * Tuesday 05:00, before arrival opens: a version for today is in force at
+     * once, and the list shows it as Berlaku (and the old one as Lama) right
+     * after saving, in the same request.
+     */
+    public function test_a_version_saved_for_today_shows_as_in_force_at_once(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:00:00', 'Asia/Makassar'));
+        $this->actingAs(User::factory()->operator()->create());
+        $selasa = WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Selasa->value)->sole();
+
+        $halaman = Livewire::test(KelolaPengaturanPresensi::class)
+            ->callAction(TestAction::make('ubah')->table($selasa), ['hari_sekolah' => true, 'mulai_masuk' => '06:30', 'batas_masuk' => '07:30', 'mulai_pulang' => '14:00', 'batas_pulang' => '17:00', 'berlaku_mulai' => '2026-12-01'])
+            ->assertHasNoFormErrors();
+
+        $baru = WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Selasa->value)->whereNotNull('berlaku_mulai')->sole();
+        $halaman->assertTableColumnFormattedStateSet('status', 'Berlaku', $baru)
+            ->assertTableColumnFormattedStateSet('status', 'Lama', $selasa);
+        CarbonImmutable::setTestNow();
+    }
+
+    /**
      * Before arrival opens today could still be chosen, but the form
      * always suggests tomorrow.
      */

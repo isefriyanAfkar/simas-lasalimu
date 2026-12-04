@@ -16,8 +16,10 @@ use Spatie\Activitylog\Support\LogOptions;
 /**
  * One version of the attendance times of one group on one day of the week,
  * in force from berlaku_mulai (null: from the start; the 14 first versions
- * come from their migration). Written only through WaktuPresensiService:
- * never deleted, and never changed once in force. Which version holds on a
+ * come from their migration). Written only through WaktuPresensiService.
+ * A version whose date has come is never changed or deleted; one dated
+ * after today (Terjadwal) may still be changed, or removed with batalkan.
+ * Which version holds on a
  * date is read through JadwalPresensi. Times are "HH:MM:SS" strings on the
  * school's clock; on a day that is not a school day they are all null.
  *

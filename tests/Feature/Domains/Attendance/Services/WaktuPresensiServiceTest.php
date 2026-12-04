@@ -185,6 +185,23 @@ class WaktuPresensiServiceTest extends TestCase
         $this->assertTrue($log->causer->is($operator));
     }
 
+    /**
+     * Cancelled meanwhile in another tab: the second cancel gets a clear
+     * message (shown as a notification), not an error page.
+     */
+    public function test_cancelling_a_version_already_cancelled_says_so(): void
+    {
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Senin), [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-07']);
+        $this->service()->batalkan($baru);
+
+        try {
+            $this->service()->batalkan($baru);
+            $this->fail('No message for a version already cancelled.');
+        } catch (PelanggaranAturanPresensi $exception) {
+            $this->assertSame('Jadwal ini sudah dibatalkan.', $exception->getMessage());
+        }
+    }
+
     public function test_a_version_already_in_force_or_starting_today_cannot_be_cancelled(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:00:00', 'Asia/Makassar'));
