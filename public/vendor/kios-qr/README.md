@@ -19,6 +19,7 @@ setiap kali dependensi diperbarui (lihat "Pemeliharaan" di
 | `LICENSE` | paket `barcode-detector` dan `zxing-wasm` (teksnya identik), MIT | | `fb506e4ade12d7a9efa67c9d76a9a28c8e15d347ca49a69e48e29b40b34ad2ab` |
 | `LICENSE-zxing-cpp` | `https://raw.githubusercontent.com/zxing-cpp/zxing-cpp/f66b8ab4909e2ce33a1dc68add372e8d2ef99007/LICENSE`, Apache-2.0 | commit `f66b8ab` | `c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08` |
 | `LICENSE-zxing-wasm-cpp` | `https://raw.githubusercontent.com/Sec-ant/zxing-wasm/v3.1.8/src/cpp/LICENSE`, Apache-2.0 | v3.1.8 | `80caa1dd3fca8e626335ca3b936c97b71463241718f77d51589727a8cfd9b41b` |
+| `LICENSE-libzueci` | disusun dari `core/src/libzueci` zxing-cpp di commit `f66b8ab` (lihat "Lisensi"), BSD-3-Clause dan pemberitahuan MIT Hoehrmann | commit `f66b8ab` | `8ba01d36c5f5786811eb7f92f19756e620a55b7a149216eab6edfa733a15c766` |
 
 `tests/Feature/Filament/Pages/KiosPresensiPageTest.php` memeriksa bahwa
 setiap file di atas ada dengan sha256 yang sama.
@@ -51,8 +52,20 @@ setiap file di atas ada dengan sha256 yang sama.
   (`LICENSE-zxing-cpp`).
 - `src/cpp/ZXingWasm.cpp` dari zxing-wasm, yang juga ada di dalam `.wasm`:
   Apache-2.0 (`LICENSE-zxing-wasm-cpp`).
-- zint (BSD-3) hanya ada di build *writer* zxing-wasm, yang tidak dipakai di
-  sini.
+- libzueci (konversi ECI, bagian dari zxing-cpp di `core/src/libzueci`), yang
+  ikut dikompilasi ke dalam `.wasm`: BSD-3-Clause, dan di `zueci.c` ada
+  pengurai UTF-8 dengan pemberitahuan MIT dari Bjoern Hoehrmann
+  (`LICENSE-libzueci`). Di commit itu sumbernya hanya membawa penanda
+  `SPDX-License-Identifier: BSD-3-Clause` dan baris hak cipta, tanpa file
+  lisensi tersendiri, jadi `LICENSE-libzueci` disusun dari baris hak cipta
+  itu, teks BSD-3-Clause dari SPDX, dan pemberitahuan Hoehrmann apa adanya.
+  libzueci ikut di build *reader* karena `core/CMakeLists.txt` memasukkannya
+  saat `ZXING_READERS` dan `ZXING_ENABLE_UNICODE` (bawaannya ON) menyala.
+- Daftar di atas disusun dari `CMakeLists.txt` zxing-cpp di commit itu dan
+  dari `src/cpp/CMakeLists.txt` zxing-wasm v3.1.8 (build *reader*:
+  `ZXING_READERS` ON, `ZXING_WRITERS` OFF). zint (BSD-3) hanya ikut saat
+  *writer* baru menyala, jadi tidak ada di file *reader* ini. Saat
+  memperbarui, susun ulang daftar ini dari kedua file itu.
 
 ## Cara memakai
 
@@ -80,7 +93,10 @@ Server harus melayani file `.wasm` dengan `Content-Type: application/wasm`
 5. Pastikan sha256 file `.wasm` sama dengan `ZXING_WASM_SHA256` di dalam file
    IIFE yang baru.
 6. Ambil ulang teks lisensi zxing-cpp dari commit `ZXING_CPP_COMMIT` yang
-   baru, dan lisensi `src/cpp` zxing-wasm dari tag versi yang baru.
+   baru, lisensi `src/cpp` zxing-wasm dari tag versi yang baru, dan baris hak
+   cipta libzueci (`core/src/libzueci`) dari commit yang sama. Periksa lagi
+   di kedua `CMakeLists.txt` pustaka pihak ketiga apa saja yang ikut di build
+   *reader* (lihat "Lisensi").
 7. Perbarui tabel di README ini, konstanta nama file di `kamera.blade.php`,
    dan sha256 di `KiosPresensiPageTest`.
 8. Jalankan uji manual kamera di `docs/uji-manual-kios.md`.

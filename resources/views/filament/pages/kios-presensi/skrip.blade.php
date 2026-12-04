@@ -51,8 +51,12 @@
      * in the browser console during manual tests.
      *
      * Focus: the hidden field takes the focus back every second, after it
-     * loses it, and after every scan, so the reader always types into it;
-     * except while the camera list (data-kios-tetap-fokus) is in use.
+     * loses it, and after every scan, so the reader always types into it.
+     * The camera list (data-kios-tetap-fokus) may keep the focus while
+     * someone is choosing, at most TAHAN_FOKUS_MS (10 s); after a camera is
+     * chosen the focus goes back at once. A card read while the list has the
+     * focus is lost, so choose the camera when nobody is in line. The field
+     * asks for no on-screen keyboard (inputmode="none").
      *
      * Camera: merged in from kamera.blade.php (window.kiosKamera); a code
      * read by the camera goes into the same queue through masukkan().
@@ -62,6 +66,7 @@
         const TAMPIL_MS = 6000;
         const TAMPIL_MIN_MS = 1500;
         const JEDA_SINKRON_MS = 2000;
+        const TAHAN_FOKUS_MS = 10000;
         const NADA = {
             diterima: { frekuensi: [880, 1320], bentuk: 'sine' },
             ganda: { frekuensi: [660], bentuk: 'sine' },
@@ -82,6 +87,7 @@
             selisihMs: 0,
             zona: undefined,
             sinkronTerakhir: 0,
+            tertahanSejak: null,
 
             mulai() {
                 try {
@@ -141,12 +147,25 @@
                 this.fokus();
             },
 
-            fokus() {
-                if (document.activeElement?.closest?.('[data-kios-tetap-fokus]')) {
-                    return;
+            /**
+             * Gives the focus back to the hidden field. The camera list
+             * (data-kios-tetap-fokus) may keep it for TAHAN_FOKUS_MS while
+             * someone is choosing, unless `paksa` (a camera was just chosen).
+             */
+            fokus(paksa = false) {
+                const aktif = document.activeElement;
+
+                if (! paksa && aktif?.closest?.('[data-kios-tetap-fokus]')) {
+                    this.tertahanSejak ??= Date.now();
+
+                    if (Date.now() - this.tertahanSejak < TAHAN_FOKUS_MS) {
+                        return;
+                    }
                 }
 
-                if (document.activeElement !== this.$refs.kode) {
+                this.tertahanSejak = null;
+
+                if (aktif !== this.$refs.kode) {
                     this.$refs.kode.focus();
                 }
             },

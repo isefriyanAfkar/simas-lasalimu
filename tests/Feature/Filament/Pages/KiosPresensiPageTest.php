@@ -22,6 +22,8 @@ use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
+use ReflectionMethod;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -250,20 +252,49 @@ class KiosPresensiPageTest extends TestCase
             ->assertSet('waktuServerMs', 1796089590000);
     }
 
+    /**
+     * Every public method of a Livewire page can be called from the browser.
+     * The kiosk has only pindai (a card or QR reading) and tetapHidup besides
+     * canAccess and mount: no manual entry.
+     */
     public function test_the_kiosk_points_a_forgotten_card_to_presensi_harian_and_takes_no_manual_entry(): void
     {
         $this->actingAs($this->perangkat)
             ->get(KiosPresensi::getUrl())
             ->assertOk()
-            ->assertSeeText('Kartu ketinggalan? Catat lewat Presensi Harian dengan akun Anda.')
-            ->assertDontSee('catatManual');
+            ->assertSeeText('Kartu ketinggalan? Catat lewat Presensi Harian dengan akun Anda.');
+
+        $metodePublik = collect((new ReflectionClass(KiosPresensi::class))->getMethods(ReflectionMethod::IS_PUBLIC))
+            ->filter(fn (ReflectionMethod $metode): bool => $metode->getDeclaringClass()->getName() === KiosPresensi::class)
+            ->map(fn (ReflectionMethod $metode): string => $metode->getName())
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame(['canAccess', 'mount', 'pindai', 'tetapHidup'], $metodePublik);
+    }
+
+    /**
+     * The hidden field takes what the readers type; on a phone, inputmode
+     * "none" keeps the on-screen keyboard from covering the kiosk when the
+     * field takes the focus (checked by hand, K13).
+     */
+    public function test_the_hidden_card_field_asks_for_no_on_screen_keyboard(): void
+    {
+        $halaman = $this->actingAs($this->perangkat)
+            ->get(KiosPresensi::getUrl())
+            ->assertOk();
+
+        $this->assertSame(1, preg_match('/<input\b[^>]*x-ref="kode".*?\/>/s', (string) $halaman->getContent(), $kolom));
+        $this->assertStringContainsString('inputmode="none"', $kolom[0]);
     }
 
     /**
      * The QR reader for the camera is served by this server, never a CDN:
      * the barcode-detector 3.2.5 ponyfill (IIFE) and the zxing-wasm 3.1.8
      * reader it was built for, with the sha256 written in
-     * public/vendor/kios-qr/README.md.
+     * public/vendor/kios-qr/README.md, and every script of the page comes
+     * from this server.
      */
     public function test_the_qr_reader_comes_from_this_server_with_its_checked_files(): void
     {
@@ -273,6 +304,7 @@ class KiosPresensiPageTest extends TestCase
             'LICENSE' => 'fb506e4ade12d7a9efa67c9d76a9a28c8e15d347ca49a69e48e29b40b34ad2ab',
             'LICENSE-zxing-cpp' => 'c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08',
             'LICENSE-zxing-wasm-cpp' => '80caa1dd3fca8e626335ca3b936c97b71463241718f77d51589727a8cfd9b41b',
+            'LICENSE-libzueci' => '8ba01d36c5f5786811eb7f92f19756e620a55b7a149216eab6edfa733a15c766',
         ];
 
         foreach ($berkas as $nama => $sha256) {
@@ -280,13 +312,18 @@ class KiosPresensiPageTest extends TestCase
             $this->assertSame($sha256, hash_file('sha256', public_path("vendor/kios-qr/{$nama}")), $nama);
         }
 
-        $this->actingAs($this->perangkat)
+        $halaman = $this->actingAs($this->perangkat)
             ->get(KiosPresensi::getUrl())
             ->assertOk()
             ->assertSee(asset('vendor/kios-qr/barcode-detector-3.2.5.ponyfill.iife.js'), false)
-            ->assertSee(asset('vendor/kios-qr/zxing-wasm-3.1.8.reader.wasm'), false)
-            ->assertDontSee('jsdelivr', false)
-            ->assertDontSee('unpkg', false);
+            ->assertSee(asset('vendor/kios-qr/zxing-wasm-3.1.8.reader.wasm'), false);
+
+        preg_match_all('/<script\b[^>]*\bsrc="([^"]+)"/i', (string) $halaman->getContent(), $skrip);
+        $this->assertNotEmpty($skrip[1]);
+
+        foreach ($skrip[1] as $sumber) {
+            $this->assertStringStartsWith(url('/').'/', html_entity_decode($sumber), $sumber);
+        }
     }
 
     public function test_the_page_keeps_polling_while_hidden(): void

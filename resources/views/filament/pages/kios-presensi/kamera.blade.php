@@ -10,7 +10,8 @@
      * kiosPresensi() (window.kiosKamera(sumber), sumber.wasm = URL of the
      * zxing-wasm reader on this server).
      *
-     * One button, "Nyalakan kamera" / "Matikan kamera"; no modes. While the
+     * One button: "Nyalakan kamera" while the camera is off, "Matikan kamera"
+     * while it is loading, on, or showing an error; no modes. While the
      * camera is on it reads QR codes AT THE SAME TIME as the keyboard field,
      * so RFID readers and USB QR scanners keep working; a code read by the
      * camera goes into the same queue (masukkan) as a typed one.
@@ -23,6 +24,15 @@
      * WebAssembly, script not loaded) the camera stays off with a clear
      * message: it never looks "on" without reading. Five failed reads in a
      * row also turn it off with a message.
+     *
+     * One start at a time: every start and every stop takes a new number
+     * (sesi). A start that is overtaken while it waits (for the reader, the
+     * camera, or the video; for example "Matikan" then "Nyalakan" pressed
+     * quickly while the .wasm is still loading, or the page hidden and shown
+     * again) stops the camera tracks it got itself and changes nothing else,
+     * so in the end exactly one stream is live when the camera is on and none
+     * when it is off. A frame read that ends after the camera was turned off
+     * or restarted is dropped, never queued.
      *
      * Reading rate: BACA_PER_DETIK = 5, one frame every 200 ms, never two at
      * once. A card held still in front of the lens is read within about
@@ -47,10 +57,15 @@
      * storage cannot be used the kiosk works with the default "off".
      * The camera list shows when there is more than one camera; the back
      * camera (facingMode environment) is asked for when none was chosen.
+     * Choosing another camera while one is loading or on restarts with the
+     * new one; afterwards the focus goes back to the card field (see
+     * kiosPresensi's fokus).
      *
      * Messages instead of a camera, while the keyboard keeps working: not
      * https (camera needs a secure page), permission refused, no camera,
-     * camera busy in another app, reader failed to load.
+     * camera busy in another app, reader failed to load, any other failure.
+     * "Matikan kamera" clears the message and saves "off", so it does not
+     * come back on the next load.
      */
     window.kiosKamera = function (sumber) {
         const BACA_PER_DETIK = 5;
@@ -60,18 +75,20 @@
         const LUPAKAN_MS = 60000;
         const GAGAL_BERTURUT_MAKS = 5;
         const KUNCI = 'kios-kamera';
+        const TETAP = 'Kartu dan pemindai tetap bisa dipakai.';
         const PESAN = {
-            bukanHttps: 'Kamera hanya bisa dipakai di alamat https://. Kartu dan pemindai tetap bisa dipakai.',
-            pembaca: 'Pembaca QR gagal dimuat dari server, jadi kamera tidak dinyalakan. Kartu dan pemindai tetap bisa dipakai. Hubungi operator.',
-            izin: 'Izin kamera ditolak. Izinkan kamera untuk situs ini di pengaturan browser, lalu tekan Nyalakan kamera lagi.',
-            tidakAda: 'Kamera tidak ditemukan.',
-            sibuk: 'Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu, lalu tekan Nyalakan kamera lagi.',
-            lain: 'Kamera tidak bisa dinyalakan. Kartu dan pemindai tetap bisa dipakai.',
-            berhenti: 'Pembaca QR berhenti bekerja, jadi kamera dimatikan. Tekan Nyalakan kamera untuk mencoba lagi.',
+            bukanHttps: `Kamera hanya bisa dipakai di alamat https://. ${TETAP}`,
+            pembaca: `Pembaca QR gagal dimuat dari server, jadi kamera tidak dinyalakan. ${TETAP} Hubungi operator.`,
+            izin: `Izin kamera ditolak. Izinkan kamera untuk situs ini di pengaturan browser, lalu tekan Nyalakan kamera lagi. ${TETAP}`,
+            tidakAda: `Kamera tidak ditemukan. ${TETAP}`,
+            sibuk: `Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu, lalu tekan Nyalakan kamera lagi. ${TETAP}`,
+            lain: `Kamera tidak bisa dinyalakan. ${TETAP}`,
+            berhenti: `Pembaca QR berhenti bekerja, jadi kamera dimatikan. Tekan Nyalakan kamera untuk mencoba lagi. ${TETAP}`,
         };
 
         // Kept outside Alpine's reactive state: a MediaStream or the detector
         // must not be wrapped in a reactive proxy.
+        let sesi = 0;
         let aliran = null;
         let detektor = null;
         let persiapan = null;
@@ -79,6 +96,8 @@
         let membaca = false;
         let gagalBerturut = 0;
         const kodeTerlihat = new Map();
+
+        const hentikanTrack = (aliranIni) => aliranIni?.getTracks().forEach((track) => track.stop());
 
         const bacaPilihan = () => {
             try {
@@ -144,14 +163,14 @@
             },
 
             tombolKamera() {
-                if (this.kamera.status === 'menyala' || this.kamera.status === 'memuat') {
+                if (this.kamera.status === 'mati') {
+                    simpanPilihan({ nyala: true, kamera: this.kamera.dipilih });
+                    this.nyalakanKamera();
+                } else {
                     simpanPilihan({ nyala: false, kamera: this.kamera.dipilih });
                     this.hentikanAliran();
                     this.kamera.status = 'mati';
                     this.kamera.pesan = null;
-                } else {
-                    simpanPilihan({ nyala: true, kamera: this.kamera.dipilih });
-                    this.nyalakanKamera();
                 }
 
                 this.fokus();
@@ -161,13 +180,13 @@
                 this.kamera.dipilih = id;
                 simpanPilihan({ nyala: bacaPilihan().nyala, kamera: id });
 
-                if (this.kamera.status === 'menyala') {
+                if (this.kamera.status === 'menyala' || this.kamera.status === 'memuat') {
                     this.hentikanAliran();
                     this.kamera.status = 'mati';
                     this.nyalakanKamera();
                 }
 
-                this.fokus();
+                this.fokus(true);
             },
 
             async nyalakanKamera() {
@@ -175,41 +194,57 @@
                     return;
                 }
 
+                this.hentikanAliran();
+                const nomor = sesi;
                 this.kamera.status = 'memuat';
                 this.kamera.pesan = null;
 
                 if (! window.isSecureContext || ! navigator.mediaDevices?.getUserMedia) {
-                    return this.kameraGagal(PESAN.bukanHttps);
+                    return this.kameraGagal(PESAN.bukanHttps, nomor);
                 }
 
                 try {
                     await siapkanPembaca();
                 } catch (e) {
-                    return this.kameraGagal(PESAN.pembaca);
+                    return this.kameraGagal(PESAN.pembaca, nomor);
                 }
+
+                if (nomor !== sesi) {
+                    return;
+                }
+
+                let milikSesi;
 
                 try {
-                    aliran = await this.mintaKamera(this.kamera.dipilih);
+                    milikSesi = await this.mintaKamera(this.kamera.dipilih);
                 } catch (e) {
-                    return this.kameraGagal(this.pesanGalatKamera(e));
+                    return this.kameraGagal(this.pesanGalatKamera(e), nomor);
                 }
 
-                if (this.kamera.status !== 'memuat' || document.hidden) {
-                    this.hentikanAliran();
+                if (nomor !== sesi || document.hidden) {
+                    hentikanTrack(milikSesi);
 
                     return;
                 }
 
+                aliran = milikSesi;
                 const video = this.$refs.video;
-                video.srcObject = aliran;
+                video.srcObject = milikSesi;
 
                 try {
                     await video.play();
                 } catch (e) {}
 
+                // Stopped or restarted while the video was starting: the
+                // stop already ended this stream.
+                if (nomor !== sesi) {
+                    return;
+                }
+
                 this.kamera.status = 'menyala';
                 gagalBerturut = 0;
-                pewaktu = setInterval(() => this.bacaFrame(), SELANG_BACA_MS);
+                clearInterval(pewaktu);
+                pewaktu = setInterval(() => this.bacaFrame(nomor), SELANG_BACA_MS);
                 this.daftarKamera();
             },
 
@@ -236,20 +271,33 @@
                     NotFoundError: PESAN.tidakAda,
                     OverconstrainedError: PESAN.tidakAda,
                     NotReadableError: PESAN.sibuk,
-                    AbortError: PESAN.sibuk,
                 }[galat?.name] ?? PESAN.lain;
             },
 
-            kameraGagal(pesan) {
+            /**
+             * Only the start (or reading) numbered `nomor` may still fail:
+             * one that was overtaken leaves the state to the newer one.
+             */
+            kameraGagal(pesan, nomor) {
+                if (nomor !== sesi) {
+                    return;
+                }
+
                 this.hentikanAliran();
                 this.kamera.status = 'galat';
                 this.kamera.pesan = pesan;
             },
 
+            /**
+             * Ends the current start or stream: every start still waiting is
+             * overtaken (new number), reading stops, and every track of the
+             * current stream is stopped.
+             */
             hentikanAliran() {
+                sesi++;
                 clearInterval(pewaktu);
                 pewaktu = null;
-                aliran?.getTracks().forEach((track) => track.stop());
+                hentikanTrack(aliran);
                 aliran = null;
 
                 if (this.$refs.video) {
@@ -265,10 +313,10 @@
                 } catch (e) {}
             },
 
-            async bacaFrame() {
+            async bacaFrame(nomor) {
                 const video = this.$refs.video;
 
-                if (membaca || ! detektor || ! video || video.readyState < 2) {
+                if (nomor !== sesi || membaca || ! detektor || ! video || video.readyState < 2) {
                     return;
                 }
 
@@ -276,6 +324,11 @@
 
                 try {
                     const hasil = await detektor.detect(video);
+
+                    if (nomor !== sesi) {
+                        return;
+                    }
+
                     gagalBerturut = 0;
                     const sekarang = Date.now();
                     hasil.forEach((satu) => this.terimaDariKamera(satu.rawValue, sekarang));
@@ -286,8 +339,8 @@
                         }
                     });
                 } catch (e) {
-                    if (++gagalBerturut >= GAGAL_BERTURUT_MAKS) {
-                        this.kameraGagal(PESAN.berhenti);
+                    if (nomor === sesi && ++gagalBerturut >= GAGAL_BERTURUT_MAKS) {
+                        this.kameraGagal(PESAN.berhenti, nomor);
                     }
                 } finally {
                     membaca = false;

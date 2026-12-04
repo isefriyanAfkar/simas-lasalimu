@@ -33,6 +33,11 @@ use Illuminate\Validation\ValidationException;
  *   refused: "Tidak ada yang berubah."
  *
  * batalkan removes a version whose date is after today (status Terjadwal).
+ * A version already removed is refused with "Jadwal ini sudah dibatalkan.";
+ * on the Pengaturan Presensi page that message shows only when two
+ * cancellations meet within the same moment: otherwise Filament reads the
+ * row again before the action runs, finds it gone, and closes the dialog
+ * without a message (accepted; the list then no longer shows the version).
  *
  * ubah locks every version of that group and day while it writes one;
  * batalkan locks only the version it removes (ubah, locking them all,

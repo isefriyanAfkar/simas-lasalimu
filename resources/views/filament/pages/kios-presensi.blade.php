@@ -57,7 +57,7 @@
                 type="button"
                 class="kios-tombol-kamera"
                 x-on:click="tombolKamera()"
-                x-text="kamera.status === 'menyala' || kamera.status === 'memuat' ? 'Matikan kamera' : 'Nyalakan kamera'"
+                x-text="kamera.status === 'mati' ? 'Nyalakan kamera' : 'Matikan kamera'"
             >Nyalakan kamera</button>
             <select
                 data-kios-tetap-fokus
@@ -87,6 +87,7 @@
             x-on:blur="setTimeout(() => fokus(), 50)"
             class="kios-masukan"
             type="text"
+            inputmode="none"
             autocomplete="off"
             autofocus
             aria-label="Kode kartu"

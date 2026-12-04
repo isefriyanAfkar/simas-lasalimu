@@ -6,6 +6,7 @@ use App\Domains\Attendance\Enums\FormatRfid;
 use App\Domains\Attendance\Enums\Hari;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Attendance\Services\WaktuPresensiService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanPresensi;
@@ -74,6 +75,33 @@ class PengaturanPresensiPageTest extends TestCase
             ->callAction(TestAction::make('batalkan')->table($baru));
 
         $this->assertNull(WaktuPresensi::query()->find($baru->id));
+        CarbonImmutable::setTestNow();
+    }
+
+    /**
+     * The version was cancelled in another window while this one had the
+     * confirmation open: Filament reads the row again before the action
+     * runs, finds it gone, and closes the dialog without a message; the
+     * list no longer shows the version. Nothing else is removed.
+     */
+    public function test_cancelling_a_version_cancelled_meanwhile_closes_the_dialog_without_a_message(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Makassar'));
+        $this->actingAs(User::factory()->operator()->create());
+        $senin = $this->siswaSenin();
+        $baru = WaktuPresensi::query()->create(['kelompok' => 'siswa', 'hari' => Hari::Senin->value, 'berlaku_mulai' => '2026-12-07', 'hari_sekolah' => true, 'mulai_masuk' => '06:30:00', 'batas_masuk' => '07:00:00', 'mulai_pulang' => '13:30:00', 'batas_pulang' => '16:00:00']);
+
+        $halaman = Livewire::test(KelolaPengaturanPresensi::class)
+            ->mountAction(TestAction::make('batalkan')->table($baru))
+            ->assertActionMounted(TestAction::make('batalkan')->table($baru));
+
+        app(WaktuPresensiService::class)->batalkan($baru);
+
+        $halaman->callMountedAction()
+            ->assertActionNotMounted(TestAction::make('batalkan')->table($baru))
+            ->assertNotNotified()
+            ->assertCountTableRecords(14);
+        $this->assertNotNull($senin->fresh());
         CarbonImmutable::setTestNow();
     }
 
