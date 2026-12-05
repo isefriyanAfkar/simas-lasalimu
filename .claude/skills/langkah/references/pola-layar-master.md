@@ -139,6 +139,43 @@ CLAUDE.md.
 - Aksi khusus memakai `->authorize('<ability>')`. Aksi yang tidak berlaku
   disembunyikan dengan `hidden()` atau `visible()`, tetapi Service tetap
   menolaknya.
+- Galat yang kuncinya tidak cocok dengan field mana pun di form tetap
+  tampil sebagai notifikasi lewat pengaman umum
+  `App\Filament\Support\GalatTanpaField`. Pengaman ini jaring terakhir,
+  bukan pengganti pemetaan kunci yang benar.
+
+## Repeater
+
+- **Alasannya:** di form, Repeater menyimpan item dengan kunci UUID
+  (`data.slot.<uuid>.mulai`). Saat state dikirim ke halaman,
+  `Repeater::dehydrateItems` menjalankan `array_values`, sehingga Service
+  menerima daftar berindeks 0, 1, … dan menolak dengan kunci seperti
+  `slot.1.mulai`. Indeks Service tidak sama dengan kunci form. Galat yang
+  hanya diberi awalan `data.` tidak menempel ke field mana pun dan tidak
+  terlihat.
+- **Pemetaan:** galat dari Service dipetakan lewat
+  `GalatValidasi::untukRepeater($e, '<nama repeater>', array_keys($this->data['<nama repeater>'] ?? []))`,
+  lalu diberi awalan dengan `GalatValidasi::prefix($e, 'data')`. Kunci item
+  diambil dari state form (`$this->data`), bukan dari `$data` yang diterima
+  halaman, karena `$data` sudah berupa daftar. Contoh:
+  `app/Filament/Resources/PolaJams/Schemas/PolaJamForm.php`
+  (`galatDariService`) dan
+  `app/Filament/Resources/PenugasanMengajars/Pages/CreatePenugasanMengajar.php`.
+- **Galat per item yang mungkin di luar layar:** tambahkan notifikasi
+  ringkas, seperti "Pola jam belum disimpan" di Pola Jam.
+- **Test layar:**
+  - Test yang memeriksa galat per item wajib memakai kunci UUID sungguhan:
+    tanpa `Repeater::fake()`, item bawaan dipakai, item berikutnya ditambah
+    lewat aksi `add` Repeater
+    (`TestAction::make('add')->schemaComponent('<nama>')`), lalu kuncinya
+    dibaca dari state (`array_keys($halaman->get('data.<nama>'))`) dan
+    dipastikan bukan angka. Contoh:
+    `test_an_overlap_in_a_new_pattern_shows_on_the_slot_with_uuid_keys`.
+  - `Repeater::fake()` hanya boleh untuk test yang tidak memeriksa galat
+    per item, dan selalu dikembalikan (`$undo = Repeater::fake();` lalu
+    `$undo()` di `finally`). Fake ini statis (`configureUsing`), jadi
+    kalau tidak dikembalikan, test berikutnya dalam proses yang sama ikut
+    berjalan dengan kunci angka dan meloloskan cacat seperti di atas.
 
 ## Log aktivitas
 

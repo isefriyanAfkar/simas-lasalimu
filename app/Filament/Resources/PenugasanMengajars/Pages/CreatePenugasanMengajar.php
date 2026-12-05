@@ -5,6 +5,7 @@ namespace App\Filament\Resources\PenugasanMengajars\Pages;
 use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Foundation\Models\User;
 use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
+use App\Filament\Support\GalatValidasi;
 use Filament\Facades\Filament;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -13,8 +14,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * One rombel, several subjects at once (PenugasanMengajarService::tambahBanyak),
  * all or nothing. The service reports a row's error on "baris.<index>.<field>";
- * the repeater keys its items by uuid, so the index is turned back into the
- * item's key.
+ * the repeater keys its items by uuid in the form but hands $data over as a
+ * list, so the index is turned back into the item's key from the form's own
+ * state ($this->data['baris']) by GalatValidasi::untukRepeater.
  */
 class CreatePenugasanMengajar extends CreateRecord
 {
@@ -29,7 +31,6 @@ class CreatePenugasanMengajar extends CreateRecord
     {
         /** @var User $pelaku */
         $pelaku = Filament::auth()->user();
-        $kunciBaris = array_keys(is_array($data['baris'] ?? null) ? $data['baris'] : []);
 
         try {
             return app(PenugasanMengajarService::class)->tambahBanyak($pelaku, [
@@ -38,17 +39,7 @@ class CreatePenugasanMengajar extends CreateRecord
                 'baris' => array_values(is_array($data['baris'] ?? null) ? $data['baris'] : []),
             ])->first();
         } catch (ValidationException $exception) {
-            $galat = [];
-
-            foreach ($exception->errors() as $field => $pesan) {
-                if (preg_match('/^baris\.(\d+)\.(\w+)$/', $field, $cocok) === 1 && isset($kunciBaris[(int) $cocok[1]])) {
-                    $field = "baris.{$kunciBaris[(int) $cocok[1]]}.{$cocok[2]}";
-                }
-
-                $galat["data.{$field}"] = $pesan;
-            }
-
-            throw ValidationException::withMessages($galat);
+            throw GalatValidasi::prefix(GalatValidasi::untukRepeater($exception, 'baris', array_keys($this->data['baris'] ?? [])), 'data');
         }
     }
 

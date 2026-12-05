@@ -90,43 +90,60 @@ class PenugasanMengajarResourceTest extends TestCase
             ->assertTableColumnStateSet('status', 'Berjalan', $sekarang);
     }
 
+    /**
+     * Repeater::fake gives numeric item keys; allowed here because no error
+     * per row is checked. It is undone, so later tests get real uuids.
+     */
     public function test_the_form_adds_several_subjects_for_one_rombel(): void
     {
-        Repeater::fake();
-        $this->actingAs(User::factory()->operator()->create());
-        $fisika = MataPelajaran::factory()->create(['kode' => 'FIS', 'nama' => 'Fisika']);
+        $undo = Repeater::fake();
 
-        Livewire::test(CreatePenugasanMengajar::class)
-            ->assertSchemaStateSet(['semester_id' => $this->ganjil->id])
-            ->fillForm([
-                'rombel_id' => $this->xa->id,
-                'baris' => [
-                    ['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $this->hafida->id, 'jp' => 4],
-                    ['mata_pelajaran_id' => $fisika->id, 'ptk_id' => $this->hafida->id, 'jp' => 3],
-                ],
-            ])
-            ->call('create')
-            ->assertHasNoFormErrors();
+        try {
+            $this->actingAs(User::factory()->operator()->create());
+            $fisika = MataPelajaran::factory()->create(['kode' => 'FIS', 'nama' => 'Fisika']);
 
-        $this->assertSame([3, 4], PenugasanMengajar::query()->orderBy('jp')->pluck('jp')->all());
+            Livewire::test(CreatePenugasanMengajar::class)
+                ->assertSchemaStateSet(['semester_id' => $this->ganjil->id])
+                ->fillForm([
+                    'rombel_id' => $this->xa->id,
+                    'baris' => [
+                        ['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $this->hafida->id, 'jp' => 4],
+                        ['mata_pelajaran_id' => $fisika->id, 'ptk_id' => $this->hafida->id, 'jp' => 3],
+                    ],
+                ])
+                ->call('create')
+                ->assertHasNoFormErrors();
+
+            $this->assertSame([3, 4], PenugasanMengajar::query()->orderBy('jp')->pluck('jp')->all());
+        } finally {
+            $undo();
+        }
     }
 
-    public function test_an_error_on_one_row_is_shown_on_that_row_and_nothing_is_saved(): void
+    /**
+     * The repeater keys its rows by uuid, as in the browser (no
+     * Repeater::fake): the default row, then one added with "Tambah mata
+     * pelajaran". The service refuses the second row (the same subject and
+     * teacher as the first) as "baris.1.ptk_id"; the error shows on that
+     * row's teacher field, and no notification is needed for it.
+     */
+    public function test_an_error_on_one_row_is_shown_on_that_row_with_uuid_keys_and_nothing_is_saved(): void
     {
-        Repeater::fake();
         $this->actingAs(User::factory()->operator()->create());
-        $tendik = Ptk::factory()->tendik()->create();
+        $baris = ['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $this->hafida->id, 'jp' => 4];
 
-        Livewire::test(CreatePenugasanMengajar::class)
-            ->fillForm([
-                'rombel_id' => $this->xa->id,
-                'baris' => [
-                    ['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $this->hafida->id, 'jp' => 4],
-                    ['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $tendik->id, 'jp' => 2],
-                ],
-            ])
+        $halaman = Livewire::test(CreatePenugasanMengajar::class)->set('data.rombel_id', $this->xa->id);
+        $pertama = array_key_first($halaman->get('data.baris'));
+        $halaman->set("data.baris.{$pertama}", $baris)
+            ->callAction(TestAction::make('add')->schemaComponent('baris'));
+        $kunci = array_keys($halaman->get('data.baris'));
+        $this->assertCount(2, $kunci);
+        $this->assertDoesNotMatchRegularExpression('/^\d+$/', (string) $kunci[1]);
+
+        $halaman->set("data.baris.{$kunci[1]}", $baris)
             ->call('create')
-            ->assertHasFormErrors(['baris.1.ptk_id']);
+            ->assertHasFormErrors(["baris.{$kunci[1]}.ptk_id" => 'Hafida, S.Pd. sudah ada di baris 1 untuk MTK.'])
+            ->assertNotNotified();
 
         $this->assertSame(0, PenugasanMengajar::query()->count());
     }

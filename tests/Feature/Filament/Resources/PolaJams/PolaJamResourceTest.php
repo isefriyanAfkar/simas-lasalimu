@@ -96,23 +96,6 @@ class PolaJamResourceTest extends TestCase
         $this->assertSame(['06:45:00', '07:00:00'], $pola->slot->pluck('mulai')->all());
     }
 
-    public function test_an_overlap_is_shown_on_the_slot_that_starts_later(): void
-    {
-        $this->actingAs($this->operator);
-        $undo = Repeater::fake();
-
-        Livewire::test(CreatePolaJam::class)
-            ->fillForm(['nama' => 'Jumat', 'slot' => [
-                ['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45'],
-                ['jenis' => 'pelajaran', 'mulai' => '07:30', 'selesai' => '08:15'],
-            ]])
-            ->call('create')
-            ->assertHasFormErrors(['slot.1.mulai']);
-
-        $undo();
-        $this->assertSame(0, PolaJam::query()->count());
-    }
-
     /**
      * The repeater keys its items by uuid, as in the browser (no
      * Repeater::fake). An overlap typed into the second slot shows on that
