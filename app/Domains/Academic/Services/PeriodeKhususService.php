@@ -220,9 +220,10 @@ class PeriodeKhususService
     /**
      * A save that makes the period cover today, or stop covering it,
      * changes today's lessons; allowed only while neither today's first
-     * slot now nor the one today gets has started. The error goes to the
-     * start date when the period covers today afterwards, else to the end
-     * date.
+     * slot now nor the one today gets has started. Galatnya jatuh di tanggal
+     * yang memang bisa diubah untuk keluar dari masalah: tanggal selesai
+     * untuk periode yang sudah mulai (tanggal mulainya terkunci) atau yang
+     * selesai sebelum hari ini, selain itu tanggal mulai.
      *
      * @param  array{nama: string, tanggal_mulai: string, tanggal_selesai: string, hari: array<int, int|null>, pola: array<int, PolaJam|null>}  $valid
      *
@@ -244,9 +245,12 @@ class PeriodeKhususService
 
         if (! $this->jamPelajaran->hariIniBolehBerubahMenjadi($hariBaru)) {
             throw ValidationException::withMessages(match (true) {
-                $baruMencakup && ! $lamaMencakup => ['tanggal_mulai' => JamPelajaran::PESAN_HARI_INI.' Pilih tanggal mulai besok.'],
+                $baruMencakup && ! $lamaMencakup && $lama !== null && $this->sudahMulai($lama) => ['tanggal_selesai' => JamPelajaran::PESAN_HARI_INI.' Pilih tanggal selesai paling lambat kemarin.'],
+                $baruMencakup && ! $lamaMencakup && $valid['tanggal_selesai'] > $hariIni => ['tanggal_mulai' => JamPelajaran::PESAN_HARI_INI.' Pilih tanggal mulai besok.'],
+                $baruMencakup && ! $lamaMencakup => ['tanggal_mulai' => JamPelajaran::PESAN_HARI_INI.' Pilih tanggal mulai dan tanggal selesai paling cepat besok.'],
                 $baruMencakup => ['tanggal_mulai' => JamPelajaran::PESAN_HARI_INI],
-                default => ['tanggal_selesai' => JamPelajaran::PESAN_HARI_INI.' Pilih tanggal selesai paling cepat hari ini.'],
+                $valid['tanggal_selesai'] < $hariIni => ['tanggal_selesai' => JamPelajaran::PESAN_HARI_INI.' Pilih tanggal selesai paling cepat hari ini.'],
+                default => ['tanggal_mulai' => JamPelajaran::PESAN_HARI_INI.' Pilih tanggal mulai paling lambat hari ini.'],
             });
         }
     }

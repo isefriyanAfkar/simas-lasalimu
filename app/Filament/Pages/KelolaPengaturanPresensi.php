@@ -62,6 +62,11 @@ class KelolaPengaturanPresensi extends Page implements HasTable
     protected static ?string $slug = 'pengaturan-presensi';
 
     /**
+     * Status versi yang sudah digantikan.
+     */
+    private const string SUDAH_LEWAT = 'Sudah lewat';
+
+    /**
      * Ids of the weekly versions in force today, read once per request.
      *
      * @var list<int>|null
@@ -174,7 +179,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                     ->label('Ubah')
                     ->icon(Heroicon::OutlinedPencilSquare)
                     ->authorize('update')
-                    ->visible(fn (WaktuPresensi $record): bool => $this->status($record) !== 'Sudah lewat')
+                    ->visible(fn (WaktuPresensi $record): bool => $this->status($record) !== self::SUDAH_LEWAT)
                     ->modalHeading(fn (WaktuPresensi $record): string => "Waktu presensi {$record->kelompok->label()}, {$record->hari->label()}")
                     ->fillForm(fn (WaktuPresensi $record): array => [
                         'berlaku_mulai' => $this->status($record) === 'Terjadwal'
@@ -247,7 +252,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
 
         $this->idVersiBerlaku ??= app(JadwalPresensi::class)->idVersiBerlaku($hariIni);
 
-        return in_array((int) $record->getKey(), $this->idVersiBerlaku, true) ? 'Berlaku' : 'Sudah lewat';
+        return in_array((int) $record->getKey(), $this->idVersiBerlaku, true) ? 'Berlaku' : self::SUDAH_LEWAT;
     }
 
     /**

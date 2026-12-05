@@ -3,12 +3,12 @@
 namespace App\Filament\Pages;
 
 use App\Domains\Academic\Enums\SumberJamPelajaran;
-use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Services\HariPelajaran;
 use App\Domains\Academic\Services\JamPelajaran;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\PolaJamMingguanService;
+use App\Domains\Academic\Services\PolaJamService;
 use App\Domains\Academic\Services\SlotJamPelajaran;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
@@ -123,7 +123,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                 ->icon(Heroicon::OutlinedPlus)
                 ->authorize(fn (): bool => $this->pelaku()->can('create', PolaJamMingguan::class))
                 ->fillForm(fn (): array => [
-                    'hari' => self::hariTanpaJadwal()?->value,
+                    'hari' => app(PolaJamMingguanService::class)->hariTanpaJadwal()?->value,
                     'berlaku_mulai' => app(JamPelajaran::class)->tanggalBerlakuTerawal(),
                     'ada_pelajaran' => true,
                 ])
@@ -251,7 +251,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                 ->afterStateUpdated(fn (Get $get, Set $set) => self::majukanTanggal($get, $set, $hari($get))),
             Select::make('pola_jam_id')
                 ->label('Pola jam')
-                ->options(fn (): array => PolaJam::query()->orderBy('nama')->pluck('nama', 'id')->all())
+                ->options(fn (): array => app(PolaJamService::class)->pilihan())
                 ->visible(fn (Get $get): bool => (bool) $get('ada_pelajaran'))
                 ->required()
                 ->live()
@@ -272,33 +272,12 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
             return;
         }
 
-        $polaJam = $adaPelajaran ? PolaJam::query()->with('slot')->find((int) $polaJamId) : null;
-        $terawal = app(PolaJamMingguanService::class)->tanggalBerlakuTerawal($hari, $polaJam);
+        $terawal = app(PolaJamMingguanService::class)->tanggalBerlakuTerawalUntukId($hari, $adaPelajaran ? (int) $polaJamId : null);
         $tanggal = $get('berlaku_mulai');
 
-        if (! is_string($tanggal) || $tanggal === '' || $tanggal < $terawal) {
+        if ($terawal !== null && (! is_string($tanggal) || $tanggal === '' || $tanggal < $terawal)) {
             $set('berlaku_mulai', $terawal);
         }
-    }
-
-    /**
-     * The first day of the week (from Monday) with no version at all, so
-     * Atur jadwal starts where the schedule is still empty; null when every
-     * day has one.
-     */
-    private static function hariTanpaJadwal(): ?Hari
-    {
-        $terisi = PolaJamMingguan::query()->distinct()->pluck('hari')
-            ->map(fn (Hari $hari): int => $hari->value)
-            ->all();
-
-        foreach (Hari::cases() as $hari) {
-            if (! in_array($hari->value, $terisi, true)) {
-                return $hari;
-            }
-        }
-
-        return null;
     }
 
     private static function hariDari(Get $get): ?Hari

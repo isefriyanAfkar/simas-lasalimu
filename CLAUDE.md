@@ -162,8 +162,16 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   Kelas pengaturan (spatie/laravel-settings) di app/Domains/Foundation/Settings;
   settings migration di database/settings.
   Tampilan Filament di app/Filament. Policy di app/Domains/{Domain}/Policies.
+- Semua rencana, laporan, pesan commit, docblock, dan teks yang terlihat
+  pengguna ditulis dalam bahasa Indonesia.
 - Aturan bisnis hanya di Service. Resource, Page, dan Action Filament hanya
   memanggil Service dan tidak berisi transaksi atau logika penulisan data.
+- Batas baca di layar: layar boleh memuat record yang sedang ditampilkan
+  atau diubah (query tabel Filament, isi form). Pertanyaan tentang jam
+  pelajaran atau jadwal pada suatu tanggal, pilihan yang sah (misalnya
+  daftar pola jam yang boleh dipilih), dan aturan pemakaian (misalnya
+  apakah sebuah data masih dipakai sehingga tidak boleh dihapus) wajib
+  lewat Service atau JamPelajaran, tidak di-query sendiri di layar.
 - Operasi yang menyentuh lebih dari satu tabel dibungkus DB::transaction di Service.
 - Log aktivitas (spatie/laravel-activitylog v5): aksi bermakna, seperti aktifkan,
   nonaktifkan, atur ulang kata sandi, atau ubah role, dicatat eksplisit di Service

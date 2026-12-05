@@ -153,8 +153,7 @@ class PolaJamService
     {
         DB::transaction(function () use ($polaJam): void {
             $terkunci = PolaJam::query()->lockForUpdate()->findOrFail($polaJam->getKey());
-            $jumlahMingguan = PolaJamMingguan::query()->where('pola_jam_id', $terkunci->getKey())->sharedLock()->count();
-            $jumlahPeriode = HariPeriodeKhusus::query()->where('pola_jam_id', $terkunci->getKey())->sharedLock()->distinct()->count('periode_khusus_id');
+            [$jumlahMingguan, $jumlahPeriode] = $this->jumlahPemakai($terkunci, true);
 
             if ($jumlahMingguan > 0 || $jumlahPeriode > 0) {
                 throw PelanggaranAturanAkademik::polaJamDipakai($terkunci->nama, $jumlahMingguan, $jumlahPeriode);
@@ -173,6 +172,45 @@ class PolaJamService
     public function terkunci(PolaJam $polaJam): bool
     {
         return $this->jumlahPemakaiBerlaku($polaJam, false) > 0;
+    }
+
+    /**
+     * Apakah pola ini dipakai jadwal mingguan atau periode khusus mana pun,
+     * termasuk yang terjadwal: aturan yang sama dengan hapus. Untuk
+     * tampilan; hapus memeriksanya lagi dengan kunci.
+     */
+    public function dipakai(PolaJam $polaJam): bool
+    {
+        return array_sum($this->jumlahPemakai($polaJam, false)) > 0;
+    }
+
+    /**
+     * Semua pola jam sebagai pilihan (id => nama), urut nama.
+     *
+     * @return array<int, string>
+     */
+    public function pilihan(): array
+    {
+        return PolaJam::query()->orderBy('nama')->pluck('nama', 'id')->all();
+    }
+
+    /**
+     * Jumlah jadwal mingguan dan jumlah periode khusus yang memakai pola
+     * ini, dibaca dengan kunci baca kalau $kunci.
+     *
+     * @return array{int, int}
+     */
+    private function jumlahPemakai(PolaJam $polaJam, bool $kunci): array
+    {
+        $mingguan = PolaJamMingguan::query()->where('pola_jam_id', $polaJam->getKey());
+        $periode = HariPeriodeKhusus::query()->where('pola_jam_id', $polaJam->getKey());
+
+        if ($kunci) {
+            $mingguan->sharedLock();
+            $periode->sharedLock();
+        }
+
+        return [$mingguan->count(), $periode->distinct()->count('periode_khusus_id')];
     }
 
     /**

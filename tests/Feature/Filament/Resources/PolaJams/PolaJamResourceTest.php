@@ -181,6 +181,7 @@ class PolaJamResourceTest extends TestCase
         $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
         $layanan = $this->mock(PolaJamService::class);
         $layanan->shouldReceive('terkunci')->andReturnFalse();
+        $layanan->shouldReceive('dipakai')->andReturnFalse();
         $layanan->shouldReceive('salin')
             ->andThrow(ValidationException::withMessages(['nama' => 'Nama ini baru saja dipakai pola jam lain. Periksa daftar, lalu simpan lagi.']));
 
@@ -292,6 +293,53 @@ class PolaJamResourceTest extends TestCase
 
         $this->assertSame('Senin Upacara', $senin->fresh()->nama);
         $this->assertSame(['07:00:00'], $senin->fresh()->slot->pluck('mulai')->all());
+    }
+
+    /**
+     * Jalan keluar ada di keterangan kunci itu sendiri: Salin membuat
+     * salinan lewat PolaJamService lalu membuka salinannya.
+     */
+    public function test_the_lock_notice_offers_salin_which_opens_the_copy(): void
+    {
+        $this->actingAs($this->operator);
+        $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-11-02', 'pola_jam_id' => $senin->getKey()]);
+
+        $halaman = Livewire::test(EditPolaJam::class, ['record' => $senin->getRouteKey()])
+            ->assertActionVisible(TestAction::make('salin')->schemaComponent('terkunci'))
+            ->callAction(TestAction::make('salin')->schemaComponent('terkunci'))
+            ->assertNotified('Pola jam Senin disalin menjadi Salinan Senin');
+
+        $salinan = PolaJam::query()->where('nama', 'Salinan Senin')->sole();
+        $halaman->assertRedirect(PolaJamResource::getUrl('edit', ['record' => $salinan]));
+        $this->assertSame(['07:00:00'], $salinan->slot->pluck('mulai')->all());
+    }
+
+    public function test_salin_in_the_lock_notice_needs_permission_to_create(): void
+    {
+        $penyunting = User::factory()->create();
+        $penyunting->givePermissionTo(['ViewAny:PolaJam', 'View:PolaJam', 'Update:PolaJam']);
+        $this->actingAs($penyunting);
+        $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-11-02', 'pola_jam_id' => $senin->getKey()]);
+
+        Livewire::test(EditPolaJam::class, ['record' => $senin->getRouteKey()])
+            ->assertSeeText(PolaJamService::PESAN_TERKUNCI)
+            ->assertActionHidden(TestAction::make('salin')->schemaComponent('terkunci'));
+    }
+
+    public function test_tambah_jam_after_a_full_day_adds_a_row_without_times(): void
+    {
+        $this->actingAs($this->operator);
+
+        $halaman = Livewire::test(CreatePolaJam::class);
+        $pertama = array_key_first($halaman->get('data.slot'));
+        $halaman->set("data.slot.{$pertama}", ['jenis' => 'pelajaran', 'mulai' => '23:14', 'selesai' => '23:59'])
+            ->callAction(TestAction::make('add')->schemaComponent('slot'))
+            ->assertSeeText('Jam baru');
+
+        $baris = $halaman->get('data.slot');
+        $this->assertSame(['jenis' => 'pelajaran', 'mulai' => null, 'selesai' => null], $baris[array_key_last($baris)]);
     }
 
     public function test_a_pattern_that_can_change_shows_no_lock_notice(): void

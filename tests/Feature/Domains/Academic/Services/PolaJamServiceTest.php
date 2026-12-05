@@ -440,6 +440,35 @@ class PolaJamServiceTest extends TestCase
         }
     }
 
+    /**
+     * Dipakai berarti dirujuk jadwal mingguan atau periode khusus mana pun,
+     * termasuk yang terjadwal; aturan yang sama dengan hapus.
+     */
+    public function test_a_pattern_is_in_use_when_any_version_or_period_refers_to_it(): void
+    {
+        $mingguan = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]);
+        $periode = $this->service()->buat($this->operator, ['nama' => 'Ramadan', 'slot' => self::satuSlot()]);
+        $bebas = $this->service()->buat($this->operator, ['nama' => 'Cadangan', 'slot' => self::satuSlot()]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2099-01-05', 'pola_jam_id' => $mingguan->getKey()]);
+        $this->periodeMemakai($periode, '2099-02-01');
+
+        $this->assertTrue($this->service()->dipakai($mingguan));
+        $this->assertTrue($this->service()->dipakai($periode));
+        $this->assertFalse($this->service()->dipakai($bebas));
+    }
+
+    public function test_the_choices_are_every_pattern_by_name(): void
+    {
+        $reguler = $this->service()->buat($this->operator, ['nama' => 'Reguler', 'slot' => self::satuSlot()]);
+        $jumat = $this->service()->buat($this->operator, ['nama' => 'Jumat', 'slot' => self::satuSlot()]);
+        $senin = $this->service()->buat($this->operator, ['nama' => 'Senin', 'slot' => self::satuSlot()]);
+
+        $this->assertSame(
+            [$jumat->getKey() => 'Jumat', $reguler->getKey() => 'Reguler', $senin->getKey() => 'Senin'],
+            $this->service()->pilihan(),
+        );
+    }
+
     public function test_the_deletion_message_names_both_kinds_of_use(): void
     {
         $pola = $this->service()->buat($this->operator, ['nama' => 'Ramadan', 'slot' => self::satuSlot()]);

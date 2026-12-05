@@ -16,6 +16,9 @@ pemeriksaan, dan perintah yang dilarang. Baca bagian itu setiap kali memulai
 Langkah, karena isinya bisa berubah di antara tugas. Skill ini tidak menyalin
 aturan tersebut. Kalau skill ini dan CLAUDE.md berbeda, ikuti CLAUDE.md.
 
+**Bahasa:** semua rencana, laporan, pesan commit, docblock, dan teks yang
+terlihat pengguna ditulis dalam bahasa Indonesia.
+
 **Skill pendamping:** `superpowers:test-driven-development`,
 `superpowers:verification-before-completion`, dan
 `superpowers:requesting-code-review`. Kalau skill superpowers tidak tersedia,

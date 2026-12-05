@@ -6,6 +6,7 @@ use App\Domains\Academic\Enums\JenisSlotJam;
 use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Services\PenyusunJamCepat;
 use App\Domains\Academic\Services\PolaJamService;
+use App\Filament\Resources\PolaJams\Tables\PolaJamsTable;
 use App\Filament\Support\GalatValidasi;
 use Filament\Actions\Action;
 use Filament\Actions\Contracts\HasActions;
@@ -77,8 +78,10 @@ class PolaJamForm
                     ->required()
                     ->maxLength(50),
                 Callout::make('Susunan jam terkunci')
+                    ->key('terkunci')
                     ->description(PolaJamService::PESAN_TERKUNCI)
                     ->warning()
+                    ->actions([PolaJamsTable::aksiSalin(bukaSalinan: true)])
                     ->visible(fn (?Model $record): bool => self::terkunci($record))
                     ->columnSpanFull(),
                 Repeater::make('slot')

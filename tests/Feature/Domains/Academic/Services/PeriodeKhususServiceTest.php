@@ -395,6 +395,50 @@ class PeriodeKhususServiceTest extends TestCase
         $this->assertSame('2026-12-20', $periode->fresh()->tanggal_selesai->toDateString());
     }
 
+    /**
+     * 06:50: Senin mingguan (Reguler, 07:00) belum mulai, tetapi Senin
+     * periode yang sudah selesai kemarin memakai Pagi (06:30), yang sudah
+     * mulai. Memperpanjangnya sampai hari ini akan mengganti hari yang sudah
+     * berjalan; tanggal mulainya terkunci, jadi petunjuknya di tanggal
+     * selesai.
+     */
+    public function test_extending_an_ended_period_over_today_points_at_the_end_date(): void
+    {
+        $pagi = app(PolaJamService::class)->buat($this->operator, ['nama' => 'Pagi', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '06:30', 'selesai' => '14:00']]]);
+        $periode = $this->periodeBerjalan('2026-11-23', '2026-12-06', [1 => $pagi->getKey()]);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 06:50:00', 'Asia/Jakarta'));
+
+        try {
+            $this->service()->ubah($this->operator, $periode, $this->dataDari($periode, ['tanggal_selesai' => '2026-12-20']));
+            $this->fail('Expected the change to be refused.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['tanggal_selesai' => ['Jam pelajaran hari ini sudah dimulai menurut jadwal lama atau jadwal baru, jadi perubahan ini tidak boleh mengenai hari ini. Pilih tanggal selesai paling lambat kemarin.']], $exception->errors());
+        }
+
+        $this->assertSame('2026-12-06', $periode->fresh()->tanggal_selesai->toDateString());
+    }
+
+    /**
+     * 07:10: periode dari hari ini memulai Seninnya pukul 07:30 (belum),
+     * tetapi memundurkan tanggal mulainya ke besok menyerahkan hari ini ke
+     * Reguler mingguan, yang sudah berjalan sejak 07:00.
+     */
+    public function test_moving_the_start_of_a_period_from_today_to_tomorrow_points_at_the_start_date(): void
+    {
+        $siang = app(PolaJamService::class)->buat($this->operator, ['nama' => 'Siang', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:30', 'selesai' => '14:00']]]);
+        $periode = $this->periodeBerjalan('2026-12-07', '2026-12-13', [1 => $siang->getKey()]);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 07:10:00', 'Asia/Jakarta'));
+
+        try {
+            $this->service()->ubah($this->operator, $periode, $this->dataDari($periode, ['tanggal_mulai' => '2026-12-08']));
+            $this->fail('Expected the change to be refused.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['tanggal_mulai' => ['Jam pelajaran hari ini sudah dimulai menurut jadwal lama atau jadwal baru, jadi perubahan ini tidak boleh mengenai hari ini. Pilih tanggal mulai paling lambat hari ini.']], $exception->errors());
+        }
+
+        $this->assertSame('2026-12-07', $periode->fresh()->tanggal_mulai->toDateString());
+    }
+
     public function test_a_running_period_may_be_renamed_after_today_has_started(): void
     {
         $periode = $this->periodeBerjalan('2026-12-01', '2026-12-20');

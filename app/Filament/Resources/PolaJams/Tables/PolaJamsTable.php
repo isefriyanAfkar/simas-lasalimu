@@ -7,6 +7,7 @@ use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\PolaJamService;
 use App\Domains\Foundation\Models\User;
+use App\Filament\Resources\PolaJams\PolaJamResource;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
@@ -23,17 +24,15 @@ use Illuminate\Validation\ValidationException;
  * started, so its lesson hours no longer change; PolaJamService::terkunci
  * decides). Salin makes an editable copy; Hapus removes an unused
  * pattern, one at a time (no bulk delete). Both go through PolaJamService,
- * which decides; a refusal shows as a notification.
+ * which decides; a refusal shows as a notification. Hapus hanya tampil
+ * untuk pola yang tidak dipakai (PolaJamService::dipakai).
  */
 class PolaJamsTable
 {
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('slot')->withCount([
-                'mingguan as jumlah_pemakai',
-                'hariPeriode as jumlah_pemakai_periode',
-            ]))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('slot'))
             ->defaultSort('nama')
             ->emptyStateHeading('Belum ada pola jam')
             ->emptyStateDescription('Buat pola pertama, misalnya Senin, lalu atur jadwalnya di Jadwal Jam Pelajaran.')
@@ -58,23 +57,7 @@ class PolaJamsTable
             ])
             ->recordActions([
                 EditAction::make(),
-                Action::make('salin')
-                    ->label('Salin')
-                    ->icon(Heroicon::OutlinedDocumentDuplicate)
-                    ->requiresConfirmation()
-                    ->modalDescription('Salinan bisa diubah tanpa mengubah pola aslinya.')
-                    ->authorize('create')
-                    ->action(function (PolaJam $record): void {
-                        try {
-                            $salinan = app(PolaJamService::class)->salin(self::pelaku(), $record);
-                        } catch (ValidationException $exception) {
-                            Notification::make()->danger()->title(collect($exception->errors())->flatten()->first() ?? $exception->getMessage())->send();
-
-                            return;
-                        }
-
-                        Notification::make()->success()->title("Pola jam {$record->nama} disalin menjadi {$salinan->nama}")->send();
-                    }),
+                self::aksiSalin(),
                 Action::make('hapus')
                     ->label('Hapus')
                     ->icon(Heroicon::OutlinedTrash)
@@ -82,7 +65,7 @@ class PolaJamsTable
                     ->requiresConfirmation()
                     ->modalDescription(fn (PolaJam $record): string => "Pola jam {$record->nama} dihapus dan tidak bisa dikembalikan.")
                     ->authorize('delete')
-                    ->visible(fn (PolaJam $record): bool => (int) $record->getAttribute('jumlah_pemakai') + (int) $record->getAttribute('jumlah_pemakai_periode') === 0)
+                    ->visible(fn (PolaJam $record): bool => ! app(PolaJamService::class)->dipakai($record))
                     ->action(function (PolaJam $record): void {
                         try {
                             app(PolaJamService::class)->hapus(self::pelaku(), $record);
@@ -95,6 +78,36 @@ class PolaJamsTable
                         Notification::make()->success()->title("Pola jam {$record->nama} dihapus")->send();
                     }),
             ]);
+    }
+
+    /**
+     * Salin lewat PolaJamService; penolakan tampil sebagai notifikasi. Di
+     * daftar, salinan muncul di tabel; di keterangan pola terkunci
+     * ($bukaSalinan), halaman langsung membuka salinan itu untuk diubah.
+     */
+    public static function aksiSalin(bool $bukaSalinan = false): Action
+    {
+        return Action::make('salin')
+            ->label('Salin')
+            ->icon(Heroicon::OutlinedDocumentDuplicate)
+            ->requiresConfirmation()
+            ->modalDescription('Salinan bisa diubah tanpa mengubah pola aslinya.')
+            ->authorize('create')
+            ->action(function (PolaJam $record, Action $action) use ($bukaSalinan): void {
+                try {
+                    $salinan = app(PolaJamService::class)->salin(self::pelaku(), $record);
+                } catch (ValidationException $exception) {
+                    Notification::make()->danger()->title(collect($exception->errors())->flatten()->first() ?? $exception->getMessage())->send();
+
+                    return;
+                }
+
+                Notification::make()->success()->title("Pola jam {$record->nama} disalin menjadi {$salinan->nama}")->send();
+
+                if ($bukaSalinan) {
+                    $action->redirect(PolaJamResource::getUrl('edit', ['record' => $salinan]));
+                }
+            });
     }
 
     /**

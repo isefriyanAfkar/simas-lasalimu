@@ -182,31 +182,70 @@ class PolaJamMingguanServiceTest extends TestCase
     }
 
     /**
-     * @return array<string, array{bool, bool}>
+     * Versi yang sudah ada ('pola', 'tanpa pelajaran', atau null bila
+     * belum ada), apakah pola dipilih, dan pesannya.
+     *
+     * @return array<string, array{?string, bool, string}>
      */
     public static function samaDenganSebelumnya(): array
     {
         return [
-            'pola sama dengan versi yang berlaku' => [true, true],
-            'tanpa pelajaran padahal belum ada versi' => [false, false],
+            'pola sama dengan versi yang berlaku' => ['pola', true, 'Pola itu sudah berlaku pada tanggal tersebut. Pilih pola lain atau tanggal lain.'],
+            'tanpa pelajaran padahal belum ada versi' => [null, false, 'Hari itu belum punya jadwal, jadi memang tidak ada pelajaran. Pilih pola jam kalau ingin ada pelajaran.'],
+            'tanpa pelajaran padahal versinya sudah tanpa pelajaran' => ['tanpa pelajaran', false, 'Hari itu memang sudah tidak ada pelajaran pada tanggal tersebut. Pilih pola jam atau tanggal lain.'],
         ];
     }
 
     #[DataProvider('samaDenganSebelumnya')]
-    public function test_a_version_equal_to_the_one_it_replaces_is_refused(bool $adaVersi, bool $denganPola): void
+    public function test_a_version_equal_to_the_one_it_replaces_is_refused(?string $versi, bool $denganPola, string $pesan): void
     {
-        if ($adaVersi) {
-            $this->versiAwal(Hari::Senin, '2026-11-02', $this->senin);
+        if ($versi !== null) {
+            $this->versiAwal(Hari::Senin, '2026-11-02', $versi === 'pola' ? $this->senin : null);
         }
 
         try {
             $this->service()->ubah($this->operator, ['hari' => 1, 'berlaku_mulai' => '2026-12-14', 'pola_jam_id' => $denganPola ? $this->senin->getKey() : null]);
             $this->fail('Expected a validation error.');
         } catch (ValidationException $exception) {
-            $this->assertSame(['berlaku_mulai' => ['Pola itu sudah berlaku pada tanggal tersebut. Pilih pola lain atau tanggal lain.']], $exception->errors());
+            $this->assertSame(['berlaku_mulai' => [$pesan]], $exception->errors());
         }
 
-        $this->assertSame($adaVersi ? 1 : 0, PolaJamMingguan::query()->count());
+        $this->assertSame($versi === null ? 0 : 1, PolaJamMingguan::query()->count());
+    }
+
+    public function test_the_first_day_without_a_schedule_is_the_first_day_with_no_version(): void
+    {
+        $this->versiAwal(Hari::Senin, '2026-11-02', $this->senin);
+        $this->versiAwal(Hari::Selasa, '2026-11-03', null);
+        $this->versiAwal(Hari::Kamis, '2026-11-05', $this->reguler);
+
+        $this->assertSame(Hari::Rabu, $this->service()->hariTanpaJadwal());
+    }
+
+    public function test_there_is_no_day_without_a_schedule_when_every_day_has_a_version(): void
+    {
+        foreach (Hari::cases() as $hari) {
+            $this->versiAwal($hari, '2026-11-02', null);
+        }
+
+        $this->assertNull($this->service()->hariTanpaJadwal());
+    }
+
+    /**
+     * Senin pukul 09:00, belum ada jadwal: pola Senin (07:00) sudah lewat
+     * sehingga paling cepat besok; tanpa pelajaran tidak mengubah hari ini.
+     */
+    public function test_the_earliest_date_can_be_asked_by_pattern_id(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 09:00:00', 'Asia/Jakarta'));
+
+        $this->assertSame('2026-12-08', $this->service()->tanggalBerlakuTerawalUntukId(Hari::Senin, $this->senin->getKey()));
+        $this->assertSame('2026-12-07', $this->service()->tanggalBerlakuTerawalUntukId(Hari::Senin, null));
+    }
+
+    public function test_the_earliest_date_for_a_missing_pattern_id_is_null(): void
+    {
+        $this->assertNull($this->service()->tanggalBerlakuTerawalUntukId(Hari::Senin, 999999));
     }
 
     public function test_no_lessons_from_a_date_is_a_version_without_a_pattern(): void

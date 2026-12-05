@@ -255,7 +255,7 @@ class PenyusunJamCepatTest extends TestCase
     }
 
     /**
-     * @return array<string, array{list<array<string, mixed>>, array{mulai: string, selesai: string}}>
+     * @return array<string, array{list<array<string, mixed>>, array{mulai: ?string, selesai: ?string}}>
      */
     public static function barisBerikutnya(): array
     {
@@ -271,12 +271,14 @@ class PenyusunJamCepatTest extends TestCase
             ],
             'hanya baris yang belum lengkap' => [[['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => null]], ['mulai' => '07:00', 'selesai' => '07:45']],
             'tidak melewati tengah malam' => [[['jenis' => 'pelajaran', 'mulai' => '22:45', 'selesai' => '23:30']], ['mulai' => '23:30', 'selesai' => '23:59']],
+            'satu menit sebelum tengah malam masih cukup' => [[['jenis' => 'pelajaran', 'mulai' => '22:13', 'selesai' => '23:58']], ['mulai' => '23:58', 'selesai' => '23:59']],
+            'hari sudah penuh, jamnya dikosongkan' => [[['jenis' => 'pelajaran', 'mulai' => '23:14', 'selesai' => '23:59']], ['mulai' => null, 'selesai' => null]],
         ];
     }
 
     /**
      * @param  list<array<string, mixed>>  $baris
-     * @param  array{mulai: string, selesai: string}  $harapan
+     * @param  array{mulai: ?string, selesai: ?string}  $harapan
      */
     #[DataProvider('barisBerikutnya')]
     public function test_the_next_row_continues_after_the_latest_end(array $baris, array $harapan): void

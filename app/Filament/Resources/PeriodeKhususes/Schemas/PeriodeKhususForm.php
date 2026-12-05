@@ -3,9 +3,9 @@
 namespace App\Filament\Resources\PeriodeKhususes\Schemas;
 
 use App\Domains\Academic\Models\PeriodeKhusus;
-use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Services\JamPelajaran;
 use App\Domains\Academic\Services\PeriodeKhususService;
+use App\Domains\Academic\Services\PolaJamService;
 use App\Domains\Foundation\Enums\Hari;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
@@ -67,7 +67,7 @@ class PeriodeKhususForm
                     ->schema(array_map(
                         fn (Hari $hari): Select => Select::make("hari.{$hari->value}")
                             ->label($hari->label())
-                            ->options(fn (): array => [self::TANPA_PELAJARAN => 'Tidak ada pelajaran'] + PolaJam::query()->orderBy('nama')->pluck('nama', 'id')->all())
+                            ->options(fn (): array => [self::TANPA_PELAJARAN => 'Tidak ada pelajaran'] + app(PolaJamService::class)->pilihan())
                             ->default(fn (): string => self::bawaan($hari))
                             ->selectablePlaceholder(false)
                             ->required()

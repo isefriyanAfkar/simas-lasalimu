@@ -238,10 +238,11 @@ final class PenyusunJamCepat
     /**
      * Where a new row goes: from the latest end among the complete rows,
      * for LAMA_PELAJARAN_BAWAAN minutes (cut at 23.59); from MULAI_BAWAAN
-     * when no row has an end yet.
+     * when no row has an end yet. Kalau baris terakhir sudah selesai 23.59,
+     * tidak ada menit tersisa: jamnya dikosongkan untuk diisi sendiri.
      *
      * @param  array<int|string, array<string, mixed>>  $baris
-     * @return array{mulai: string, selesai: string}
+     * @return array{mulai: ?string, selesai: ?string}
      */
     public function jamBerikutnya(array $baris): array
     {
@@ -256,6 +257,10 @@ final class PenyusunJamCepat
         }
 
         $mulai = $terakhir ?? (int) self::menit(self::MULAI_BAWAAN);
+
+        if ($mulai >= self::AKHIR_HARI) {
+            return ['mulai' => null, 'selesai' => null];
+        }
 
         return ['mulai' => self::jam($mulai), 'selesai' => self::jam(min($mulai + self::LAMA_PELAJARAN_BAWAAN, self::AKHIR_HARI))];
     }

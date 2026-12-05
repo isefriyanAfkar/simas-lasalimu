@@ -55,6 +55,10 @@ class PolaJamMingguanService
 {
     public const string PESAN_SAMA = 'Pola itu sudah berlaku pada tanggal tersebut. Pilih pola lain atau tanggal lain.';
 
+    public const string PESAN_BELUM_ADA_JADWAL = 'Hari itu belum punya jadwal, jadi memang tidak ada pelajaran. Pilih pola jam kalau ingin ada pelajaran.';
+
+    public const string PESAN_SUDAH_TANPA_PELAJARAN = 'Hari itu memang sudah tidak ada pelajaran pada tanggal tersebut. Pilih pola jam atau tanggal lain.';
+
     private const int ATTEMPTS = 3;
 
     /**
@@ -106,7 +110,11 @@ class PolaJamMingguanService
                 ->first();
 
             if ($pembanding?->pola_jam_id === $polaJam?->getKey()) {
-                throw ValidationException::withMessages(['berlaku_mulai' => self::PESAN_SAMA]);
+                throw ValidationException::withMessages(['berlaku_mulai' => match (true) {
+                    $polaJam !== null => self::PESAN_SAMA,
+                    $pembanding === null => self::PESAN_BELUM_ADA_JADWAL,
+                    default => self::PESAN_SUDAH_TANPA_PELAJARAN,
+                }]);
             }
 
             $lama = self::namaPola($pembanding?->polaJam);
@@ -138,6 +146,41 @@ class PolaJamMingguanService
     public function tanggalBerlakuTerawal(Hari $hari, ?PolaJam $polaJam): string
     {
         return $this->jamPelajaran->tanggalBerlakuTerawalUntuk($this->hariIniJika($hari, $polaJam));
+    }
+
+    /**
+     * Sama dengan tanggalBerlakuTerawal, untuk form yang hanya memegang id
+     * pola (null: tanpa pelajaran). Null kalau pola itu tidak ditemukan.
+     */
+    public function tanggalBerlakuTerawalUntukId(Hari $hari, ?int $polaJamId): ?string
+    {
+        if ($polaJamId === null) {
+            return $this->tanggalBerlakuTerawal($hari, null);
+        }
+
+        $polaJam = PolaJam::query()->with('slot')->find($polaJamId);
+
+        return $polaJam === null ? null : $this->tanggalBerlakuTerawal($hari, $polaJam);
+    }
+
+    /**
+     * Hari pertama dalam seminggu (mulai Senin) yang belum punya versi
+     * jadwal sama sekali, supaya Atur jadwal mulai dari jadwal yang masih
+     * kosong; null kalau setiap hari sudah punya.
+     */
+    public function hariTanpaJadwal(): ?Hari
+    {
+        $terisi = PolaJamMingguan::query()->distinct()->pluck('hari')
+            ->map(fn (Hari $hari): int => $hari->value)
+            ->all();
+
+        foreach (Hari::cases() as $hari) {
+            if (! in_array($hari->value, $terisi, true)) {
+                return $hari;
+            }
+        }
+
+        return null;
     }
 
     /**
