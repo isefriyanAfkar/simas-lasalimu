@@ -12,6 +12,7 @@ use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Foundation\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
@@ -63,17 +64,19 @@ final class AktivitasAkademik
     }
 
     /**
-     * Short name as shown in the activity log: "TA 2026/2027",
-     * "Ganjil 2026/2027", "MTK Matematika", "X-1 2026/2027" or, for a
-     * teaching assignment, "MTK X-A Ganjil 2026/2027: Hafida, S.Pd.", or for a
-     * group of a subject of kind pilihan, "BIO 1 BIO Ganjil 2026/2027", or for
-     * a lesson time pattern, "Pola jam Senin", or for a version of the weekly
-     * lesson schedule, "Jam pelajaran Senin, mulai 2026-12-14", or for a
-     * special period, "Periode khusus Ramadan (2027-02-08 s.d. 2027-03-09)".
+     * Nama pendek seperti tampil di log aktivitas: "TA 2026/2027",
+     * "Ganjil 2026/2027", "MTK Matematika", "X-1 2026/2027"; untuk penugasan
+     * mengajar "MTK X-A Ganjil 2026/2027: Hafida, S.Pd."; untuk kelompok mapel
+     * pilihan "BIO 1 BIO Ganjil 2026/2027"; untuk pola jam "Pola jam Senin";
+     * untuk versi jadwal mingguan "Jam pelajaran Senin, mulai 2026-12-14";
+     * untuk periode khusus "Periode khusus Ramadan (2027-02-08 s.d.
+     * 2027-03-09)"; untuk versi roster "Roster Ganjil 2026/2027 (draf)" atau
+     * "Roster Ganjil 2026/2027 mulai 2027-01-04".
      */
-    public static function label(TahunAjaran|Semester|MataPelajaran|Rombel|PenugasanMengajar|KelompokMapelPilihan|PolaJam|PolaJamMingguan|PeriodeKhusus $subject): string
+    public static function label(TahunAjaran|Semester|MataPelajaran|Rombel|PenugasanMengajar|KelompokMapelPilihan|PolaJam|PolaJamMingguan|PeriodeKhusus|VersiRoster $subject): string
     {
         return match (true) {
+            $subject instanceof VersiRoster => 'Roster '.self::label($subject->semester).($subject->berlaku_mulai === null || $subject->draf() ? ' (draf)' : " mulai {$subject->berlaku_mulai->toDateString()}"),
             $subject instanceof PeriodeKhusus => "Periode khusus {$subject->nama} ({$subject->tanggal_mulai->toDateString()} s.d. {$subject->tanggal_selesai->toDateString()})",
             $subject instanceof PolaJam => "Pola jam {$subject->nama}",
             $subject instanceof PolaJamMingguan => "Jam pelajaran {$subject->hari->label()}, mulai {$subject->berlaku_mulai->toDateString()}",

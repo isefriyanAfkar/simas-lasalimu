@@ -9,6 +9,7 @@ use App\Domains\Academic\Models\Semester;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
+use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use Illuminate\Database\Eloquent\Builder;
@@ -102,6 +103,36 @@ class PenugasanGuru
             ->whereIn('id', AnggotaKelompokMapelPilihan::query()->select('siswa_id')->where('kelompok_id', $kelompok->getKey()))
             ->orderBy(User::query()->select('users.name')->whereColumn('users.id', 'siswa.user_id'))
             ->get();
+    }
+
+    /**
+     * Anggota aktif setiap kelompok yang diminta, dalam satu query, untuk
+     * pemeriksaan yang menghitung banyak kelompok sekaligus (misalnya siswa
+     * bentrok di roster). Siswa yang sudah keluar tidak dihitung; kelompok
+     * tanpa anggota aktif tidak muncul. Baca polos, tanpa kunci.
+     *
+     * @param  list<int>  $kelompokId
+     * @return array<int, list<int>> kelompok_id => daftar siswa_id
+     */
+    public function siswaAktifPerKelompok(array $kelompokId): array
+    {
+        if ($kelompokId === []) {
+            return [];
+        }
+
+        $hasil = [];
+
+        foreach (AnggotaKelompokMapelPilihan::query()
+            ->join('siswa', 'siswa.id', '=', 'anggota_kelompok_mapel_pilihan.siswa_id')
+            ->whereIn('anggota_kelompok_mapel_pilihan.kelompok_id', $kelompokId)
+            ->where('siswa.status', StatusSiswa::Aktif->value)
+            ->orderBy('anggota_kelompok_mapel_pilihan.siswa_id')
+            ->toBase()
+            ->get(['anggota_kelompok_mapel_pilihan.kelompok_id', 'anggota_kelompok_mapel_pilihan.siswa_id']) as $baris) {
+            $hasil[(int) $baris->kelompok_id][] = (int) $baris->siswa_id;
+        }
+
+        return $hasil;
     }
 
     /**

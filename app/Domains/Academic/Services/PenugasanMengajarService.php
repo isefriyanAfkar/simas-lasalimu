@@ -4,6 +4,7 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisMapel;
+use App\Domains\Academic\Models\EntriRoster;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
@@ -435,15 +436,18 @@ class PenugasanMengajarService
     }
 
     /**
-     * What uses an assignment, as label => count. Nothing yet; class
-     * journals (jurnal kelas) will refer to assignments and are counted
-     * here, under a lock, before an assignment is deleted.
+     * Apa saja yang memakai sebuah penugasan, sebagai label => jumlah,
+     * dihitung dengan baca berkunci sesudah penugasannya dikunci: jam di
+     * roster (versi apa pun, draf atau terbit). Jurnal kelas kelak dihitung di
+     * sini juga.
      *
      * @return array<string, int>
      */
     private function pemakaian(PenugasanMengajar $penugasan): array
     {
-        return [];
+        return [
+            'jam di roster' => EntriRoster::query()->where('penugasan_mengajar_id', $penugasan->getKey())->sharedLock()->count(),
+        ];
     }
 
     /**

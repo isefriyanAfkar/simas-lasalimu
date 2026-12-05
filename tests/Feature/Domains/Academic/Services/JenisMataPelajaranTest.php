@@ -49,6 +49,7 @@ class JenisMataPelajaranTest extends TestCase
             'pilihan' => ['pilihan', JenisMapel::Pilihan],
             'muatan lokal' => ['muatan_lokal', JenisMapel::MuatanLokal],
             'layanan' => ['layanan', JenisMapel::Layanan],
+            'kegiatan' => ['kegiatan', JenisMapel::Kegiatan],
         ];
     }
 
@@ -81,6 +82,11 @@ class JenisMataPelajaranTest extends TestCase
 
         $this->service()->update($mataPelajaran, ['kode' => 'BIO', 'nama' => 'Biologi Lanjut']);
         $this->assertSame(JenisMapel::Pilihan, $mataPelajaran->fresh()->jenis);
+    }
+
+    public function test_the_kind_kegiatan_is_offered_with_its_label(): void
+    {
+        $this->assertSame('Kegiatan', JenisMapel::options()['kegiatan']);
     }
 
     public function test_a_change_of_kind_is_logged(): void

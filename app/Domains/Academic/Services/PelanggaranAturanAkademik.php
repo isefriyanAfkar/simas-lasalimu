@@ -228,4 +228,49 @@ class PelanggaranAturanAkademik extends RuntimeException
     {
         return new self('Jadwal ini sudah dibatalkan.');
     }
+
+    public static function rosterSudahPunyaDraf(string $semester): self
+    {
+        return new self("Semester {$semester} sudah punya draf roster. Lanjutkan draf itu atau hapus dulu.");
+    }
+
+    public static function semesterRosterSudahLewat(string $semester): self
+    {
+        return new self("Semester {$semester} sudah lewat. Roster hanya bisa dibuat untuk semester aktif atau sesudahnya.");
+    }
+
+    public static function belumAdaRosterUntukDisalin(string $semester): self
+    {
+        return new self("Semester {$semester} belum punya roster terbit untuk disalin.");
+    }
+
+    public static function rosterTerbitTidakBerubah(): self
+    {
+        return new self('Roster yang sudah terbit tidak bisa diubah. Buat draf baru untuk revisi.');
+    }
+
+    public static function drafRosterTidakPerluDibatalkan(): self
+    {
+        return new self('Draf belum terbit, jadi tidak perlu dibatalkan. Hapus drafnya kalau tidak dipakai.');
+    }
+
+    public static function rosterSudahBerlaku(string $tanggal): self
+    {
+        return new self("Roster ini sudah mulai berlaku pada {$tanggal}, jadi tidak bisa dibatalkan. Terbitkan revisi untuk mengubahnya.");
+    }
+
+    public static function rosterBerubahSaatDiproses(): self
+    {
+        return new self('Isi roster baru saja berubah oleh pengguna lain. Periksa lagi, lalu ulangi.');
+    }
+
+    public static function kelompokDipakaiRoster(string $nama, int $jumlah): self
+    {
+        return new self("Kelompok {$nama} sudah dipakai oleh {$jumlah} jam di roster dan tidak bisa dihapus.");
+    }
+
+    public static function tahunAjaranDipakaiRoster(string $nama, int $jumlah): self
+    {
+        return new self("Tahun ajaran {$nama} sudah dipakai oleh {$jumlah} versi roster. Hapus drafnya dulu.");
+    }
 }

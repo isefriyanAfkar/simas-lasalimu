@@ -29,6 +29,12 @@ enum AksiAkademik: string
     case JamPelajaranDiubah = 'jam_pelajaran_diubah';
     case JamPelajaranDibatalkan = 'jam_pelajaran_dibatalkan';
     case PeriodeKhususHariDiubah = 'periode_khusus_hari_diubah';
+    case RosterDrafDibuat = 'roster_draf_dibuat';
+    case RosterJamDiisi = 'roster_jam_diisi';
+    case RosterJamDikosongkan = 'roster_jam_dikosongkan';
+    case RosterDiterbitkan = 'roster_diterbitkan';
+    case RosterDibatalkan = 'roster_dibatalkan';
+    case RosterDrafDihapus = 'roster_draf_dihapus';
 
     public function label(): string
     {
@@ -54,6 +60,12 @@ enum AksiAkademik: string
             self::JamPelajaranDiubah => 'Jadwal jam pelajaran diubah',
             self::JamPelajaranDibatalkan => 'Jadwal jam pelajaran dibatalkan',
             self::PeriodeKhususHariDiubah => 'Pola hari periode khusus diubah',
+            self::RosterDrafDibuat => 'Draf roster dibuat',
+            self::RosterJamDiisi => 'Jam roster diisi',
+            self::RosterJamDikosongkan => 'Jam roster dikosongkan',
+            self::RosterDiterbitkan => 'Roster diterbitkan',
+            self::RosterDibatalkan => 'Roster dibatalkan',
+            self::RosterDrafDihapus => 'Draf roster dihapus',
         };
     }
 }

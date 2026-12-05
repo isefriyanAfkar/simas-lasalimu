@@ -6,6 +6,7 @@ use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisMapel;
 use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\AnggotaKelompokMapelPilihan;
+use App\Domains\Academic\Models\EntriRoster;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\Rombel;
@@ -162,6 +163,10 @@ class KelompokMapelPilihanService
     }
 
     /**
+     * Menghapus kelompok yang belum punya anggota dan belum dipakai roster
+     * (versi apa pun). Keduanya dihitung dengan baca berkunci sesudah
+     * kelompoknya dikunci.
+     *
      * @throws PelanggaranAturanAkademik
      */
     public function hapus(User $pelaku, KelompokMapelPilihan $kelompok): void
@@ -172,6 +177,12 @@ class KelompokMapelPilihanService
 
             if ($jumlah > 0) {
                 throw PelanggaranAturanAkademik::kelompokPunyaAnggota($terkunci->nama, $jumlah);
+            }
+
+            $jamRoster = EntriRoster::query()->where('kelompok_mapel_pilihan_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jamRoster > 0) {
+                throw PelanggaranAturanAkademik::kelompokDipakaiRoster($terkunci->nama, $jamRoster);
             }
 
             $terkunci->delete();

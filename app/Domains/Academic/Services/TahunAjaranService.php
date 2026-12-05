@@ -7,6 +7,7 @@ use App\Domains\Academic\Enums\JenisSemester;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Enums\StatusImportSiswa;
 use App\Domains\People\Models\ImportSiswa;
@@ -122,11 +123,12 @@ class TahunAjaranService
     }
 
     /**
-     * Deletes an inactive school year without rombel, with its semesters
-     * and its cancelled or failed student imports (logged in the name of
-     * $pelaku with their number).
+     * Menghapus tahun ajaran yang tidak aktif dan belum punya rombel,
+     * kelompok mapel pilihan, maupun versi roster, beserta semesternya dan
+     * import siswa yang batal atau gagal (dicatat atas nama $pelaku dengan
+     * jumlahnya).
      *
-     * @throws PelanggaranAturanAkademik when it is active, has rombel, or has a saved or unfinished import
+     * @throws PelanggaranAturanAkademik kalau aktif, punya rombel, kelompok, versi roster, atau import yang tersimpan atau belum selesai
      */
     public function delete(User $pelaku, TahunAjaran $tahunAjaran): void
     {
@@ -154,6 +156,15 @@ class TahunAjaranService
 
             if ($jumlahKelompok > 0) {
                 throw PelanggaranAturanAkademik::tahunAjaranDipakaiKelompok($tahunAjaran->nama, $jumlahKelompok);
+            }
+
+            $jumlahRoster = VersiRoster::query()
+                ->whereIn('semester_id', $tahunAjaran->semester()->select('id'))
+                ->sharedLock()
+                ->count();
+
+            if ($jumlahRoster > 0) {
+                throw PelanggaranAturanAkademik::tahunAjaranDipakaiRoster($tahunAjaran->nama, $jumlahRoster);
             }
 
             // A saved import, or one not over yet, keeps its school year

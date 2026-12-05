@@ -225,6 +225,36 @@ class RombelSiswa
     }
 
     /**
+     * Siswa aktif di setiap rombel yang diminta, dalam satu query, untuk
+     * pemeriksaan yang menghitung banyak rombel sekaligus (misalnya siswa
+     * bentrok di roster). Rombel tanpa siswa aktif tidak muncul. Baca polos,
+     * tanpa kunci.
+     *
+     * @param  list<int>  $rombelId
+     * @return array<int, list<int>> rombel_id => daftar siswa_id
+     */
+    public function siswaAktifPerRombel(array $rombelId): array
+    {
+        if ($rombelId === []) {
+            return [];
+        }
+
+        $hasil = [];
+
+        foreach (PenempatanRombel::query()
+            ->join('siswa', 'siswa.id', '=', 'penempatan_rombel.siswa_id')
+            ->whereIn('penempatan_rombel.rombel_id', $rombelId)
+            ->where('siswa.status', StatusSiswa::Aktif->value)
+            ->orderBy('penempatan_rombel.siswa_id')
+            ->toBase()
+            ->get(['penempatan_rombel.rombel_id', 'penempatan_rombel.siswa_id']) as $baris) {
+            $hasil[(int) $baris->rombel_id][] = (int) $baris->siswa_id;
+        }
+
+        return $hasil;
+    }
+
+    /**
      * The placements of every active student in the active school year
      * (siswa_id and rombel_id), for attendance that expects each of them;
      * none without an active school year. A plain read, no lock.

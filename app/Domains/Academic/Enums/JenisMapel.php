@@ -3,10 +3,12 @@
 namespace App\Domains\Academic\Enums;
 
 /**
- * The kind of a subject. Pilihan is taught to groups of students who chose
- * it (KelompokMapelPilihan), never per rombel; the others are taught per
- * rombel (PenugasanMengajar). Layanan covers services such as BK and the
- * library.
+ * Jenis mata pelajaran. Pilihan diajarkan kepada kelompok siswa yang
+ * memilihnya (KelompokMapelPilihan), tidak pernah per rombel; jenis lain
+ * diajarkan per rombel (PenugasanMengajar). Layanan untuk layanan seperti BK
+ * dan perpustakaan; Kegiatan untuk kegiatan terjadwal per rombel, misalnya
+ * proyek penguatan profil. Selain Pilihan, jenis hanya label tanpa aturan
+ * khusus.
  */
 enum JenisMapel: string
 {
@@ -14,6 +16,7 @@ enum JenisMapel: string
     case Pilihan = 'pilihan';
     case MuatanLokal = 'muatan_lokal';
     case Layanan = 'layanan';
+    case Kegiatan = 'kegiatan';
 
     public function label(): string
     {
@@ -22,6 +25,7 @@ enum JenisMapel: string
             self::Pilihan => 'Pilihan',
             self::MuatanLokal => 'Muatan lokal',
             self::Layanan => 'Layanan',
+            self::Kegiatan => 'Kegiatan',
         };
     }
 
