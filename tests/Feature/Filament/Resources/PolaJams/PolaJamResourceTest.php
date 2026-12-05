@@ -116,7 +116,7 @@ class PolaJamResourceTest extends TestCase
 
         $halaman->set("data.slot.{$kunci[1]}.mulai", '07:30')
             ->call('save')
-            ->assertHasFormErrors(["slot.{$kunci[1]}.mulai" => 'Bertabrakan dengan slot Upacara 07.00–08.00.'])
+            ->assertHasFormErrors(["slot.{$kunci[1]}.mulai" => 'Bertabrakan dengan Upacara 07.00–08.00. Mulailah paling cepat 08.00.'])
             ->assertNotified('Pola jam belum disimpan');
 
         $this->assertSame(['07:00:00', '08:00:00'], $pola->fresh()->slot->pluck('mulai')->all());
@@ -179,8 +179,9 @@ class PolaJamResourceTest extends TestCase
     {
         $this->actingAs($this->operator);
         $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
-        $this->mock(PolaJamService::class)
-            ->shouldReceive('salin')
+        $layanan = $this->mock(PolaJamService::class);
+        $layanan->shouldReceive('terkunci')->andReturnFalse();
+        $layanan->shouldReceive('salin')
             ->andThrow(ValidationException::withMessages(['nama' => 'Nama ini baru saja dipakai pola jam lain. Periksa daftar, lalu simpan lagi.']));
 
         Livewire::test(ListPolaJams::class)
@@ -268,20 +269,213 @@ class PolaJamResourceTest extends TestCase
         $this->assertNotNull($senin->fresh());
     }
 
-    public function test_a_locked_slot_change_is_shown_on_the_slot_list(): void
+    /**
+     * A pattern in force: its lesson hours are locked in the form, with the
+     * reason and the way out, Susun cepat and Tambah jam are gone, and the
+     * name can still be changed.
+     */
+    public function test_a_locked_pattern_locks_its_lesson_hours_in_the_form_and_keeps_the_name_editable(): void
     {
         $this->actingAs($this->operator);
         $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
         PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-11-02', 'pola_jam_id' => $senin->getKey()]);
-        $undo = Repeater::fake();
 
         Livewire::test(EditPolaJam::class, ['record' => $senin->getRouteKey()])
-            ->fillForm(['nama' => 'Senin', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:15', 'selesai' => '08:00']]])
+            ->assertSeeText(PolaJamService::PESAN_TERKUNCI)
+            ->assertFormFieldDisabled('slot')
+            ->assertActionDoesNotExist(TestAction::make('susunCepat')->schemaComponent('slot'))
+            ->assertActionHidden(TestAction::make('add')->schemaComponent('slot'))
+            ->assertDontSeeText(['Susun cepat', 'Tambah jam'])
+            ->set('data.nama', 'Senin Upacara')
             ->call('save')
-            ->assertHasFormErrors(['slot']);
+            ->assertHasNoFormErrors();
 
-        $undo();
+        $this->assertSame('Senin Upacara', $senin->fresh()->nama);
         $this->assertSame(['07:00:00'], $senin->fresh()->slot->pluck('mulai')->all());
+    }
+
+    public function test_a_pattern_that_can_change_shows_no_lock_notice(): void
+    {
+        $this->actingAs($this->operator);
+        $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+
+        Livewire::test(EditPolaJam::class, ['record' => $senin->getRouteKey()])
+            ->assertDontSeeText(PolaJamService::PESAN_TERKUNCI)
+            ->assertFormFieldEnabled('slot')
+            ->assertActionVisible(TestAction::make('susunCepat')->schemaComponent('slot'));
+    }
+
+    public function test_the_form_speaks_of_lesson_hours(): void
+    {
+        $this->actingAs($this->operator);
+
+        Livewire::test(CreatePolaJam::class)
+            ->assertSeeText(['Susunan jam', 'Tambah jam', 'Susun cepat'])
+            ->assertDontSeeText('Slot');
+    }
+
+    public function test_a_new_form_starts_with_a_lesson_from_seven_and_tambah_jam_continues_after_the_last(): void
+    {
+        $this->actingAs($this->operator);
+
+        $halaman = Livewire::test(CreatePolaJam::class);
+        $this->assertSame([['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']], array_values($halaman->get('data.slot')));
+
+        $pertama = array_key_first($halaman->get('data.slot'));
+        $halaman->set("data.slot.{$pertama}", ['jenis' => 'upacara', 'mulai' => '07:00', 'selesai' => '08:00'])
+            ->callAction(TestAction::make('add')->schemaComponent('slot'));
+
+        $baris = $halaman->get('data.slot');
+        $this->assertCount(2, $baris);
+        $this->assertDoesNotMatchRegularExpression('/^\d+$/', (string) array_key_last($baris));
+        $this->assertSame(['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:45'], $baris[array_key_last($baris)]);
+    }
+
+    public function test_each_row_is_titled_with_its_lesson_number_or_kind_and_its_time(): void
+    {
+        $this->actingAs($this->operator);
+        $pola = $this->pola('Senin', [
+            ['jenis' => 'upacara', 'mulai' => '07:00', 'selesai' => '08:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:45'],
+            ['jenis' => 'istirahat', 'mulai' => '08:45', 'selesai' => '09:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '09:00', 'selesai' => '09:45'],
+        ]);
+
+        Livewire::test(EditPolaJam::class, ['record' => $pola->getRouteKey()])
+            ->assertSeeText(['Upacara · 07.00–08.00', 'Jam ke-1 · 08.00–08.45', 'Istirahat · 08.45–09.00', 'Jam ke-2 · 09.00–09.45']);
+    }
+
+    /**
+     * The lesson number follows the start time, not the order of the rows;
+     * a row without its times is "Jam baru".
+     */
+    public function test_the_lesson_number_in_the_title_follows_the_start_time(): void
+    {
+        $this->actingAs($this->operator);
+
+        $halaman = Livewire::test(CreatePolaJam::class);
+        $pertama = array_key_first($halaman->get('data.slot'));
+        $halaman->set("data.slot.{$pertama}", ['jenis' => 'pelajaran', 'mulai' => '08:45', 'selesai' => '09:30'])
+            ->callAction(TestAction::make('add')->schemaComponent('slot'));
+        $kedua = array_key_last($halaman->get('data.slot'));
+        $halaman->set("data.slot.{$kedua}", ['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:45'])
+            ->callAction(TestAction::make('add')->schemaComponent('slot'));
+        $ketiga = array_key_last($halaman->get('data.slot'));
+
+        $halaman->set("data.slot.{$ketiga}.mulai", null)
+            ->assertSeeText(['Jam ke-1 · 08.00–08.45', 'Jam ke-2 · 08.45–09.30', 'Jam baru']);
+    }
+
+    public function test_susun_cepat_replaces_the_rows_and_they_are_saved_with_the_form(): void
+    {
+        $this->actingAs($this->operator);
+
+        $halaman = Livewire::test(CreatePolaJam::class)
+            ->set('data.nama', 'Reguler')
+            ->callAction(TestAction::make('susunCepat')->schemaComponent('slot'), data: [
+                'mulai' => '07:00', 'pembuka' => 'apel', 'lama_pembuka' => 15, 'jumlah_jam' => 8, 'lama_pelajaran' => 45,
+                'istirahat' => [['sesudah_jam' => 4, 'lama' => 15]], 'penutup' => 'apel', 'lama_penutup' => 15,
+            ])
+            ->assertHasNoFormErrors();
+
+        $baris = $halaman->get('data.slot');
+        $this->assertCount(11, $baris);
+        $this->assertDoesNotMatchRegularExpression('/^\d+$/', (string) array_key_first($baris));
+        $this->assertSame(['jenis' => 'apel', 'mulai' => '07:00', 'selesai' => '07:15'], $baris[array_key_first($baris)]);
+        $this->assertSame(['jenis' => 'istirahat', 'mulai' => '10:15', 'selesai' => '10:30'], array_values($baris)[5]);
+        $this->assertSame(['jenis' => 'apel', 'mulai' => '13:30', 'selesai' => '13:45'], $baris[array_key_last($baris)]);
+        $this->assertSame(0, PolaJam::query()->count());
+
+        $halaman->call('create')->assertHasNoFormErrors();
+
+        $this->assertSame(11, PolaJam::query()->where('nama', 'Reguler')->sole()->slot()->count());
+    }
+
+    public function test_susun_cepat_opens_with_the_answers_read_from_the_current_rows_and_warns_they_will_be_replaced(): void
+    {
+        $this->actingAs($this->operator);
+        $pola = $this->pola('Jumat', [
+            ['jenis' => 'apel', 'mulai' => '06:45', 'selesai' => '07:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:45', 'selesai' => '08:30'],
+            ['jenis' => 'istirahat', 'mulai' => '08:30', 'selesai' => '08:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '08:45', 'selesai' => '09:30'],
+        ]);
+
+        Livewire::test(EditPolaJam::class, ['record' => $pola->getRouteKey()])
+            ->mountAction(TestAction::make('susunCepat')->schemaComponent('slot'))
+            ->assertSchemaStateSet(function (array $state): array {
+                $this->assertEquals([['sesudah_jam' => 2, 'lama' => 15]], array_values($state['istirahat']));
+
+                return ['mulai' => '06:45', 'pembuka' => 'apel', 'lama_pembuka' => 15, 'jumlah_jam' => 3, 'lama_pelajaran' => 45, 'penutup' => 'tidak_ada'];
+            })
+            ->assertMountedActionModalSee('Susunan jam yang sekarang (5 baris) akan diganti. Perubahan baru tersimpan setelah Anda menekan Simpan.')
+            ->assertMountedActionModalDontSee('tidak bisa dibaca otomatis');
+    }
+
+    public function test_susun_cepat_uses_the_defaults_and_says_so_when_the_rows_cannot_be_read(): void
+    {
+        $this->actingAs($this->operator);
+        $pola = $this->pola('Jeda', [
+            ['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:45'],
+        ]);
+
+        Livewire::test(EditPolaJam::class, ['record' => $pola->getRouteKey()])
+            ->mountAction(TestAction::make('susunCepat')->schemaComponent('slot'))
+            ->assertSchemaStateSet(function (array $state): array {
+                $this->assertEquals([['sesudah_jam' => 4, 'lama' => 15]], array_values($state['istirahat']));
+
+                return ['mulai' => '07:00', 'pembuka' => 'tidak_ada', 'jumlah_jam' => 8, 'lama_pelajaran' => 45, 'penutup' => 'tidak_ada'];
+            })
+            ->assertMountedActionModalSee('Susunan yang sekarang tidak bisa dibaca otomatis; isian memakai nilai bawaan.');
+    }
+
+    /**
+     * The break repeater in the modal keys its items by uuid too: the
+     * error goes to that item's field, and the rows stay as they were.
+     */
+    public function test_a_wrong_answer_in_susun_cepat_shows_on_its_field_and_changes_no_row(): void
+    {
+        $this->actingAs($this->operator);
+        $pola = $this->pola('Pendek', [
+            ['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:45', 'selesai' => '08:30'],
+            ['jenis' => 'istirahat', 'mulai' => '08:30', 'selesai' => '08:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '08:45', 'selesai' => '09:30'],
+        ]);
+
+        $halaman = Livewire::test(EditPolaJam::class, ['record' => $pola->getRouteKey()])
+            ->mountAction(TestAction::make('susunCepat')->schemaComponent('slot'));
+        $sebelum = $halaman->get('data.slot');
+        $istirahat = $halaman->get('mountedActions.0.data.istirahat');
+        $this->assertCount(1, $istirahat);
+        $kunci = array_key_first($istirahat);
+        $this->assertDoesNotMatchRegularExpression('/^\d+$/', (string) $kunci);
+
+        $halaman->set("mountedActions.0.data.istirahat.{$kunci}.sesudah_jam", 3)
+            ->callMountedAction()
+            ->assertHasFormErrors(["istirahat.{$kunci}.sesudah_jam" => 'Istirahat harus di antara dua jam pelajaran. Pilih jam ke-1 sampai ke-2.']);
+
+        $this->assertSame($sebelum, $halaman->get('data.slot'));
+    }
+
+    public function test_an_empty_list_explains_the_first_step(): void
+    {
+        $this->actingAs($this->operator);
+
+        Livewire::test(ListPolaJams::class)
+            ->assertSeeText(['Belum ada pola jam', 'Buat pola pertama, misalnya Senin, lalu atur jadwalnya di Jadwal Jam Pelajaran.']);
+    }
+
+    public function test_the_delete_confirmation_states_the_consequence(): void
+    {
+        $this->actingAs($this->operator);
+        $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
+
+        Livewire::test(ListPolaJams::class)
+            ->mountAction(TestAction::make('hapus')->table($senin))
+            ->assertMountedActionModalSee('Pola jam Senin dihapus dan tidak bisa dikembalikan.');
     }
 
     public function test_there_is_no_bulk_delete(): void

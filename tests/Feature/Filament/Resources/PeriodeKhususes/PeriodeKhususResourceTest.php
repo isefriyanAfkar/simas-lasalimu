@@ -161,6 +161,24 @@ class PeriodeKhususResourceTest extends TestCase
         $this->assertNull($terjadwal->fresh());
     }
 
+    public function test_an_empty_list_explains_the_first_step(): void
+    {
+        $this->actingAs($this->operator);
+
+        Livewire::test(ListPeriodeKhususes::class)
+            ->assertSeeText(['Belum ada periode khusus', 'Buat periode untuk Ramadan atau minggu ujian.']);
+    }
+
+    public function test_the_delete_confirmation_states_the_consequence(): void
+    {
+        $this->actingAs($this->operator);
+        $terjadwal = $this->periode('2027-02-08', '2027-03-09');
+
+        Livewire::test(ListPeriodeKhususes::class)
+            ->mountAction(TestAction::make('hapus')->table($terjadwal))
+            ->assertMountedActionModalSee('Periode Ramadan dihapus; jadwal mingguan berlaku seperti biasa.');
+    }
+
     /**
      * 06:30, before today's first slot: a period from today has not started,
      * so it is Terjadwal and may be deleted; at 07:10 the weekly Monday has

@@ -32,7 +32,8 @@ use Illuminate\Validation\Validator as ValidatorInstance;
  *   accepted), with mulai before selesai on the same day
  * - slots never overlap; one may start the minute another ends, and gaps
  *   are allowed. The error goes to the slot that starts later, under the
- *   key the form gave it, and names the slot it runs into
+ *   key the form gave it, names the slot it runs into and the earliest
+ *   time it may start. Messages speak of "jam", never of "slot"
  * - the slots are stored in order of mulai (urutan 1, 2, ...), whatever
  *   order they were sent in; saving replaces all of them
  * - salin makes a new pattern "Salinan <nama>" (numbered "(2)", "(3)" when
@@ -59,7 +60,7 @@ class PolaJamService
 {
     public const int SLOT_MAKS = 20;
 
-    public const string PESAN_TERKUNCI = 'Pola jam ini sudah dipakai jadwal yang mulai berlaku, jadi slotnya tidak bisa diubah. Salin pola ini, ubah salinannya, lalu jadwalkan salinan itu.';
+    public const string PESAN_TERKUNCI = 'Pola jam ini sudah dipakai jadwal yang mulai berlaku, jadi susunan jamnya tidak bisa diubah. Salin pola ini, ubah salinannya, lalu jadwalkan salinan itu.';
 
     public function __construct(private WaktuSekolah $waktuSekolah) {}
 
@@ -165,6 +166,16 @@ class PolaJamService
     }
 
     /**
+     * Whether the slots of this pattern are locked: used by a weekly
+     * version or a special period that has started (dated today or
+     * earlier). For showing; a save checks it again under lock.
+     */
+    public function terkunci(PolaJam $polaJam): bool
+    {
+        return $this->jumlahPemakaiBerlaku($polaJam, false) > 0;
+    }
+
+    /**
      * The slots of a pattern used by a weekly version that has started
      * (dated today or earlier) never change, so a past date keeps the times
      * that held on it. Runs after the pattern is locked; the versions are
@@ -174,22 +185,32 @@ class PolaJamService
      */
     private function pastikanSlotBolehDiubah(PolaJam $polaJam): void
     {
-        $dipakai = PolaJamMingguan::query()
-            ->where('pola_jam_id', $polaJam->getKey())
-            ->whereDate('berlaku_mulai', '<=', $this->waktuSekolah->hariIni())
-            ->sharedLock()
-            ->count();
-
-        $dipakaiPeriode = HariPeriodeKhusus::query()
-            ->join('periode_khusus', 'periode_khusus.id', '=', 'hari_periode_khusus.periode_khusus_id')
-            ->where('hari_periode_khusus.pola_jam_id', $polaJam->getKey())
-            ->whereDate('periode_khusus.tanggal_mulai', '<=', $this->waktuSekolah->hariIni())
-            ->sharedLock()
-            ->count();
-
-        if ($dipakai > 0 || $dipakaiPeriode > 0) {
+        if ($this->jumlahPemakaiBerlaku($polaJam, true) > 0) {
             throw ValidationException::withMessages(['slot' => self::PESAN_TERKUNCI]);
         }
+    }
+
+    /**
+     * Weekly versions and special period days that use the pattern and have
+     * started, counted with a locking read when $kunci.
+     */
+    private function jumlahPemakaiBerlaku(PolaJam $polaJam, bool $kunci): int
+    {
+        $mingguan = PolaJamMingguan::query()
+            ->where('pola_jam_id', $polaJam->getKey())
+            ->whereDate('berlaku_mulai', '<=', $this->waktuSekolah->hariIni());
+
+        $periode = HariPeriodeKhusus::query()
+            ->join('periode_khusus', 'periode_khusus.id', '=', 'hari_periode_khusus.periode_khusus_id')
+            ->where('hari_periode_khusus.pola_jam_id', $polaJam->getKey())
+            ->whereDate('periode_khusus.tanggal_mulai', '<=', $this->waktuSekolah->hariIni());
+
+        if ($kunci) {
+            $mingguan->sharedLock();
+            $periode->sharedLock();
+        }
+
+        return $mingguan->count() + $periode->count();
     }
 
     /**
@@ -219,19 +240,19 @@ class PolaJamService
             'slot.*.mulai' => ['bail', 'required', 'string', 'regex:'.self::POLA_JAM],
             'slot.*.selesai' => ['bail', 'required', 'string', 'regex:'.self::POLA_JAM],
         ], [
-            'slot.required' => 'Isi paling sedikit satu slot.',
-            'slot.array' => 'Isi paling sedikit satu slot.',
-            'slot.max' => 'Paling banyak '.self::SLOT_MAKS.' slot.',
-            'slot.*.array' => 'Slot tidak dikenal.',
-            'slot.*.jenis.required' => 'Pilih jenis slot.',
-            'slot.*.jenis.*' => 'Jenis slot tidak dikenal.',
+            'slot.required' => 'Isi paling sedikit satu jam.',
+            'slot.array' => 'Isi paling sedikit satu jam.',
+            'slot.max' => 'Paling banyak '.self::SLOT_MAKS.' baris jam.',
+            'slot.*.array' => 'Baris jam tidak dikenal.',
+            'slot.*.jenis.required' => 'Pilih jenis.',
+            'slot.*.jenis.*' => 'Jenis tidak dikenal.',
             'slot.*.mulai.required' => 'Isi jam mulai.',
             'slot.*.mulai.*' => 'Jam mulai tidak valid. Pakai jam dan menit, misalnya 07:00.',
             'slot.*.selesai.required' => 'Isi jam selesai.',
             'slot.*.selesai.*' => 'Jam selesai tidak valid. Pakai jam dan menit, misalnya 07:45.',
         ], [
             'nama' => 'nama',
-            'slot' => 'slot',
+            'slot' => 'susunan jam',
         ]);
 
         $validator->after(function (ValidatorInstance $validator) use ($data, &$slot): void {
@@ -284,7 +305,7 @@ class PolaJamService
 
         foreach ($slot as $kunci => $isi) {
             if ($terakhir !== null && $isi['mulai'] < $terakhir['selesai']) {
-                $validator->errors()->add("slot.{$kunci}.mulai", 'Bertabrakan dengan slot '.self::label($terakhir).'.');
+                $validator->errors()->add("slot.{$kunci}.mulai", 'Bertabrakan dengan '.self::label($terakhir).'. Mulailah paling cepat '.self::jam($terakhir['selesai']).'.');
             }
 
             if ($terakhir === null || $isi['selesai'] > $terakhir['selesai']) {
@@ -397,6 +418,14 @@ class PolaJamService
      */
     private static function rentang(array $slot): string
     {
-        return str_replace(':', '.', substr($slot['mulai'], 0, 5)).'–'.str_replace(':', '.', substr($slot['selesai'], 0, 5));
+        return self::jam($slot['mulai']).'–'.self::jam($slot['selesai']);
+    }
+
+    /**
+     * "08.45" from "08:45:00".
+     */
+    private static function jam(string $jam): string
+    {
+        return str_replace(':', '.', substr($jam, 0, 5));
     }
 }

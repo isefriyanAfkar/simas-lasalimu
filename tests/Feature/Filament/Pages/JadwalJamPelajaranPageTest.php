@@ -95,7 +95,7 @@ class JadwalJamPelajaranPageTest extends TestCase
             ->assertCanSeeTableRecords([$lama, $berlaku, $terjadwal], inOrder: true)
             ->assertTableColumnFormattedStateSet('pola', 'Lama', $lama)
             ->assertTableColumnFormattedStateSet('pola', 'Tidak ada pelajaran', $terjadwal)
-            ->assertTableColumnFormattedStateSet('status', 'Lama', $lama)
+            ->assertTableColumnFormattedStateSet('status', 'Sudah lewat', $lama)
             ->assertTableColumnFormattedStateSet('status', 'Berlaku', $berlaku)
             ->assertTableColumnFormattedStateSet('status', 'Terjadwal', $terjadwal)
             ->assertActionHidden(TestAction::make('ubah')->table($lama))
@@ -116,6 +116,40 @@ class JadwalJamPelajaranPageTest extends TestCase
 
         $versi = PolaJamMingguan::query()->sole();
         $this->assertSame([Hari::Selasa, '2026-12-08', $reguler->getKey()], [$versi->hari, $versi->berlaku_mulai->toDateString(), $versi->pola_jam_id]);
+    }
+
+    public function test_atur_jadwal_starts_on_the_first_day_that_has_no_schedule_yet(): void
+    {
+        $this->actingAs($this->operator);
+        $this->versi(Hari::Senin, '2026-11-02', $this->pola('Senin', '07:00'));
+        $this->versi(Hari::Selasa, '2026-12-14', null);
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->mountAction('aturJadwal')
+            ->assertSchemaStateSet(['hari' => Hari::Rabu->value]);
+    }
+
+    public function test_atur_jadwal_chooses_no_day_when_every_day_has_a_schedule(): void
+    {
+        $this->actingAs($this->operator);
+
+        foreach (Hari::cases() as $hari) {
+            $this->versi($hari, '2026-11-02', null);
+        }
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->mountAction('aturJadwal')
+            ->assertSchemaStateSet(['hari' => null]);
+    }
+
+    public function test_the_date_helper_speaks_of_scheduled_schedules(): void
+    {
+        $this->actingAs($this->operator);
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->mountAction('aturJadwal')
+            ->assertMountedActionModalSee('Mengisi tanggal jadwal yang sudah dijadwalkan mengubah jadwal itu.')
+            ->assertMountedActionModalDontSee('versi terjadwal');
     }
 
     public function test_no_lessons_is_chosen_by_switching_lessons_off(): void

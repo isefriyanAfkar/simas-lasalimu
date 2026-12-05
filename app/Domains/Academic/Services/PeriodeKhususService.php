@@ -243,7 +243,11 @@ class PeriodeKhususService
             : $this->jamPelajaran->hariIniMenurutMingguan();
 
         if (! $this->jamPelajaran->hariIniBolehBerubahMenjadi($hariBaru)) {
-            throw ValidationException::withMessages([$baruMencakup ? 'tanggal_mulai' : 'tanggal_selesai' => JamPelajaran::PESAN_HARI_INI]);
+            throw ValidationException::withMessages(match (true) {
+                $baruMencakup && ! $lamaMencakup => ['tanggal_mulai' => JamPelajaran::PESAN_HARI_INI.' Pilih tanggal mulai besok.'],
+                $baruMencakup => ['tanggal_mulai' => JamPelajaran::PESAN_HARI_INI],
+                default => ['tanggal_selesai' => JamPelajaran::PESAN_HARI_INI.' Pilih tanggal selesai paling cepat hari ini.'],
+            });
         }
     }
 

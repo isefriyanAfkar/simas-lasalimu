@@ -40,7 +40,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * The weekly lesson schedule: every version of each day of the week, with
  * its lesson time pattern (or no lessons), marked Berlaku (in force today),
- * Terjadwal (from a later date) or Lama (replaced). Atur jadwal and Ubah
+ * Terjadwal (from a later date) or Sudah lewat (replaced). Atur jadwal
+ * starts on the first day without any version; Atur jadwal and Ubah
  * schedule a pattern for a day from a chosen date, Batalkan removes a
  * scheduled version, all through PolaJamMingguanService. Lihat tanggal
  * shows what JamPelajaran::untuk reads for one date. Access follows
@@ -58,6 +59,11 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
     protected static ?string $title = 'Jadwal Jam Pelajaran';
 
     protected static ?string $slug = 'jadwal-jam-pelajaran';
+
+    /**
+     * The status of a version that has been replaced.
+     */
+    private const string SUDAH_LEWAT = 'Sudah lewat';
 
     /**
      * The date shown by Lihat tanggal (Y-m-d), or null.
@@ -117,6 +123,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                 ->icon(Heroicon::OutlinedPlus)
                 ->authorize(fn (): bool => $this->pelaku()->can('create', PolaJamMingguan::class))
                 ->fillForm(fn (): array => [
+                    'hari' => self::hariTanpaJadwal()?->value,
                     'berlaku_mulai' => app(JamPelajaran::class)->tanggalBerlakuTerawal(),
                     'ada_pelajaran' => true,
                 ])
@@ -165,7 +172,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                     ->label('Ubah')
                     ->icon(Heroicon::OutlinedPencilSquare)
                     ->authorize('update')
-                    ->visible(fn (PolaJamMingguan $record): bool => $this->status($record) !== 'Lama')
+                    ->visible(fn (PolaJamMingguan $record): bool => $this->status($record) !== self::SUDAH_LEWAT)
                     ->modalHeading(fn (PolaJamMingguan $record): string => "Jam pelajaran {$record->hari->label()}")
                     ->fillForm(fn (PolaJamMingguan $record): array => [
                         'berlaku_mulai' => $this->status($record) === 'Terjadwal'
@@ -237,7 +244,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
             DatePicker::make('berlaku_mulai')
                 ->label('Berlaku mulai')
                 ->required()
-                ->helperText('Jadwal baru berlaku mulai tanggal ini; hari-hari sebelumnya tetap memakai jadwal lama. Hari ini hanya bisa dipilih kalau jam pelajaran hari ini, menurut jadwal lama maupun baru, belum dimulai; selain itu paling cepat besok. Mengisi tanggal versi terjadwal mengubah versi itu.'),
+                ->helperText('Jadwal baru berlaku mulai tanggal ini; hari-hari sebelumnya tetap memakai jadwal lama. Hari ini hanya bisa dipilih kalau jam pelajaran hari ini, menurut jadwal lama maupun baru, belum dimulai; selain itu paling cepat besok. Mengisi tanggal jadwal yang sudah dijadwalkan mengubah jadwal itu.'),
             Toggle::make('ada_pelajaran')
                 ->label('Ada pelajaran')
                 ->live()
@@ -272,6 +279,26 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
         if (! is_string($tanggal) || $tanggal === '' || $tanggal < $terawal) {
             $set('berlaku_mulai', $terawal);
         }
+    }
+
+    /**
+     * The first day of the week (from Monday) with no version at all, so
+     * Atur jadwal starts where the schedule is still empty; null when every
+     * day has one.
+     */
+    private static function hariTanpaJadwal(): ?Hari
+    {
+        $terisi = PolaJamMingguan::query()->distinct()->pluck('hari')
+            ->map(fn (Hari $hari): int => $hari->value)
+            ->all();
+
+        foreach (Hari::cases() as $hari) {
+            if (! in_array($hari->value, $terisi, true)) {
+                return $hari;
+            }
+        }
+
+        return null;
     }
 
     private static function hariDari(Get $get): ?Hari
@@ -341,7 +368,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
      * earliest date a change may take effect, as PolaJamMingguanService
      * decides: a version dated today stays Terjadwal until today's first
      * slot), Berlaku when it is the version in force on the last day that
-     * can no longer change, else Lama. Read once per request, and again
+     * can no longer change, else Sudah lewat. Read once per request, and again
      * after a change.
      */
     private function status(PolaJamMingguan $record): string
@@ -354,7 +381,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
 
         $this->idVersiBerlaku ??= app(JamPelajaran::class)->idVersiBerlaku(CarbonImmutable::parse($this->terawal)->subDay()->toDateString());
 
-        return in_array((int) $record->getKey(), $this->idVersiBerlaku, true) ? 'Berlaku' : 'Lama';
+        return in_array((int) $record->getKey(), $this->idVersiBerlaku, true) ? 'Berlaku' : self::SUDAH_LEWAT;
     }
 
     private function pelaku(): User

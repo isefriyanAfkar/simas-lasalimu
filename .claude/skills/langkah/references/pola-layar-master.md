@@ -144,6 +144,38 @@ CLAUDE.md.
   `App\Filament\Support\GalatTanpaField`. Pengaman ini jaring terakhir,
   bukan pengganti pemetaan kunci yang benar.
 
+## Ramah pengguna
+
+Pengguna layar adalah operator sekolah, bukan pemrogram. Setiap layar baru
+atau yang diubah memenuhi tujuh aturan ini.
+
+1. **Bahasa sekolah.** Label, pesan galat, notifikasi, dan tampilan log
+   memakai istilah yang dipakai di sekolah ("jam ke-3", "susunan jam",
+   "jadwal yang sudah dijadwalkan"), bukan istilah teknis atau nama kolom
+   ("slot", "versi", "record"). Kunci yang tersimpan boleh tetap teknis,
+   tetapi tampilannya diterjemahkan. Pesan galat menyebut apa yang salah
+   dan apa yang harus dilakukan: "Bertabrakan dengan Upacara 07.00–08.00.
+   Mulailah paling cepat 08.00.", bukan "Slot tumpang tindih".
+2. **Isian bawaan yang cerdas.** Field terisi dengan nilai yang paling
+   mungkin dipilih: baris baru melanjutkan baris terakhir, tanggal dimulai
+   dari tanggal paling awal yang diizinkan, pilihan hari jatuh pada hari
+   yang belum diatur. Kalau nilai bawaan tidak bisa ditebak, katakan itu.
+3. **Judul item Repeater.** Setiap item Repeater punya judul yang
+   meringkas isinya ("Jam ke-2 · 07.45–08.30"), supaya item yang dilipat
+   tetap terbaca dan galat per item bisa ditemukan.
+4. **Hanya pilihan yang sah.** Pilihan yang pasti ditolak Service tidak
+   ditawarkan: disembunyikan, dinonaktifkan dengan alasan, atau dikunci
+   dengan pemberitahuan dan jalan keluar (misalnya "Salin"). Service tetap
+   menolaknya.
+5. **Keadaan kosong menjelaskan langkah pertama.** Tabel kosong menyebut
+   apa yang perlu dibuat lebih dulu dan di mana, bukan hanya "Tidak ada
+   data".
+6. **Konfirmasi menyebut akibatnya.** Jendela konfirmasi menyebut apa yang
+   akan terjadi pada data ("Pola jam Senin dihapus dan tidak bisa
+   dikembalikan."), bukan hanya "Yakin?".
+7. **Laporan.** Setiap laporan Langkah yang membuat atau mengubah layar
+   menyebut, per aturan di atas, bagaimana layar itu memenuhinya.
+
 ## Repeater
 
 - **Alasannya:** di form, Repeater menyimpan item dengan kunci UUID
@@ -204,6 +236,32 @@ CLAUDE.md.
   dan `tests/Feature/Filament/Resources/TahunAjarans/`.
 - Untuk setiap aturan inti, lakukan uji mutasi: ubah atau buang aturannya
   sebentar, pastikan ada test yang gagal, lalu pulihkan. Laporkan hasilnya.
+
+## Uji browser
+
+- Uji di browser sungguhan (Edge headless lewat protokol DevTools) dipakai
+  untuk membuktikan perilaku yang tidak terlihat di test Livewire, seperti
+  notifikasi, galat di field, dan klik sungguhan.
+- Server uji memakai database test, bukan database lokal pengguna.
+- **Edge yang dijalankan harness selalu ditutup, juga kalau uji gagal di
+  tengah.**
+  - Profil Edge dibuat di folder sementara (`--user-data-dir` dengan awalan
+    milik harness, misalnya `edge-slot-`).
+  - Penutupan dipasang segera setelah Edge dijalankan, setara dengan
+    try/finally: pada `exit`, galat yang tidak tertangkap, promise yang
+    ditolak, dan Ctrl+C.
+  - Edge ditutup bersama semua proses anaknya dengan
+    `%SystemRoot%\System32\taskkill.exe /PID <pid> /T /F`. Pakai path
+    lengkap: di Git Bash, `taskkill` tanpa path bisa tidak ditemukan dan
+    Edge tetap berjalan tanpa galat.
+  - Sesudah itu folder profil dihapus, dengan percobaan ulang karena Edge
+    masih mengunci filenya sesaat.
+- Harness hanya menghentikan proses Edge yang dijalankannya sendiri, yang
+  dikenali dari pid-nya atau dari `--user-data-dir` dengan awalan
+  miliknya. Edge yang dibuka pengguna tidak pernah ikut ditutup.
+- Sesudah uji, periksa bahwa tidak ada proses Edge dengan profil milik
+  harness yang tersisa, karena proses yang tertinggal memakan memori dan
+  memperlambat test berikutnya.
 
 ## Relasi ke periode akademik
 

@@ -48,7 +48,7 @@ enum AksiAkademik: string
             self::WaliKelasDitetapkan => 'Wali kelas ditetapkan',
             self::WaliKelasDiganti => 'Wali kelas diganti',
             self::WaliKelasDiakhiri => 'Wali kelas diakhiri',
-            self::PolaJamSlotDiubah => 'Slot pola jam diubah',
+            self::PolaJamSlotDiubah => 'Susunan jam diubah',
             self::PolaJamDisalin => 'Pola jam disalin',
             self::JamPelajaranDijadwalkan => 'Jadwal jam pelajaran dijadwalkan',
             self::JamPelajaranDiubah => 'Jadwal jam pelajaran diubah',

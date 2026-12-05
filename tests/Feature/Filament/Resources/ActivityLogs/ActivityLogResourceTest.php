@@ -211,8 +211,8 @@ class ActivityLogResourceTest extends TestCase
 
         Livewire::test(ListActivityLogs::class)
             ->assertTableColumnStateSet('objek', 'Pola jam Jumat', $slot)
-            ->assertTableColumnFormattedStateSet('event', 'Slot pola jam diubah', $slot)
-            ->assertTableColumnStateSet('rincian', 'slot: 07.00–07.45 Pelajaran → 06.45–07.00 Apel, 07.00–07.45 Pelajaran', $slot)
+            ->assertTableColumnFormattedStateSet('event', 'Susunan jam diubah', $slot)
+            ->assertTableColumnStateSet('rincian', 'susunan jam: 07.00–07.45 Pelajaran → 06.45–07.00 Apel, 07.00–07.45 Pelajaran', $slot)
             ->assertTableColumnStateSet('objek', 'Pola jam Salinan Jumat', $disalin)
             ->assertTableColumnStateSet('rincian', 'disalin dari Pola jam Jumat', $disalin);
 
@@ -220,6 +220,22 @@ class ActivityLogResourceTest extends TestCase
 
         Livewire::test(ListActivityLogs::class)
             ->assertTableColumnStateSet('objek', 'Pola jam Jumat Ramadan', $disalin);
+    }
+
+    /**
+     * Entries written before the action was renamed keep their old
+     * description; the list shows the current name of the action.
+     */
+    public function test_an_older_entry_of_an_academic_action_shows_the_current_name(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin);
+        app(PolaJamService::class)->buat($superAdmin, ['nama' => 'Jumat', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]]);
+        $slot = Activity::query()->where('event', 'pola_jam_slot_diubah')->sole();
+        $slot->update(['description' => 'Slot pola jam diubah']);
+
+        Livewire::test(ListActivityLogs::class)
+            ->assertTableColumnFormattedStateSet('event', 'Susunan jam diubah', $slot);
     }
 
     public function test_weekly_lesson_schedule_entries_name_the_day_the_date_and_the_patterns(): void

@@ -145,10 +145,39 @@ class PolaJamServiceTest extends TestCase
             ]]);
             $this->fail('Expected a validation error.');
         } catch (ValidationException $exception) {
-            $this->assertSame(['slot.b.mulai' => ['Bertabrakan dengan slot Pelajaran 08.00–08.45.']], $exception->errors());
+            $this->assertSame(['slot.b.mulai' => ['Bertabrakan dengan Pelajaran 08.00–08.45. Mulailah paling cepat 08.45.']], $exception->errors());
         }
 
         $this->assertSame(0, PolaJam::query()->count());
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, array<string, list<string>>}>
+     */
+    public static function pesanSusunan(): array
+    {
+        return [
+            'tanpa jam' => [['slot' => []], ['slot' => ['Isi paling sedikit satu jam.']]],
+            '21 baris' => [['slot' => self::slotBerurutan(21)], ['slot' => ['Paling banyak 20 baris jam.']]],
+            'jenis kosong' => [['slot' => [['jenis' => '', 'mulai' => '07:00', 'selesai' => '07:45']]], ['slot.0.jenis' => ['Pilih jenis.']]],
+            'jenis tidak dikenal' => [['slot' => [['jenis' => 'ujian', 'mulai' => '07:00', 'selesai' => '07:45']]], ['slot.0.jenis' => ['Jenis tidak dikenal.']]],
+            'jam di dalam jam lain' => [['slot' => [['jenis' => 'upacara', 'mulai' => '07:00', 'selesai' => '09:00'], ['jenis' => 'pelajaran', 'mulai' => '07:30', 'selesai' => '08:00']]], ['slot.1.mulai' => ['Bertabrakan dengan Upacara 07.00–09.00. Mulailah paling cepat 09.00.']]],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<string, list<string>>  $galat
+     */
+    #[DataProvider('pesanSusunan')]
+    public function test_the_messages_speak_of_lesson_hours_and_say_what_to_do(array $data, array $galat): void
+    {
+        try {
+            $this->service()->buat($this->operator, ['nama' => 'Senin', ...$data]);
+            $this->fail('Expected a validation error.');
+        } catch (ValidationException $exception) {
+            $this->assertSame($galat, $exception->errors());
+        }
     }
 
     public function test_two_slots_with_the_same_start_are_refused(): void
@@ -231,7 +260,7 @@ class PolaJamServiceTest extends TestCase
         ]]);
 
         $log = Activity::query()->where('event', 'pola_jam_slot_diubah')->latest('id')->firstOrFail();
-        $this->assertSame('Slot pola jam diubah', $log->description);
+        $this->assertSame('Susunan jam diubah', $log->description);
         $this->assertSame('akademik', $log->log_name);
         $this->assertTrue($log->causer->is($this->operator));
         $this->assertSame(['06.45–07.00 Apel', '07.00–07.45 Pelajaran'], $log->attribute_changes['attributes']['slot']);
@@ -337,13 +366,15 @@ class PolaJamServiceTest extends TestCase
         PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => $berlakuMulai, 'pola_jam_id' => $pola->getKey()]);
         $baru = [['jenis' => 'pelajaran', 'mulai' => '07:15', 'selesai' => '08:00']];
 
+        $this->assertSame($terkunci, $this->service()->terkunci($pola));
+
         try {
             $this->service()->ubah($this->operator, $pola, ['nama' => 'Senin', 'slot' => $baru]);
             $this->assertFalse($terkunci, 'Expected the slot change to be refused.');
             $this->assertSame([[1, '07:15:00', '08:00:00', 'pelajaran']], $this->slotTersimpan($pola));
         } catch (ValidationException $exception) {
             $this->assertTrue($terkunci, 'Errors: '.json_encode($exception->errors()));
-            $this->assertSame(['slot' => ['Pola jam ini sudah dipakai jadwal yang mulai berlaku, jadi slotnya tidak bisa diubah. Salin pola ini, ubah salinannya, lalu jadwalkan salinan itu.']], $exception->errors());
+            $this->assertSame(['slot' => ['Pola jam ini sudah dipakai jadwal yang mulai berlaku, jadi susunan jamnya tidak bisa diubah. Salin pola ini, ubah salinannya, lalu jadwalkan salinan itu.']], $exception->errors());
             $this->assertSame([[1, '07:00:00', '07:45:00', 'pelajaran']], $this->slotTersimpan($pola));
         } finally {
             CarbonImmutable::setTestNow();
@@ -395,6 +426,8 @@ class PolaJamServiceTest extends TestCase
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-07 06:00:00', 'Asia/Jakarta'));
         $pola = $this->service()->buat($this->operator, ['nama' => 'Ramadan', 'slot' => self::satuSlot()]);
         $this->periodeMemakai($pola, $mulai);
+
+        $this->assertSame($terkunci, $this->service()->terkunci($pola));
 
         try {
             $this->service()->ubah($this->operator, $pola, ['nama' => 'Ramadan', 'slot' => [['jenis' => 'pelajaran', 'mulai' => '07:15', 'selesai' => '08:00']]]);

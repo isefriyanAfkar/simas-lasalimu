@@ -40,7 +40,7 @@ use UnitEnum;
 /**
  * The weekly attendance times of both groups: every version of each group
  * and day, marked Berlaku (in force today), Terjadwal (from a later date)
- * or Lama (replaced). Ubah on a current or scheduled version schedules new
+ * or Sudah lewat (replaced). Ubah on a current or scheduled version schedules new
  * times from a chosen date through WaktuPresensiService; a replaced version
  * stays as it was. Also the attendance settings
  * (start date, RFID reader format) through PengaturanPresensiService. Open
@@ -174,7 +174,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                     ->label('Ubah')
                     ->icon(Heroicon::OutlinedPencilSquare)
                     ->authorize('update')
-                    ->visible(fn (WaktuPresensi $record): bool => $this->status($record) !== 'Lama')
+                    ->visible(fn (WaktuPresensi $record): bool => $this->status($record) !== 'Sudah lewat')
                     ->modalHeading(fn (WaktuPresensi $record): string => "Waktu presensi {$record->kelompok->label()}, {$record->hari->label()}")
                     ->fillForm(fn (WaktuPresensi $record): array => [
                         'berlaku_mulai' => $this->status($record) === 'Terjadwal'
@@ -234,7 +234,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
 
     /**
      * Berlaku when the version is the one in force today, Terjadwal when it
-     * starts after today, else Lama. The versions in force today are read
+     * starts after today, else Sudah lewat. The versions in force today are read
      * once per request, and again after Ubah or Batalkan changed them.
      */
     private function status(WaktuPresensi $record): string
@@ -247,7 +247,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
 
         $this->idVersiBerlaku ??= app(JadwalPresensi::class)->idVersiBerlaku($hariIni);
 
-        return in_array((int) $record->getKey(), $this->idVersiBerlaku, true) ? 'Berlaku' : 'Lama';
+        return in_array((int) $record->getKey(), $this->idVersiBerlaku, true) ? 'Berlaku' : 'Sudah lewat';
     }
 
     /**

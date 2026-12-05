@@ -53,7 +53,7 @@ use Illuminate\Validation\ValidationException;
  */
 class PolaJamMingguanService
 {
-    public const string PESAN_SAMA = 'Tidak ada yang berubah.';
+    public const string PESAN_SAMA = 'Pola itu sudah berlaku pada tanggal tersebut. Pilih pola lain atau tanggal lain.';
 
     private const int ATTEMPTS = 3;
 

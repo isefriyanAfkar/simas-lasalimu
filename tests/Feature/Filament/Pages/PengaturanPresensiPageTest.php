@@ -144,7 +144,7 @@ class PengaturanPresensiPageTest extends TestCase
 
         $baru = WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Selasa->value)->whereNotNull('berlaku_mulai')->sole();
         $halaman->assertTableColumnFormattedStateSet('status', 'Berlaku', $baru)
-            ->assertTableColumnFormattedStateSet('status', 'Lama', $selasa);
+            ->assertTableColumnFormattedStateSet('status', 'Sudah lewat', $selasa);
         CarbonImmutable::setTestNow();
     }
 

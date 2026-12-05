@@ -389,7 +389,7 @@ class PeriodeKhususServiceTest extends TestCase
             $this->service()->ubah($this->operator, $periode, $this->dataDari($periode, ['tanggal_selesai' => '2026-12-06']));
             $this->fail('Expected the change to be refused.');
         } catch (ValidationException $exception) {
-            $this->assertSame(['tanggal_selesai' => [JamPelajaran::PESAN_HARI_INI]], $exception->errors());
+            $this->assertSame(['tanggal_selesai' => ['Jam pelajaran hari ini sudah dimulai menurut jadwal lama atau jadwal baru, jadi perubahan ini tidak boleh mengenai hari ini. Pilih tanggal selesai paling cepat hari ini.']], $exception->errors());
         }
 
         $this->assertSame('2026-12-20', $periode->fresh()->tanggal_selesai->toDateString());

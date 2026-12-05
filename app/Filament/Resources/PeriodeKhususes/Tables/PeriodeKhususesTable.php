@@ -28,6 +28,8 @@ class PeriodeKhususesTable
     {
         return $table
             ->defaultSort('tanggal_mulai', 'desc')
+            ->emptyStateHeading('Belum ada periode khusus')
+            ->emptyStateDescription('Buat periode untuk Ramadan atau minggu ujian.')
             ->columns([
                 TextColumn::make('nama')
                     ->label('Nama')
@@ -52,6 +54,7 @@ class PeriodeKhususesTable
                     ->icon(Heroicon::OutlinedTrash)
                     ->color('danger')
                     ->requiresConfirmation()
+                    ->modalDescription(fn (PeriodeKhusus $record): string => "Periode {$record->nama} dihapus; jadwal mingguan berlaku seperti biasa.")
                     ->authorize('delete')
                     ->visible(fn (PeriodeKhusus $record): bool => app(PeriodeKhususService::class)->bolehDihapus($record))
                     ->action(function (PeriodeKhusus $record): void {

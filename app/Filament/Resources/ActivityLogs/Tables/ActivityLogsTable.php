@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ActivityLogs\Tables;
 
+use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
@@ -52,6 +53,15 @@ class ActivityLogsTable
         'foto' => 'foto',
     ];
 
+    /**
+     * Stored attribute names shown in school language.
+     *
+     * @var array<string, string>
+     */
+    private const array NAMA_ATRIBUT = [
+        'slot' => 'susunan jam',
+    ];
+
     public static function configure(Table $table): Table
     {
         return $table
@@ -74,7 +84,9 @@ class ActivityLogsTable
                     ->default('Sistem'),
                 TextColumn::make('event')
                     ->label('Aksi')
-                    ->formatStateUsing(fn (?string $state, Activity $record): string => AksiPengguna::tryFrom((string) $state)?->label() ?? $record->description),
+                    ->formatStateUsing(fn (?string $state, Activity $record): string => AksiPengguna::tryFrom((string) $state)?->label()
+                        ?? AksiAkademik::tryFrom((string) $state)?->label()
+                        ?? $record->description),
                 TextColumn::make('objek')
                     ->label('Objek')
                     ->state(fn (Activity $record): ?string => self::describeSubject($record)),
@@ -203,9 +215,10 @@ class ActivityLogsTable
                 continue;
             }
 
+            $nama = self::NAMA_ATRIBUT[$attribute] ?? $attribute;
             $parts[] = array_key_exists($attribute, $old)
-                ? sprintf('%s: %s → %s', $attribute, self::formatValue($attribute, $old[$attribute]), self::formatValue($attribute, $value))
-                : sprintf('%s: %s', $attribute, self::formatValue($attribute, $value));
+                ? sprintf('%s: %s → %s', $nama, self::formatValue($attribute, $old[$attribute]), self::formatValue($attribute, $value))
+                : sprintf('%s: %s', $nama, self::formatValue($attribute, $value));
         }
 
         if (is_string($digantikan)) {

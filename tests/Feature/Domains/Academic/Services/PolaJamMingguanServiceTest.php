@@ -203,7 +203,7 @@ class PolaJamMingguanServiceTest extends TestCase
             $this->service()->ubah($this->operator, ['hari' => 1, 'berlaku_mulai' => '2026-12-14', 'pola_jam_id' => $denganPola ? $this->senin->getKey() : null]);
             $this->fail('Expected a validation error.');
         } catch (ValidationException $exception) {
-            $this->assertSame(['berlaku_mulai' => [PolaJamMingguanService::PESAN_SAMA]], $exception->errors());
+            $this->assertSame(['berlaku_mulai' => ['Pola itu sudah berlaku pada tanggal tersebut. Pilih pola lain atau tanggal lain.']], $exception->errors());
         }
 
         $this->assertSame($adaVersi ? 1 : 0, PolaJamMingguan::query()->count());
