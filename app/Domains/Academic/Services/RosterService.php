@@ -73,6 +73,14 @@ use Illuminate\Validation\ValidationException;
  */
 class RosterService
 {
+    public const string STATUS_DRAF = 'Draf';
+
+    public const string STATUS_TERJADWAL = 'Terjadwal';
+
+    public const string STATUS_BERLAKU = 'Berlaku';
+
+    public const string STATUS_LEWAT = 'Sudah lewat';
+
     private const int ATTEMPTS = 3;
 
     private const int BATAS_NAMA = 5;
@@ -342,6 +350,147 @@ class RosterService
             $this->catat(AksiAkademik::RosterDrafDihapus, $pelaku, $terkunci, ['jumlah_jam' => $terkunci->entri()->count()]);
             $terkunci->delete();
         }, self::ATTEMPTS);
+    }
+
+    /**
+     * Semester yang boleh dipilih di layar roster: semester aktif dan
+     * sesudahnya, urut tanggal mulai. Kosong kalau belum ada semester aktif.
+     *
+     * @return array<int, string> id semester => "Ganjil 2026/2027"
+     */
+    public function opsiSemester(): array
+    {
+        $aktif = $this->periodeAkademik->semesterAktif();
+
+        if ($aktif === null) {
+            return [];
+        }
+
+        return Semester::query()
+            ->with('tahunAjaran')
+            ->where('tanggal_mulai', '>=', $aktif->tanggal_mulai->toDateString())
+            ->orderBy('tanggal_mulai')
+            ->get()
+            ->mapWithKeys(fn (Semester $semester): array => [(int) $semester->getKey() => AktivitasAkademik::label($semester)])
+            ->all();
+    }
+
+    /**
+     * Keadaan setiap versi sebuah semester, urut id:
+     * - Draf;
+     * - Terjadwal: versi terbit yang belum mulai, yaitu berlaku_mulai tidak
+     *   sebelum JamPelajaran::tanggalBerlakuTerawal (versi hari ini tetap
+     *   terjadwal sampai jam pertamanya);
+     * - Berlaku: versi terbit terakhir sebelum itu, selama semesternya belum
+     *   selesai sebelum hari terakhir yang tidak bisa berubah lagi;
+     * - Sudah lewat: sisanya.
+     *
+     * @return array<int, string> id versi => keadaan
+     */
+    public function statusVersi(Semester $semester): array
+    {
+        $terawal = $this->jamPelajaran->tanggalBerlakuTerawal();
+        $kemarin = CarbonImmutable::parse($terawal)->subDay()->toDateString();
+        $versi = VersiRoster::query()->where('semester_id', $semester->getKey())->orderBy('id')->get(['id', 'status', 'berlaku_mulai']);
+
+        $berlaku = $semester->tanggal_selesai->toDateString() < $kemarin ? null : $versi
+            ->filter(fn (VersiRoster $satu): bool => ! $satu->draf() && (string) $satu->berlaku_mulai?->toDateString() <= $kemarin)
+            ->sortByDesc(fn (VersiRoster $satu): string => (string) $satu->berlaku_mulai?->toDateString())
+            ->first();
+
+        return $versi->mapWithKeys(fn (VersiRoster $satu): array => [(int) $satu->getKey() => match (true) {
+            $satu->draf() => self::STATUS_DRAF,
+            (string) $satu->berlaku_mulai?->toDateString() >= $terawal => self::STATUS_TERJADWAL,
+            $satu->getKey() === $berlaku?->getKey() => self::STATUS_BERLAKU,
+            default => self::STATUS_LEWAT,
+        }])->all();
+    }
+
+    /**
+     * Tanggal paling awal sebuah draf semester itu boleh terbit: tanggal
+     * mulai semester atau JamPelajaran::tanggalBerlakuTerawal, mana yang
+     * lebih akhir.
+     */
+    public function tanggalTerbitTerawal(Semester $semester): string
+    {
+        return max($semester->tanggal_mulai->toDateString(), $this->jamPelajaran->tanggalBerlakuTerawal());
+    }
+
+    /**
+     * Apakah draf baru boleh dibuat untuk $semester sekarang: semester aktif
+     * atau sesudahnya, dan belum punya draf. Dibaca tanpa kunci; buatDraf
+     * memeriksanya lagi.
+     */
+    public function bisaBuatDraf(Semester $semester): bool
+    {
+        $aktif = $this->periodeAkademik->semesterAktif();
+
+        if ($aktif === null || $semester->tanggal_mulai->lt($aktif->tanggal_mulai)) {
+            return false;
+        }
+
+        return ! VersiRoster::query()->where('semester_id', $semester->getKey())->where('status', StatusVersiRoster::Draf->value)->exists();
+    }
+
+    /**
+     * Apakah $semester punya versi terbit untuk disalin ke draf baru.
+     */
+    public function bisaSalin(Semester $semester): bool
+    {
+        return $this->versiTerbitTerakhir($semester) !== null;
+    }
+
+    /**
+     * Pratinjau terbitkan untuk layar, tanpa kunci: galat yang akan menolak
+     * dan peringatan JP yang akan meminta konfirmasi kalau draf diterbitkan
+     * mulai $tanggal. Tanggal yang belum lengkap atau tidak sah memberi
+     * pratinjau kosong; aturan tanggal diperiksa terbitkan.
+     *
+     * @return array{galat: list<string>, peringatan: list<string>}
+     */
+    public function pratinjauTerbit(VersiRoster $draf, mixed $tanggal): array
+    {
+        if (Validator::make(['tanggal' => $tanggal], ['tanggal' => ['required', 'date_format:Y-m-d']])->fails()) {
+            return ['galat' => [], 'peringatan' => []];
+        }
+
+        /** @var string $tanggal */
+        $entri = $this->entriLengkap($draf);
+
+        if ($entri->isEmpty()) {
+            return ['galat' => ['Draf ini belum berisi jam pelajaran.'], 'peringatan' => []];
+        }
+
+        return [
+            'galat' => $this->galatTerbit($entri, $tanggal),
+            'peringatan' => $this->peringatanJp($entri, $draf->semester, $tanggal),
+        ];
+    }
+
+    /**
+     * Isi sebuah versi untuk dibaca di layar, per hari lalu per jam:
+     * "Jam ke-1: X-A MTK (Hafida); X-B MTK (Darto)".
+     *
+     * @return array<string, list<string>> nama hari => baris per jam
+     */
+    public function isiPerHari(VersiRoster $versi): array
+    {
+        $perJam = [];
+
+        foreach ($this->entriLengkap($versi) as $satu) {
+            $perJam[$satu->hari->label()][$satu->jam_ke][] = $satu;
+        }
+
+        $isi = [];
+
+        foreach ($perJam as $hari => $jam) {
+            foreach ($jam as $jamKe => $daftar) {
+                $label = array_map(fn (EntriRoster $satu): string => $this->labelSumber($satu->penugasanMengajar ?? $satu->kelompokMapelPilihan), $this->urutPertemuan($daftar));
+                $isi[$hari][] = "Jam ke-{$jamKe}: ".implode('; ', $label);
+            }
+        }
+
+        return $isi;
     }
 
     /**

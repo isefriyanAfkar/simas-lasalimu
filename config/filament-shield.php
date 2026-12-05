@@ -7,6 +7,7 @@ use App\Filament\Pages\KelolaHariWajibPtk;
 use App\Filament\Pages\KelolaJadwalJamPelajaran;
 use App\Filament\Pages\KelolaPengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanSekolah;
+use App\Filament\Pages\KelolaRosterPelajaran;
 use App\Filament\Pages\KiosPresensi;
 use App\Filament\Pages\LaporanPresensiHarian;
 use App\Filament\Pages\RekapBebanMengajar;
@@ -262,6 +263,7 @@ return [
             KelolaPengaturanPresensi::class,
             KelolaHariWajibPtk::class,
             KelolaJadwalJamPelajaran::class,
+            KelolaRosterPelajaran::class,
             KiosPresensi::class,
             LaporanPresensiHarian::class,
             RekapPresensi::class,

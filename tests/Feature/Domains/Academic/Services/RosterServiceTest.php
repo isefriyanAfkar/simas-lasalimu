@@ -677,6 +677,112 @@ class RosterServiceTest extends TestCase
         $this->assertUrutanKunci(['tahun_ajaran', 'semester', 'penugasan_mengajar', 'versi_roster', 'entri_roster'], fn () => $this->service()->buatDraf($this->operator, $this->ganjil, salin: true));
     }
 
+    public function test_the_semester_choices_are_the_active_one_and_later(): void
+    {
+        $this->tahunAjaran('2025/2026');
+        $berikutnya = $this->tahunAjaran('2027/2028');
+
+        $this->assertSame([
+            $this->ganjil->id => 'Ganjil 2026/2027',
+            $this->genap->id => 'Genap 2026/2027',
+            $berikutnya->semester()->where('jenis', 'ganjil')->sole()->id => 'Ganjil 2027/2028',
+            $berikutnya->semester()->where('jenis', 'genap')->sole()->id => 'Genap 2027/2028',
+        ], $this->service()->opsiSemester());
+    }
+
+    /**
+     * Terjadwal: belum mulai (tidak sebelum tanggalBerlakuTerawal, jadi
+     * versi hari ini tetap terjadwal sampai jam pertama). Berlaku: versi
+     * terbit terakhir sebelum itu. Sisanya sudah lewat.
+     */
+    public function test_each_version_has_a_status_by_date(): void
+    {
+        $lama = VersiRoster::factory()->terbit('2026-11-02')->create(['semester_id' => $this->ganjil->id]);
+        $berlaku = VersiRoster::factory()->terbit('2026-11-30')->create(['semester_id' => $this->ganjil->id]);
+        $hariIni = VersiRoster::factory()->terbit('2026-12-07')->create(['semester_id' => $this->ganjil->id]);
+        $nanti = VersiRoster::factory()->terbit('2026-12-14')->create(['semester_id' => $this->ganjil->id]);
+        $draf = VersiRoster::factory()->create(['semester_id' => $this->ganjil->id]);
+
+        $this->assertSame([
+            $lama->id => 'Sudah lewat',
+            $berlaku->id => 'Berlaku',
+            $hariIni->id => 'Terjadwal',
+            $nanti->id => 'Terjadwal',
+            $draf->id => 'Draf',
+        ], $this->service()->statusVersi($this->ganjil));
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 07:10:00', 'Asia/Jakarta'));
+
+        $this->assertSame([
+            $lama->id => 'Sudah lewat',
+            $berlaku->id => 'Sudah lewat',
+            $hariIni->id => 'Berlaku',
+            $nanti->id => 'Terjadwal',
+            $draf->id => 'Draf',
+        ], $this->service()->statusVersi($this->ganjil));
+    }
+
+    public function test_every_version_of_an_ended_semester_has_passed(): void
+    {
+        $lalu = $this->tahunAjaran('2025/2026')->semester()->where('jenis', 'genap')->sole();
+        $versi = VersiRoster::factory()->terbit('2026-01-05')->create(['semester_id' => $lalu->id]);
+
+        $this->assertSame([$versi->id => 'Sudah lewat'], $this->service()->statusVersi($lalu));
+    }
+
+    public function test_the_earliest_publish_date_is_inside_the_semester_and_follows_today(): void
+    {
+        $this->assertSame(['2026-12-07', '2027-01-01'], [$this->service()->tanggalTerbitTerawal($this->ganjil), $this->service()->tanggalTerbitTerawal($this->genap)]);
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 07:10:00', 'Asia/Jakarta'));
+
+        $this->assertSame('2026-12-08', $this->service()->tanggalTerbitTerawal($this->ganjil));
+    }
+
+    public function test_a_draft_can_be_made_while_the_semester_is_open_and_has_none(): void
+    {
+        $lalu = $this->tahunAjaran('2025/2026')->semester()->where('jenis', 'genap')->sole();
+
+        $this->assertSame([true, false, false], [$this->service()->bisaBuatDraf($this->ganjil), $this->service()->bisaSalin($this->ganjil), $this->service()->bisaBuatDraf($lalu)]);
+
+        $this->terbit($this->ganjil, '2026-12-07', [[Hari::Senin, 1, $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 1)]]);
+        $this->assertSame([true, true], [$this->service()->bisaBuatDraf($this->ganjil), $this->service()->bisaSalin($this->ganjil)]);
+
+        $this->service()->buatDraf($this->operator, $this->ganjil, salin: true);
+        $this->assertSame([false, true], [$this->service()->bisaBuatDraf($this->ganjil), $this->service()->bisaBuatDraf($this->genap)]);
+    }
+
+    public function test_the_publish_preview_shows_the_errors_and_warnings_of_a_date(): void
+    {
+        $draf = $this->draf($this->ganjil, [
+            [Hari::Selasa, 2, $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 1)],
+            [Hari::Selasa, 2, $this->penugasan($this->xb, $this->mtk, $this->hafida, jp: 2)],
+        ]);
+
+        $this->assertSame([
+            'galat' => ['Selasa jam ke-2: Hafida mengajar X-A MTK dan X-B MTK sekaligus.'],
+            'peringatan' => ['X-B MTK (Hafida): 1 jam di roster, JP 2.'],
+        ], $this->service()->pratinjauTerbit($draf, '2026-12-14'));
+        $this->assertSame(['galat' => [], 'peringatan' => []], $this->service()->pratinjauTerbit($draf, 'bukan tanggal'));
+        $this->assertSame(['galat' => ['Draf ini belum berisi jam pelajaran.'], 'peringatan' => []], $this->service()->pratinjauTerbit($this->service()->buatDraf($this->operator, $this->genap), '2027-01-04'));
+    }
+
+    public function test_the_content_of_a_version_is_listed_per_day(): void
+    {
+        $andi = $this->siswa('Andi', $this->xb);
+        $versi = $this->draf($this->ganjil, [
+            [Hari::Selasa, 1, $this->penugasan($this->xa, $this->eng, $this->darto)],
+            [Hari::Senin, 2, $this->kelompok('PJOK 1', $this->sari, anggota: [$andi])],
+            [Hari::Senin, 1, $this->penugasan($this->xb, $this->mtk, $this->darto)],
+            [Hari::Senin, 1, $this->penugasan($this->xa, $this->mtk, $this->hafida)],
+        ]);
+
+        $this->assertSame([
+            'Senin' => ['Jam ke-1: X-A MTK (Hafida); X-B MTK (Darto)', 'Jam ke-2: kelompok PJOK 1 (Sari)'],
+            'Selasa' => ['Jam ke-1: X-A ENG (Darto)'],
+        ], $this->service()->isiPerHari($versi));
+    }
+
     private function assertTanggalBerlaku(Semester $semester, string $tanggal, string $jam, ?string $galat): void
     {
         $draf = $this->draf($semester, [[Hari::Senin, 1, $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 1, semester: $semester)]]);

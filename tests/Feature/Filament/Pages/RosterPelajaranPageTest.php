@@ -1,0 +1,390 @@
+<?php
+
+namespace Tests\Feature\Filament\Pages;
+
+use App\Domains\Academic\Enums\StatusVersiRoster;
+use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Models\PolaJamMingguan;
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\Semester;
+use App\Domains\Academic\Models\VersiRoster;
+use App\Domains\Academic\Services\PolaJamService;
+use App\Domains\Academic\Services\RombelService;
+use App\Domains\Academic\Services\TahunAjaranService;
+use App\Domains\Foundation\Enums\Hari;
+use App\Domains\Foundation\Enums\Jenjang;
+use App\Domains\Foundation\Enums\Peran;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanSekolah;
+use App\Domains\People\Models\Ptk;
+use App\Filament\Pages\KelolaRosterPelajaran;
+use Carbon\CarbonImmutable;
+use Database\Seeders\PeranDanIzinSeeder;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+/**
+ * Halaman Roster Pelajaran: versi roster per semester, dengan Buat draf,
+ * Terbitkan, Batalkan, Hapus draf, dan Lihat isi lewat RosterService. Hari
+ * ini Senin 7 Desember 2026 pukul 06.30 WIB, di dalam Ganjil 2026/2027
+ * (semester aktif, sampai 31 Desember). Senin sampai Jumat memakai pola
+ * Reguler (2 jam pelajaran, jam pertama 07.00).
+ */
+class RosterPelajaranPageTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    private User $operator;
+
+    private Semester $ganjil;
+
+    private Semester $genap;
+
+    private Rombel $xa;
+
+    private Rombel $xb;
+
+    private MataPelajaran $mtk;
+
+    private Ptk $hafida;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(PeranDanIzinSeeder::class);
+        Filament::setCurrentPanel('admin');
+        app()->setLocale('id');
+        config(['app.timezone' => 'Asia/Jakarta']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 06:30:00', 'Asia/Jakarta'));
+        $pengaturan = app(PengaturanSekolah::class);
+        $pengaturan->jenjang = Jenjang::Sma;
+        $pengaturan->save();
+
+        $this->operator = User::factory()->operator()->create();
+        $tahunAjaran = app(TahunAjaranService::class)->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
+        app(TahunAjaranService::class)->activate(User::factory()->superAdmin()->create(), $tahunAjaran);
+        $this->ganjil = $tahunAjaran->semester()->where('jenis', 'ganjil')->sole();
+        $this->genap = $tahunAjaran->semester()->where('jenis', 'genap')->sole();
+        $this->xa = app(RombelService::class)->create(['tahun_ajaran_id' => $tahunAjaran->id, 'tingkat' => 10, 'penanda' => 'A']);
+        $this->xb = app(RombelService::class)->create(['tahun_ajaran_id' => $tahunAjaran->id, 'tingkat' => 10, 'penanda' => 'B']);
+        $this->mtk = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
+        $this->hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create();
+
+        $reguler = app(PolaJamService::class)->buat($this->operator, ['nama' => 'Reguler', 'slot' => [
+            ['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:45', 'selesai' => '08:30'],
+        ]]);
+
+        foreach ([Hari::Senin, Hari::Selasa, Hari::Rabu, Hari::Kamis, Hari::Jumat] as $hari) {
+            PolaJamMingguan::query()->create(['hari' => $hari, 'berlaku_mulai' => '2026-11-02', 'pola_jam_id' => $reguler->id]);
+        }
+    }
+
+    public function test_super_admin_and_operator_open_the_page(): void
+    {
+        foreach ([User::factory()->superAdmin()->create(), $this->operator] as $user) {
+            $this->actingAs($user)
+                ->get(KelolaRosterPelajaran::getUrl())
+                ->assertOk()
+                ->assertSeeText('Roster Pelajaran');
+        }
+    }
+
+    /**
+     * @return array<string, array{Peran|null}>
+     */
+    public static function bukanPengelola(): array
+    {
+        return [
+            'petugas presensi' => [Peran::PetugasPresensi],
+            'perangkat presensi' => [Peran::PerangkatPresensi],
+            'tanpa role' => [null],
+        ];
+    }
+
+    #[DataProvider('bukanPengelola')]
+    public function test_other_roles_get_403(?Peran $peran): void
+    {
+        $user = User::factory()->create();
+
+        if ($peran !== null) {
+            $user->assignRole($peran->value);
+        }
+
+        $this->actingAs($user)
+            ->get(KelolaRosterPelajaran::getUrl())
+            ->assertForbidden();
+    }
+
+    /**
+     * shield:generate akan membuat izin halaman untuknya; aksesnya mengikuti
+     * VersiRosterPolicy.
+     */
+    public function test_the_page_is_excluded_from_shield(): void
+    {
+        $this->assertContains(KelolaRosterPelajaran::class, config('filament-shield.pages.exclude'));
+    }
+
+    public function test_a_semester_without_a_roster_says_what_to_do(): void
+    {
+        $this->actingAs($this->operator);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->assertSeeText('Belum ada roster untuk semester ini. Buat draf, lalu terbitkan.');
+    }
+
+    public function test_the_list_shows_the_versions_of_the_chosen_semester_with_their_status(): void
+    {
+        $this->actingAs($this->operator);
+        $penugasan = $this->penugasan($this->xa, jp: 2);
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $penugasan], [Hari::Selasa, 1, $penugasan]]);
+        $terjadwal = $this->versi($this->ganjil, '2026-12-14', [[Hari::Senin, 2, $penugasan]], disalinDari: $berlaku);
+        $draf = $this->versi($this->ganjil, null, []);
+        $genap = $this->versi($this->genap, '2027-01-04', []);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->assertCanSeeTableRecords([$berlaku, $terjadwal, $draf], inOrder: true)
+            ->assertCanNotSeeTableRecords([$genap])
+            ->assertTableColumnFormattedStateSet('status', 'Berlaku', $berlaku)
+            ->assertTableColumnFormattedStateSet('status', 'Terjadwal', $terjadwal)
+            ->assertTableColumnFormattedStateSet('status', 'Draf', $draf)
+            ->assertTableColumnFormattedStateSet('berlaku_mulai', '30 Nov 2026', $berlaku)
+            ->assertTableColumnFormattedStateSet('jumlah_jam', '2', $berlaku)
+            ->assertTableColumnFormattedStateSet('disalin_dari', 'Roster mulai 30 Nov 2026', $terjadwal)
+            ->filterTable('semester_id', $this->genap->id)
+            ->assertCanSeeTableRecords([$genap])
+            ->assertCanNotSeeTableRecords([$berlaku, $terjadwal, $draf]);
+    }
+
+    public function test_the_semester_choices_are_the_active_one_and_later(): void
+    {
+        $this->actingAs($this->operator);
+        app(TahunAjaranService::class)->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-26']);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->assertTableFilterExists('semester_id', fn ($filter): bool => $filter->getOptions() === [
+                $this->ganjil->id => 'Ganjil 2026/2027',
+                $this->genap->id => 'Genap 2026/2027',
+            ]);
+    }
+
+    public function test_an_empty_draft_is_made_through_the_service(): void
+    {
+        $this->actingAs($this->operator);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction('buatDraf')
+            ->assertSchemaStateSet(['salin' => false])
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
+            ->assertNotified('Draf roster Ganjil 2026/2027 dibuat');
+
+        $draf = VersiRoster::query()->sole();
+        $this->assertSame([$this->ganjil->id, StatusVersiRoster::Draf, null], [$draf->semester_id, $draf->status, $draf->disalin_dari_id]);
+    }
+
+    public function test_a_draft_copies_the_latest_published_version_by_default(): void
+    {
+        $this->actingAs($this->operator);
+        $terbit = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa)]]);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction('buatDraf')
+            ->assertSchemaStateSet(['salin' => true])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $draf = VersiRoster::query()->where('status', StatusVersiRoster::Draf->value)->sole();
+        $this->assertSame([$terbit->id, 1], [$draf->disalin_dari_id, $draf->entri()->count()]);
+    }
+
+    public function test_a_draft_is_made_for_the_chosen_semester(): void
+    {
+        $this->actingAs($this->operator);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->filterTable('semester_id', $this->genap->id)
+            ->callAction('buatDraf', ['salin' => false])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame($this->genap->id, VersiRoster::query()->sole()->semester_id);
+    }
+
+    public function test_buat_draf_is_hidden_while_the_semester_has_a_draft(): void
+    {
+        $this->actingAs($this->operator);
+        $this->versi($this->ganjil, null, []);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->assertActionHidden('buatDraf')
+            ->assertSeeText('Selesaikan atau hapus draf yang ada untuk membuat draf baru.')
+            ->filterTable('semester_id', $this->genap->id)
+            ->assertActionVisible('buatDraf')
+            ->assertDontSeeText('Selesaikan atau hapus draf yang ada untuk membuat draf baru.');
+    }
+
+    public function test_each_action_shows_only_on_the_versions_it_fits(): void
+    {
+        $this->actingAs($this->operator);
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', []);
+        $terjadwal = $this->versi($this->ganjil, '2026-12-14', []);
+        $draf = $this->versi($this->ganjil, null, []);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->assertActionVisible(TestAction::make('terbitkan')->table($draf))
+            ->assertActionHidden(TestAction::make('terbitkan')->table($terjadwal))
+            ->assertActionVisible(TestAction::make('hapusDraf')->table($draf))
+            ->assertActionHidden(TestAction::make('hapusDraf')->table($berlaku))
+            ->assertActionVisible(TestAction::make('batalkan')->table($terjadwal))
+            ->assertActionHidden(TestAction::make('batalkan')->table($berlaku))
+            ->assertActionHidden(TestAction::make('batalkan')->table($draf))
+            ->assertActionVisible(TestAction::make('lihatIsi')->table($berlaku));
+    }
+
+    public function test_a_draft_is_published_from_the_earliest_date_by_default(): void
+    {
+        $this->actingAs($this->operator);
+        $draf = $this->versi($this->ganjil, null, [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('terbitkan')->table($draf))
+            ->assertSchemaStateSet(['berlaku_mulai' => '2026-12-07'])
+            ->setActionData(['berlaku_mulai' => '2026-12-14'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
+            ->assertNotified('Roster diterbitkan mulai 2026-12-14');
+
+        $this->assertSame([StatusVersiRoster::Terbit, '2026-12-14'], [$draf->fresh()->status, $draf->fresh()->berlaku_mulai?->toDateString()]);
+    }
+
+    public function test_publishing_shows_the_errors_per_entry_and_refuses(): void
+    {
+        $this->actingAs($this->operator);
+        $draf = $this->versi($this->ganjil, null, [
+            [Hari::Selasa, 2, $this->penugasan($this->xa, jp: 1)],
+            [Hari::Selasa, 2, $this->penugasan($this->xb, jp: 1)],
+        ]);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('terbitkan')->table($draf))
+            ->setActionData(['berlaku_mulai' => '2026-12-14'])
+            ->assertMountedActionModalSee('Selasa jam ke-2: Hafida mengajar X-A MTK dan X-B MTK sekaligus.')
+            ->callMountedAction()
+            ->assertNotified('Selasa jam ke-2: Hafida mengajar X-A MTK dan X-B MTK sekaligus.');
+
+        $this->assertSame(StatusVersiRoster::Draf, $draf->fresh()->status);
+    }
+
+    public function test_a_refused_date_is_shown_on_its_field(): void
+    {
+        $this->actingAs($this->operator);
+        $draf = $this->versi($this->ganjil, null, [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->callAction(TestAction::make('terbitkan')->table($draf), ['berlaku_mulai' => '2027-01-04'])
+            ->assertHasFormErrors(['berlaku_mulai' => 'Tanggal berlaku harus di dalam semester (2026-07-13 sampai 2026-12-31).']);
+    }
+
+    public function test_hours_that_differ_from_the_jp_are_shown_and_must_be_confirmed(): void
+    {
+        $this->actingAs($this->operator);
+        $draf = $this->versi($this->ganjil, null, [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 2)]]);
+
+        $halaman = Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('terbitkan')->table($draf))
+            ->setActionData(['berlaku_mulai' => '2026-12-14'])
+            ->assertMountedActionModalSee('X-A MTK (Hafida): 1 jam di roster, JP 2.')
+            ->callMountedAction()
+            ->assertHasFormErrors(['konfirmasi']);
+
+        $this->assertSame(StatusVersiRoster::Draf, $draf->fresh()->status);
+
+        $halaman->setActionData(['konfirmasi' => true])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(StatusVersiRoster::Terbit, $draf->fresh()->status);
+    }
+
+    public function test_a_scheduled_version_is_cancelled_with_its_date_in_the_confirmation(): void
+    {
+        $this->actingAs($this->operator);
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', []);
+        $terjadwal = $this->versi($this->ganjil, '2026-12-14', []);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('batalkan')->table($terjadwal))
+            ->assertMountedActionModalSee('Roster mulai 14 Des 2026 dibatalkan; roster yang berlaku sekarang tetap dipakai.')
+            ->callMountedAction()
+            ->assertNotified('Roster mulai 2026-12-14 dibatalkan');
+
+        $this->assertSame([$berlaku->id], VersiRoster::query()->pluck('id')->all());
+    }
+
+    public function test_a_draft_is_deleted_with_its_hours_in_the_confirmation(): void
+    {
+        $this->actingAs($this->operator);
+        $penugasan = $this->penugasan($this->xa);
+        $draf = $this->versi($this->ganjil, null, [[Hari::Senin, 1, $penugasan], [Hari::Selasa, 1, $penugasan]]);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('hapusDraf')->table($draf))
+            ->assertMountedActionModalSee('Draf dan 2 jam isinya dihapus.')
+            ->callMountedAction()
+            ->assertNotified('Draf roster dihapus');
+
+        $this->assertNull($draf->fresh());
+    }
+
+    public function test_the_content_of_a_version_is_shown_per_day(): void
+    {
+        $this->actingAs($this->operator);
+        $versi = $this->versi($this->ganjil, '2026-11-30', [
+            [Hari::Selasa, 2, $this->penugasan($this->xb)],
+            [Hari::Senin, 1, $this->penugasan($this->xa)],
+        ]);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('lihatIsi')->table($versi))
+            ->assertMountedActionModalSee(['Senin', 'Jam ke-1: X-A MTK (Hafida)', 'Selasa', 'Jam ke-2: X-B MTK (Hafida)']);
+    }
+
+    private function penugasan(Rombel $rombel, int $jp = 2): PenugasanMengajar
+    {
+        return PenugasanMengajar::factory()->create([
+            'semester_id' => $this->ganjil->id,
+            'tahun_ajaran_id' => $this->ganjil->tahun_ajaran_id,
+            'rombel_id' => $rombel->id,
+            'mata_pelajaran_id' => $this->mtk->id,
+            'ptk_id' => $this->hafida->id,
+            'jp' => $jp,
+        ]);
+    }
+
+    /**
+     * Versi polos lewat factory (versi bertanggal lampau tidak bisa
+     * diterbitkan lewat RosterService); berlaku_mulai null berarti draf.
+     *
+     * @param  list<array{Hari, int, PenugasanMengajar}>  $isi
+     */
+    private function versi(Semester $semester, ?string $berlakuMulai, array $isi, ?VersiRoster $disalinDari = null): VersiRoster
+    {
+        $factory = VersiRoster::factory();
+        $versi = ($berlakuMulai === null ? $factory : $factory->terbit($berlakuMulai))->create([
+            'semester_id' => $semester->id,
+            'disalin_dari_id' => $disalinDari?->id,
+        ]);
+
+        foreach ($isi as [$hari, $jamKe, $penugasan]) {
+            $versi->entri()->create(['hari' => $hari, 'jam_ke' => $jamKe, 'penugasan_mengajar_id' => $penugasan->id]);
+        }
+
+        return $versi;
+    }
+}
