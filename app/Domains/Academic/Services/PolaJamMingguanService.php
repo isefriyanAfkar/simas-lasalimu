@@ -10,6 +10,7 @@ use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\Foundation\Services\WaktuSekolah;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -43,6 +44,13 @@ use Illuminate\Validation\ValidationException;
  * - dua simpanan pertama untuk hari dan tanggal yang sama pada saat
  *   bersamaan berakhir sebagai galat isian (dicoba ulang, lalu indeks unik
  *   diubah menjadi galat isian)
+ * - kalau jam roster hari itu tidak punya jam lagi dengan pola baru, dari
+ *   berlaku_mulai sampai sehari sebelum versi berikutnya hari itu (atau
+ *   sampai akhir semester terakhir), simpanan ditolak di konfirmasi dengan
+ *   "Roster: Senin jam ke-5 dan ke-6 (X-A Matematika) tidak ada mulai
+ *   2026-12-14." sampai dikirim lagi dengan konfirmasi true; peringatan()
+ *   memberi baris yang sama untuk form, dan peringatan yang dikonfirmasi
+ *   ikut dicatat. Roster dibaca polos lewat JadwalPelajaran::jamHilang
  *
  * batalkan menghapus versi yang belum mulai: bertanggal pada atau sesudah
  * tanggal paling awal sebuah perubahan boleh berlaku, arti "mulai" yang sama
@@ -76,10 +84,10 @@ class PolaJamMingguanService
 
     private const string TANPA_PELAJARAN = 'Tidak ada pelajaran';
 
-    public function __construct(private JamPelajaran $jamPelajaran, private WaktuSekolah $waktuSekolah) {}
+    public function __construct(private JamPelajaran $jamPelajaran, private WaktuSekolah $waktuSekolah, private JadwalPelajaran $jadwalPelajaran) {}
 
     /**
-     * @param  array<string, mixed>  $data  hari, berlaku_mulai, pola_jam_id (null: no lessons)
+     * @param  array<string, mixed>  $data  hari, berlaku_mulai, pola_jam_id (null: tanpa pelajaran), konfirmasi
      *
      * @throws ValidationException
      */
@@ -95,7 +103,9 @@ class PolaJamMingguanService
         $hari = Hari::from((int) $valid['hari']);
         $berlakuMulai = $valid['berlaku_mulai'];
 
-        return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): PolaJamMingguan => DB::transaction(function () use ($pelaku, $valid, $hari, $berlakuMulai): PolaJamMingguan {
+        $konfirmasi = filter_var($data['konfirmasi'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): PolaJamMingguan => DB::transaction(function () use ($pelaku, $valid, $hari, $berlakuMulai, $konfirmasi): PolaJamMingguan {
             $polaJam = $valid['pola_jam_id'] === null ? null : PolaJam::query()->with('slot')->sharedLock()->find((int) $valid['pola_jam_id']);
 
             if ($valid['pola_jam_id'] !== null && $polaJam === null) {
@@ -123,11 +133,17 @@ class PolaJamMingguanService
                 }]);
             }
 
+            $peringatan = $this->peringatanUntuk($hari, $berlakuMulai, $polaJam);
+
+            if ($peringatan !== [] && ! $konfirmasi) {
+                throw ValidationException::withMessages(['konfirmasi' => $peringatan]);
+            }
+
             $lama = self::namaPola($pembanding?->polaJam);
 
             if ($sama !== null) {
                 $sama->update(['pola_jam_id' => $polaJam?->getKey()]);
-                $this->catat($pelaku, $sama, AksiAkademik::JamPelajaranDiubah, ['pola' => self::namaPola($polaJam)], ['pola' => $lama]);
+                $this->catat($pelaku, $sama, AksiAkademik::JamPelajaranDiubah, ['pola' => self::namaPola($polaJam)], ['pola' => $lama], $peringatan);
 
                 return $sama;
             }
@@ -137,7 +153,7 @@ class PolaJamMingguanService
                 'berlaku_mulai' => $berlakuMulai,
                 'pola_jam_id' => $polaJam?->getKey(),
             ]);
-            $this->catat($pelaku, $baru, AksiAkademik::JamPelajaranDijadwalkan, ['pola' => self::namaPola($polaJam)], ['pola' => $lama]);
+            $this->catat($pelaku, $baru, AksiAkademik::JamPelajaranDijadwalkan, ['pola' => self::namaPola($polaJam)], ['pola' => $lama], $peringatan);
 
             return $baru;
         }, self::ATTEMPTS));
@@ -252,17 +268,73 @@ class PolaJamMingguanService
     }
 
     /**
+     * Baris peringatan untuk form, sama dengan yang ditolak ubah: jam roster
+     * hari itu yang tidak punya jam lagi dengan pola baru. Kosong selama
+     * isian belum lengkap dan sah.
+     *
+     * @param  array<string, mixed>  $data  hari, berlaku_mulai, pola_jam_id (null: tanpa pelajaran)
+     * @return list<string>
+     */
+    public function peringatan(array $data): array
+    {
+        $hari = is_numeric($data['hari'] ?? null) ? Hari::tryFrom((int) $data['hari']) : null;
+        $berlakuMulai = $data['berlaku_mulai'] ?? null;
+        $polaJamId = $data['pola_jam_id'] ?? null;
+
+        if ($hari === null || ! is_string($berlakuMulai) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $berlakuMulai) !== 1) {
+            return [];
+        }
+
+        $polaJam = is_numeric($polaJamId) ? PolaJam::query()->with('slot')->find((int) $polaJamId) : null;
+
+        if (is_numeric($polaJamId) && $polaJam === null) {
+            return [];
+        }
+
+        return $this->peringatanUntuk($hari, $berlakuMulai, $polaJam);
+    }
+
+    /**
+     * Jam roster hari $hari yang lebih besar dari jumlah jam pelajaran
+     * $polaJam, dari $berlakuMulai sampai sehari sebelum versi berikutnya
+     * hari itu (tanpa versi berikutnya: sampai akhir semester terakhir).
+     *
+     * @return list<string>
+     */
+    private function peringatanUntuk(Hari $hari, string $berlakuMulai, ?PolaJam $polaJam): array
+    {
+        $berikut = PolaJamMingguan::query()
+            ->where('hari', $hari->value)
+            ->whereDate('berlaku_mulai', '>', $berlakuMulai)
+            ->orderBy('berlaku_mulai')
+            ->first();
+        $sampai = $berikut === null ? null : CarbonImmutable::parse($berikut->berlaku_mulai->toDateString())->subDay()->toDateString();
+        $jumlah = $polaJam === null ? 0 : JamPelajaran::jumlahPelajaran($polaJam);
+
+        return array_map(
+            fn (string $baris): string => "Roster: {$baris} tidak ada mulai {$berlakuMulai}.",
+            $this->jadwalPelajaran->jamHilang($berlakuMulai, $sampai, fn (string $tanggal): int => Hari::dari($tanggal) === $hari ? $jumlah : PHP_INT_MAX),
+        );
+    }
+
+    /**
      * @param  array<string, string>  $baru
      * @param  array<string, string>  $lama
+     * @param  list<string>  $peringatan  peringatan yang dikonfirmasi
      */
-    private function catat(User $pelaku, PolaJamMingguan $versi, AksiAkademik $aksi, array $baru, array $lama): void
+    private function catat(User $pelaku, PolaJamMingguan $versi, AksiAkademik $aksi, array $baru, array $lama, array $peringatan = []): void
     {
-        activity(AktivitasAkademik::LOG_NAME)
+        $logger = activity(AktivitasAkademik::LOG_NAME)
             ->causedBy($pelaku)
             ->performedOn($versi)
             ->event($aksi->value)
-            ->withChanges(['attributes' => $baru, 'old' => $lama])
-            ->log($aksi->label());
+            ->withChanges(['attributes' => $baru, 'old' => $lama]);
+
+        if ($peringatan !== []) {
+            $logger->withProperty('peringatan', $peringatan);
+        }
+
+        $logger->log($aksi->label());
     }
 
     private static function namaPola(?PolaJam $polaJam): string

@@ -3,14 +3,18 @@
 namespace Tests\Feature\Filament\Resources\KelompokMapelPilihans;
 
 use App\Domains\Academic\Models\AnggotaKelompokMapelPilihan;
+use App\Domains\Academic\Models\EntriRoster;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
+use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Academic\Services\KelompokMapelPilihanService;
 use App\Domains\Academic\Services\PenempatanRombelService;
 use App\Domains\Academic\Services\RombelService;
 use App\Domains\Academic\Services\TahunAjaranService;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
@@ -150,6 +154,36 @@ class KelompokMapelPilihanResourceTest extends TestCase
             ->assertNotified('1 siswa ditambahkan, 1 gagal');
 
         $this->assertSame([$budi->id, $citra->id], AnggotaKelompokMapelPilihan::query()->orderBy('id')->pluck('siswa_id')->all());
+    }
+
+    public function test_a_member_who_clashes_with_the_roster_is_warned_and_must_be_confirmed(): void
+    {
+        $this->actingAs($this->operator);
+        $kelompok = $this->kelompok('BIO 1');
+        $budi = $this->siswa('Budi', $this->xia);
+        $citra = $this->siswa('Citra', $this->xia);
+        $penugasan = PenugasanMengajar::factory()->create([
+            'semester_id' => $this->ganjil->id,
+            'rombel_id' => $this->xia->id,
+            'mata_pelajaran_id' => MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika'])->id,
+        ]);
+        $versi = VersiRoster::factory()->terbit('2026-11-23')->create(['semester_id' => $this->ganjil->id]);
+        EntriRoster::factory()->create(['versi_roster_id' => $versi->id, 'hari' => Hari::Senin, 'jam_ke' => 1, 'penugasan_mengajar_id' => null, 'kelompok_mapel_pilihan_id' => $kelompok->id]);
+        EntriRoster::factory()->create(['versi_roster_id' => $versi->id, 'hari' => Hari::Senin, 'jam_ke' => 1, 'penugasan_mengajar_id' => $penugasan->id]);
+
+        $this->relationManager($kelompok)
+            ->mountAction(TestAction::make('tambah')->table())
+            ->setActionData(['siswa_id' => $budi->id])
+            ->assertMountedActionModalSee('Budi (XI-A): Senin jam ke-1 bentrok dengan XI-A Matematika.')
+            ->callMountedAction()
+            ->assertHasFormErrors(['konfirmasi'])
+            ->setActionData(['konfirmasi' => true])
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
+            ->callAction(TestAction::make('tambahSekaligus')->table(), ['rombel_id' => $this->xia->id, 'siswa_id' => [$citra->id]])
+            ->assertNotified('0 siswa ditambahkan, 1 gagal');
+
+        $this->assertSame([$budi->id], AnggotaKelompokMapelPilihan::query()->pluck('siswa_id')->all());
     }
 
     public function test_the_member_list_shows_how_many_pilihan_subjects_each_student_takes(): void

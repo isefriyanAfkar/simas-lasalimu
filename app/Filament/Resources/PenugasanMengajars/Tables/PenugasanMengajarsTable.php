@@ -16,10 +16,12 @@ use App\Domains\People\Models\Ptk;
 use App\Filament\Support\GalatValidasi;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Text;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -28,10 +30,12 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The semester filter starts on the active semester. Changing the JP,
- * ending and deleting are offered only for the active semester or a later
- * one (an earlier semester is only read); PenugasanMengajarService refuses
- * them anyway. No bulk actions.
+ * Saringan semester dimulai dari semester aktif. Ubah JP, Akhiri, dan Hapus
+ * hanya ditawarkan untuk semester aktif atau sesudahnya (semester
+ * sebelumnya hanya dibaca); PenugasanMengajarService tetap menolaknya.
+ * Akhiri untuk penugasan yang dipakai roster menampilkan peringatannya
+ * (PenugasanMengajarService::peringatanAkhiri) dengan kotak konfirmasi.
+ * Tanpa aksi massal.
  */
 class PenugasanMengajarsTable
 {
@@ -117,10 +121,19 @@ class PenugasanMengajarsTable
                     ->authorize('update')
                     ->visible(fn (PenugasanMengajar $record): bool => $terbuka($record->semester) && $record->tanggal_selesai === null)
                     ->modalDescription('Penugasan tetap tercatat sebagai riwayat. Guru pengganti ditambahkan sebagai penugasan baru.')
-                    ->schema([
-                        DatePicker::make('tanggal_selesai')->label('Tanggal selesai')->required(),
-                        Textarea::make('catatan_selesai')->label('Catatan')->helperText('Misalnya: mutasi, cuti panjang.')->maxLength(500)->required(),
-                    ])
+                    ->schema(function (PenugasanMengajar $record): array {
+                        $peringatan = app(PenugasanMengajarService::class)->peringatanAkhiri($record);
+
+                        return [
+                            DatePicker::make('tanggal_selesai')->label('Tanggal selesai')->required(),
+                            Textarea::make('catatan_selesai')->label('Catatan')->helperText('Misalnya: mutasi, cuti panjang.')->maxLength(500)->required(),
+                            ...array_map(fn (string $baris): Text => Text::make($baris), $peringatan),
+                            Checkbox::make('konfirmasi')
+                                ->label('Saya paham, akhiri penugasan ini')
+                                ->accepted()
+                                ->visible($peringatan !== []),
+                        ];
+                    })
                     ->action(function (PenugasanMengajar $record, array $data, Action $action): void {
                         try {
                             app(PenugasanMengajarService::class)->akhiri(self::pelaku(), $record, $data);

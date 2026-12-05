@@ -25,41 +25,52 @@ use Illuminate\Validation\ValidationException;
 use LogicException;
 
 /**
- * The only place that writes teaching assignments (penugasan_mengajar).
+ * Satu-satunya tempat yang menulis penugasan mengajar (penugasan_mengajar).
  *
- * Rules:
- * - only for the active semester or a later one; an assignment of an
- *   earlier semester is only read. Without an active semester nothing is
- *   written
- * - the rombel belongs to the semester's school year (also a foreign key on
- *   both columns); tahun_ajaran_id copies it
- * - the teacher is a PTK of kind guru whose status is aktif when assigned
- * - the subject is active and not of kind pilihan. A subject of kind
- *   pilihan is taught to groups of students who chose it
- *   (KelompokMapelPilihan), never per rombel, so its JP is never counted
- *   twice in the workload. A school with a package system (a whole rombel
- *   takes the same subject of kind pilihan) uses one group whose members
- *   are all students of that rombel
- * - jp (planned hours per week) is a whole number from 1 to 60, required
- * - one rombel and subject may have several teachers, each with its own
- *   jp; a semester, rombel, subject and teacher have at most one active
- *   (not ended) assignment (a locked check, and a unique index on a
- *   generated column turned into a field error by KeunikanDatabase). Ended
- *   ones may be any number, so a teacher who stops and comes back keeps the
- *   whole history; the return is a new assignment
- * - an ended assignment keeps its jp
- * - an assignment is ended with a date inside its semester and a reason
- *   (logged explicitly); the replacement teacher is a new assignment
- * - an assignment may be deleted only while nothing uses it
- *   (pemakaian(); class journals will be counted there)
+ * Aturan:
+ * - hanya untuk semester aktif atau sesudahnya; penugasan semester
+ *   sebelumnya hanya dibaca. Tanpa semester aktif tidak ada yang ditulis
+ * - rombelnya milik tahun ajaran semester itu (juga kunci asing pada kedua
+ *   kolom); tahun_ajaran_id menyalinnya
+ * - gurunya PTK berjenis guru yang berstatus aktif saat ditugaskan
+ * - mapelnya aktif dan tidak berjenis pilihan. Mapel pilihan diajarkan
+ *   kepada kelompok siswa yang memilihnya (KelompokMapelPilihan), tidak
+ *   pernah per rombel, sehingga JP-nya tidak terhitung dua kali di beban
+ *   mengajar. Sekolah dengan sistem paket (satu rombel mengambil mapel
+ *   pilihan yang sama) memakai satu kelompok yang anggotanya semua siswa
+ *   rombel itu
+ * - jp (rencana jam per minggu) wajib, bilangan bulat 1 sampai 60
+ * - satu rombel dan mapel boleh punya beberapa guru, masing-masing dengan
+ *   jp-nya; satu semester, rombel, mapel, dan guru punya paling banyak satu
+ *   penugasan aktif (belum berakhir) (pemeriksaan berkunci, dan indeks unik
+ *   pada kolom generated yang diubah menjadi galat isian oleh
+ *   KeunikanDatabase). Penugasan yang berakhir boleh berapa pun, sehingga
+ *   guru yang berhenti lalu kembali menyimpan seluruh riwayatnya;
+ *   kembalinya adalah penugasan baru
+ * - penugasan yang berakhir tetap menyimpan jp-nya
+ * - penugasan diakhiri dengan tanggal di dalam semesternya dan alasan
+ *   (dicatat eksplisit); guru pengganti adalah penugasan baru
+ * - penugasan yang dipakai roster yang berlaku atau terjadwal hanya
+ *   diakhiri sesudah dikonfirmasi: peringatannya menyebut jumlah jam per
+ *   versi, karena sesudah tanggal selesai jam itu dibaca sebagai penugasan
+ *   pengganti kalau penggantinya tepat satu (JadwalPelajaran), selain itu
+ *   tanpa guru. Peringatan yang dikonfirmasi ikut dicatat
+ * - penugasan baru untuk rombel dan mapel yang penugasannya sudah berakhir
+ *   dan dipakai roster yang berlaku atau terjadwal (calon pengganti) hanya
+ *   disimpan sesudah dikonfirmasi kalau guru barunya sudah mengajar di jam
+ *   yang dialihkan kepadanya: "Senin jam ke-1 (X-A Matematika): Darto sudah
+ *   mengajar X-B Bahasa Inggris."
+ * - penugasan hanya boleh dihapus selama belum dipakai (pemakaian(); jurnal
+ *   kelas kelak dihitung di sana)
  *
- * Every write locks, in this order: the school year (shared), the
- * semester (shared), the rombel (shared), the subjects (shared, by id), the teachers (shared, by id), then
- * the assignments of that semester, rombel and subjects (for update). No
- * identity lock: this is no identity data. PtkService locks the account
- * lock and then PTK rows and never assignments; RombelService::delete and
- * MataPelajaranService lock their own row and then count assignments, the
- * same direction as here, so no cycle can form.
+ * Setiap penulisan mengunci dengan urutan ini: tahun ajaran (baca),
+ * semester (baca), rombel (baca), mapel (baca, urut id), guru (baca, urut
+ * id), lalu penugasan semester, rombel, dan mapel itu (tulis). Roster untuk
+ * peringatan dibaca polos sesudahnya, tanpa kunci. Tanpa kunci identitas:
+ * ini bukan data identitas. PtkService mengunci kunci akun lalu baris PTK
+ * dan tidak pernah penugasan; RombelService::delete dan
+ * MataPelajaranService mengunci barisnya sendiri lalu menghitung penugasan,
+ * arah yang sama dengan di sini, sehingga tidak ada putaran.
  */
 class PenugasanMengajarService
 {
@@ -71,10 +82,10 @@ class PenugasanMengajarService
 
     private const string PESAN_BARU_SAJA_DIBUAT = 'Penugasan ini baru saja dibuat pengguna lain. Periksa daftar, lalu simpan lagi.';
 
-    public function __construct(private PeriodeAkademik $periodeAkademik) {}
+    public function __construct(private PeriodeAkademik $periodeAkademik, private JadwalPelajaran $jadwalPelajaran) {}
 
     /**
-     * @param  array<string, mixed>  $data  semester_id, rombel_id, mata_pelajaran_id, ptk_id, jp
+     * @param  array<string, mixed>  $data  semester_id, rombel_id, mata_pelajaran_id, ptk_id, jp, konfirmasi
      *
      * @throws ValidationException
      */
@@ -87,10 +98,11 @@ class PenugasanMengajarService
     }
 
     /**
-     * Several subjects for one rombel at once, all or nothing. A row's error
-     * is reported on "baris.<index>.<field>".
+     * Beberapa mapel untuk satu rombel sekaligus, semua atau tidak sama
+     * sekali. Galat sebuah baris dilaporkan di "baris.<indeks>.<field>";
+     * peringatan guru pengganti untuk semua baris di konfirmasi.
      *
-     * @param  array<string, mixed>  $data  semester_id, rombel_id, baris: list of {mata_pelajaran_id, ptk_id, jp}
+     * @param  array<string, mixed>  $data  semester_id, rombel_id, konfirmasi, baris: daftar {mata_pelajaran_id, ptk_id, jp}
      * @return Collection<int, PenugasanMengajar>
      *
      * @throws ValidationException
@@ -135,7 +147,7 @@ class PenugasanMengajarService
     }
 
     /**
-     * @param  array<string, mixed>  $data  tanggal_selesai (Y-m-d), catatan_selesai
+     * @param  array<string, mixed>  $data  tanggal_selesai (Y-m-d), catatan_selesai, konfirmasi
      *
      * @throws ValidationException
      * @throws PelanggaranAturanAkademik
@@ -169,14 +181,25 @@ class PenugasanMengajarService
                 'catatan_selesai' => 'catatan',
             ])->validate();
 
+            $peringatan = $this->peringatanAkhiri($terkunci);
+
+            if ($peringatan !== [] && ! filter_var($data['konfirmasi'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                throw ValidationException::withMessages(['konfirmasi' => $peringatan]);
+            }
+
             $terkunci->update($valid);
 
-            activity(AktivitasAkademik::LOG_NAME)
+            $logger = activity(AktivitasAkademik::LOG_NAME)
                 ->causedBy($pelaku)
                 ->performedOn($terkunci)
                 ->event(AksiAkademik::PenugasanMengajarDiakhiri->value)
-                ->withChanges(['attributes' => $valid])
-                ->log(AksiAkademik::PenugasanMengajarDiakhiri->label());
+                ->withChanges(['attributes' => $valid]);
+
+            if ($peringatan !== []) {
+                $logger->withProperty('peringatan', $peringatan);
+            }
+
+            $logger->log(AksiAkademik::PenugasanMengajarDiakhiri->label());
 
             return $penugasan->refresh();
         });
@@ -451,6 +474,121 @@ class PenugasanMengajarService
     }
 
     /**
+     * Peringatan guru pengganti untuk form tambah, sama dengan yang ditolak
+     * tambah dan tambahBanyak, sebelum disimpan. Kosong selama semester,
+     * rombel, atau barisnya belum lengkap. Baca polos, tanpa kunci.
+     *
+     * @param  array<string, mixed>  $data  semester_id, rombel_id, baris: daftar {mata_pelajaran_id, ptk_id}
+     * @return list<string>
+     */
+    public function peringatanTambah(array $data): array
+    {
+        $semester = is_numeric($data['semester_id'] ?? null) ? Semester::query()->find((int) $data['semester_id']) : null;
+        $rombel = is_numeric($data['rombel_id'] ?? null) ? Rombel::query()->find((int) $data['rombel_id']) : null;
+        $baris = is_array($data['baris'] ?? null) ? array_values(array_filter($data['baris'], 'is_array')) : [];
+
+        if ($semester === null || $rombel === null || $baris === []) {
+            return [];
+        }
+
+        $mapel = MataPelajaran::query()->whereKey($this->idDari($baris, 'mata_pelajaran_id'))->get()->keyBy('id');
+        $ptk = Ptk::query()->with('user')->whereKey($this->idDari($baris, 'ptk_id'))->get()->keyBy('id');
+
+        return $this->peringatanPengganti($semester, $rombel, array_map(fn (array $satu): array => [
+            is_numeric($satu['mata_pelajaran_id'] ?? null) ? $mapel->get((int) $satu['mata_pelajaran_id']) : null,
+            is_numeric($satu['ptk_id'] ?? null) ? $ptk->get((int) $satu['ptk_id']) : null,
+        ], $baris));
+    }
+
+    /**
+     * Peringatan untuk akhiri, juga untuk form sebelum disimpan: jumlah jam
+     * per versi roster yang berlaku atau terjadwal yang memakai penugasan
+     * ini, dalam satu baris. Kosong kalau tidak dipakai. Baca polos.
+     *
+     * @return list<string>
+     */
+    public function peringatanAkhiri(PenugasanMengajar $penugasan): array
+    {
+        $perVersi = [];
+
+        foreach ($this->jadwalPelajaran->entriBerlakuDanTerjadwal($penugasan->semester) as $satu) {
+            if ($satu->penugasan_mengajar_id === (int) $penugasan->getKey()) {
+                $tanggal = (string) $satu->versiRoster->berlaku_mulai?->toDateString();
+                $perVersi[$tanggal] = ($perVersi[$tanggal] ?? 0) + 1;
+            }
+        }
+
+        if ($perVersi === []) {
+            return [];
+        }
+
+        ksort($perVersi);
+        $bagian = array_map(fn (string $tanggal, int $jumlah): string => "roster mulai {$tanggal} ({$jumlah} jam)", array_keys($perVersi), $perVersi);
+
+        return ['Penugasan ini dipakai '.JadwalPelajaran::gabung($bagian).'. Sesudah tanggal selesai, jam itu diajar penugasan pengganti kalau penggantinya tepat satu; selain itu tampil tanpa guru.'];
+    }
+
+    /**
+     * Peringatan untuk penugasan baru yang menjadi calon pengganti: jam di
+     * roster yang berlaku atau terjadwal yang dipegang penugasan rombel dan
+     * mapel yang sama yang sudah berakhir (jam yang dialihkan), tempat guru
+     * barunya sudah mengajar pelajaran lain dalam versi yang sama. Satu baris
+     * per jam, urut hari lalu jam ke-; pelajaran yang sama dari beberapa versi
+     * disebut sekali.
+     *
+     * @param  list<array{MataPelajaran|null, Ptk|null}>  $baris
+     * @return list<string>
+     */
+    private function peringatanPengganti(Semester $semester, Rombel $rombel, array $baris): array
+    {
+        $entri = $this->jadwalPelajaran->entriBerlakuDanTerjadwal($semester);
+
+        if ($entri->isEmpty()) {
+            return [];
+        }
+
+        $peringatan = [];
+
+        foreach ($baris as [$mapel, $ptk]) {
+            if ($mapel === null || $ptk === null) {
+                continue;
+            }
+
+            $samaPelajaran = fn (?PenugasanMengajar $satu): bool => $satu !== null && $satu->rombel_id === (int) $rombel->getKey() && $satu->mata_pelajaran_id === (int) $mapel->getKey();
+            $dialihkan = [];
+
+            foreach ($entri as $satu) {
+                if ($samaPelajaran($satu->penugasanMengajar) && $satu->penugasanMengajar?->tanggal_selesai !== null) {
+                    $dialihkan["{$satu->versi_roster_id}-{$satu->hari->value}-{$satu->jam_ke}"] = $satu;
+                }
+            }
+
+            $bentrok = [];
+
+            foreach ($entri as $satu) {
+                $asal = $dialihkan["{$satu->versi_roster_id}-{$satu->hari->value}-{$satu->jam_ke}"] ?? null;
+                $sumber = $satu->penugasanMengajar ?? $satu->kelompokMapelPilihan;
+
+                if ($asal === null || $sumber === null || (int) $sumber->ptk_id !== (int) $ptk->getKey() || $samaPelajaran($satu->penugasanMengajar)) {
+                    continue;
+                }
+
+                $kunci = sprintf('%d-%02d', $satu->hari->value, $satu->jam_ke);
+                $bentrok[$kunci]['awalan'] = "{$satu->hari->label()} jam ke-{$satu->jam_ke} (".JadwalPelajaran::labelEntri($asal).')';
+                $bentrok[$kunci]['label'][JadwalPelajaran::labelEntri($satu)] = true;
+            }
+
+            ksort($bentrok);
+
+            foreach ($bentrok as $satu) {
+                $peringatan[] = "{$satu['awalan']}: {$ptk->nama_lengkap} sudah mengajar ".JadwalPelajaran::gabung(array_keys($satu['label'])).'.';
+            }
+        }
+
+        return $peringatan;
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      * @param  list<mixed>  $baris
      * @param  Closure(int, string): string  $kunciGalat
@@ -526,6 +664,12 @@ class PenugasanMengajarService
 
         if ($galat !== []) {
             throw ValidationException::withMessages($galat);
+        }
+
+        $peringatan = $this->peringatanPengganti($semester, $rombel, array_map(fn (array $satu): array => [$mapel->get((int) $satu['mata_pelajaran_id']), $ptk->get((int) $satu['ptk_id'])], $baris));
+
+        if ($peringatan !== [] && ! filter_var($data['konfirmasi'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            throw ValidationException::withMessages(['konfirmasi' => $peringatan]);
         }
 
         return new Collection(array_map(fn (array $satu): PenugasanMengajar => PenugasanMengajar::create([

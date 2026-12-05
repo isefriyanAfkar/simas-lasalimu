@@ -29,48 +29,54 @@ use Illuminate\Validation\Validator as ValidatorInstance;
 use Throwable;
 
 /**
- * The only place that writes groups of a subject of kind pilihan
- * (kelompok_mapel_pilihan) and their members.
+ * Satu-satunya tempat yang menulis kelompok mapel pilihan
+ * (kelompok_mapel_pilihan) dan anggotanya.
  *
- * Group rules:
- * - only for the active semester or a later one; a group of an earlier
- *   semester is only read. Without an active semester nothing is written
- * - the subject is active and of kind pilihan; tingkat belongs to the
- *   school level; the teacher is an active PTK of kind guru
- * - nama ("BIO 1") is trimmed, inner whitespace collapsed, at most 30
- *   characters, unique per semester and subject (a locked check, and a
- *   unique index turned into a field error)
- * - jp is a whole number from 1 to 60; kapasitas is empty (no limit) or 1
- *   to 99, and never below the group's active members
- * - semester, tingkat and subject never change after creation; a group is
- *   deleted only while it has no members. Groups are formed again every
- *   semester: members are never copied
+ * Aturan kelompok:
+ * - hanya untuk semester aktif atau sesudahnya; kelompok semester sebelumnya
+ *   hanya dibaca. Tanpa semester aktif tidak ada yang ditulis
+ * - mapelnya aktif dan berjenis pilihan; tingkat milik jenjang sekolah;
+ *   gurunya PTK aktif berjenis guru
+ * - nama ("BIO 1") dirapikan (spasi di tepi dibuang, spasi di dalam
+ *   diringkas), paling panjang 30 karakter, unik per semester dan mapel
+ *   (pemeriksaan berkunci, dan indeks unik yang diubah menjadi galat isian)
+ * - jp bilangan bulat 1 sampai 60; kapasitas kosong (tanpa batas) atau 1
+ *   sampai 99, dan tidak pernah di bawah jumlah anggota aktif kelompok
+ * - semester, tingkat, dan mapel tidak berubah sesudah dibuat; kelompok
+ *   hanya dihapus selama belum punya anggota dan belum dipakai roster.
+ *   Kelompok dibentuk lagi setiap semester: anggota tidak pernah disalin
  *
- * Member rules:
- * - an active student placed, in the semester's school year, in a rombel of
- *   the group's tingkat (read through RombelSiswa)
- * - at most one group per subject per semester (a locked check, and a
- *   unique index); any number of subjects
- * - kapasitas is a hard limit counted with a locking read that joins siswa,
- *   active students only
- * - a member who leaves school stays as history: only an active student's
- *   membership is removed. Every change is logged explicitly with the
- *   student as subject
+ * Aturan anggota:
+ * - siswa aktif yang ditempatkan, di tahun ajaran semester itu, di rombel
+ *   setingkat kelompok (dibaca lewat RombelSiswa)
+ * - paling banyak satu kelompok per mapel per semester (pemeriksaan
+ *   berkunci, dan indeks unik); mapel berapa pun
+ * - kapasitas adalah batas keras, dihitung dengan baca berkunci yang
+ *   menggabungkan siswa, hanya siswa aktif
+ * - siswa yang pelajarannya bentrok dengan kelompok di roster yang berlaku
+ *   atau terjadwal (JadwalPelajaran::entriBerlakuDanTerjadwal): pada jam
+ *   kelompok itu rombelnya ada pelajaran, atau kelompok lain yang ia ikuti
+ *   ada pelajaran. Ditolak di konfirmasi dengan satu baris per siswa ("Andi
+ *   (X-A): Senin jam ke-2 bentrok dengan kelompok BIO 1"), sampai dikirim
+ *   lagi dengan konfirmasi; peringatan yang dikonfirmasi ikut dicatat.
+ *   Roster dan keanggotaan kelompok lain dibaca polos, tanpa kunci, karena
+ *   ini peringatan, bukan aturan keras
+ * - anggota yang keluar dari sekolah tetap tersimpan sebagai riwayat: hanya
+ *   keanggotaan siswa aktif yang bisa dihapus. Setiap perubahan dicatat
+ *   eksplisit dengan siswa sebagai subjek
  *
- * Locks, in this order: the semester (shared), the subject (shared), the
- * teacher (shared, when one is chosen), the groups (for update: the
- * subject's groups in that semester when names are checked, else the one
- * group), the student (shared), the student's placement (shared), then the
- * members (the locking count, and the student's memberships for the
- * subject). The subject comes before the group because a member row
- * refers to it and MataPelajaranService holds the subjects while it counts
- * groups; the teacher comes before the groups because PtkService holds the
- * teacher while it counts them. No
- * identity lock (KunciIdentitas): a membership is data about a student in
- * another table, the same as attendance; the student's own writes take the
- * identity lock, the student row and the placement and never a group, so
- * no cycle can form. A student whose row an import is changing waits until
- * the import ends.
+ * Kunci, dengan urutan ini: semester (baca), mapel (baca), guru (baca, kalau
+ * dipilih), kelompok (tulis: semua kelompok mapel itu di semester itu saat
+ * nama diperiksa, selain itu satu kelompok), siswa (baca), penempatan siswa
+ * (baca), lalu anggota (hitungan berkunci, dan keanggotaan siswa untuk mapel
+ * itu). Mapel dikunci sebelum kelompok karena baris anggota merujuknya dan
+ * MataPelajaranService memegang mapel sambil menghitung kelompok; guru
+ * sebelum kelompok karena PtkService memegang guru sambil menghitungnya.
+ * Tanpa kunci identitas (KunciIdentitas): keanggotaan adalah data tentang
+ * siswa di tabel lain, sama seperti presensi; penulisan data siswa sendiri
+ * mengambil kunci identitas, baris siswa, dan penempatan, tidak pernah
+ * kelompok, sehingga tidak ada putaran. Siswa yang barisnya sedang diubah
+ * impor menunggu sampai impor selesai.
  */
 class KelompokMapelPilihanService
 {
@@ -85,6 +91,8 @@ class KelompokMapelPilihanService
     public function __construct(
         private PeriodeAkademik $periodeAkademik,
         private RombelSiswa $rombelSiswa,
+        private PenugasanGuru $penugasanGuru,
+        private JadwalPelajaran $jadwalPelajaran,
     ) {}
 
     /**
@@ -190,12 +198,16 @@ class KelompokMapelPilihanService
     }
 
     /**
+     * Menambah satu anggota. Siswa yang bentrok dengan kelompok di roster
+     * ditolak di konfirmasi sampai $konfirmasi true.
+     *
      * @throws PelanggaranAturanAkademik
+     * @throws ValidationException konfirmasi, kalau bentrok belum dikonfirmasi
      */
-    public function tambahAnggota(User $pelaku, KelompokMapelPilihan $kelompok, Siswa $siswa): AnggotaKelompokMapelPilihan
+    public function tambahAnggota(User $pelaku, KelompokMapelPilihan $kelompok, Siswa $siswa, bool $konfirmasi = false): AnggotaKelompokMapelPilihan
     {
         try {
-            return DB::transaction(function () use ($pelaku, $kelompok, $siswa): AnggotaKelompokMapelPilihan {
+            return DB::transaction(function () use ($pelaku, $kelompok, $siswa, $konfirmasi): AnggotaKelompokMapelPilihan {
                 $terkunci = $this->kunciKelompokTerbuka($kelompok);
                 $siswaTerkunci = Siswa::query()->whereKey($siswa->getKey())->sharedLock()->firstOrFail();
                 $nama = $siswaTerkunci->user->name;
@@ -231,6 +243,12 @@ class KelompokMapelPilihanService
                     throw PelanggaranAturanAkademik::siswaSudahDiKelompok($nama, $lain->kelompok->nama, "{$terkunci->mataPelajaran->kode} {$terkunci->mataPelajaran->nama}");
                 }
 
+                $peringatan = $this->bentrokRoster($terkunci, $siswaTerkunci, $rombel, $nama);
+
+                if ($peringatan !== [] && ! $konfirmasi) {
+                    throw ValidationException::withMessages(['konfirmasi' => $peringatan]);
+                }
+
                 $anggota = AnggotaKelompokMapelPilihan::create([
                     'kelompok_id' => (int) $terkunci->getKey(),
                     'semester_id' => $terkunci->semester_id,
@@ -238,7 +256,7 @@ class KelompokMapelPilihanService
                     'siswa_id' => (int) $siswaTerkunci->getKey(),
                 ]);
 
-                $this->catat(AksiAkademik::SiswaMasukKelompokPilihan, $pelaku, $siswaTerkunci, $terkunci);
+                $this->catat(AksiAkademik::SiswaMasukKelompokPilihan, $pelaku, $siswaTerkunci, $terkunci, $peringatan);
 
                 return $anggota;
             }, self::ATTEMPTS);
@@ -252,24 +270,28 @@ class KelompokMapelPilihanService
     }
 
     /**
-     * Adds each student on its own, so one failure does not undo the others;
-     * the reason is reported per student. A deadlock or lock timeout that
-     * outlasts the retries is reported for that student ("coba lagi").
+     * Menambah setiap siswa sendiri-sendiri, sehingga satu kegagalan tidak
+     * membatalkan yang lain; alasannya dilaporkan per siswa, termasuk bentrok
+     * roster yang belum dikonfirmasi ($konfirmasi berlaku untuk semua siswa
+     * yang dikirim). Deadlock atau batas waktu kunci yang tetap terjadi
+     * sesudah dicoba ulang dilaporkan untuk siswa itu ("coba lagi").
      *
      * @param  iterable<Siswa>  $siswa
      * @return array{berhasil: list<int>, gagal: array<int, string>}
      */
-    public function tambahAnggotaBanyak(User $pelaku, KelompokMapelPilihan $kelompok, iterable $siswa): array
+    public function tambahAnggotaBanyak(User $pelaku, KelompokMapelPilihan $kelompok, iterable $siswa, bool $konfirmasi = false): array
     {
         $berhasil = [];
         $gagal = [];
 
         foreach ($siswa as $satu) {
             try {
-                $this->tambahAnggota($pelaku, $kelompok, $satu);
+                $this->tambahAnggota($pelaku, $kelompok, $satu, $konfirmasi);
                 $berhasil[] = (int) $satu->getKey();
             } catch (PelanggaranAturanAkademik $exception) {
                 $gagal[(int) $satu->getKey()] = $exception->getMessage();
+            } catch (ValidationException $exception) {
+                $gagal[(int) $satu->getKey()] = implode(' ', $exception->errors()['konfirmasi'] ?? throw $exception);
             } catch (Throwable $exception) {
                 if (! $this->causedByConcurrencyError($exception)) {
                     throw $exception;
@@ -625,14 +647,109 @@ class KelompokMapelPilihanService
         return is_numeric($ptkId) ? Ptk::query()->whereKey((int) $ptkId)->sharedLock()->first() : null;
     }
 
-    private function catat(AksiAkademik $aksi, User $pelaku, Siswa $siswa, KelompokMapelPilihan $kelompok): void
+    /**
+     * Peringatan bentrok roster untuk siswa yang akan ditambahkan, siswa_id
+     * => satu baris, sama dengan yang ditolak tambahAnggota; untuk form
+     * sebelum disimpan. Siswa tanpa rombel di tahun ajaran kelompok atau
+     * tanpa bentrok tidak muncul. Baca polos, tanpa kunci.
+     *
+     * @param  list<int>  $siswaId
+     * @return array<int, string>
+     */
+    public function peringatanAnggota(KelompokMapelPilihan $kelompok, array $siswaId): array
     {
-        activity(AktivitasAkademik::LOG_NAME)
+        if ($siswaId === []) {
+            return [];
+        }
+
+        $tahunAjaranId = (int) $kelompok->semester->tahun_ajaran_id;
+        $hasil = [];
+
+        foreach (Siswa::query()->with('user')->whereKey($siswaId)->orderBy('id')->get() as $siswa) {
+            $rombel = $this->rombelSiswa->rombelDi($siswa, $tahunAjaranId);
+            $peringatan = $rombel === null ? [] : $this->bentrokRoster($kelompok, $siswa, $rombel, $siswa->user->name);
+
+            if ($peringatan !== []) {
+                $hasil[(int) $siswa->getKey()] = $peringatan[0];
+            }
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * @param  list<string>  $peringatan  peringatan yang dikonfirmasi
+     */
+    private function catat(AksiAkademik $aksi, User $pelaku, Siswa $siswa, KelompokMapelPilihan $kelompok, array $peringatan = []): void
+    {
+        $logger = activity(AktivitasAkademik::LOG_NAME)
             ->causedBy($pelaku)
             ->performedOn($siswa)
             ->event($aksi->value)
-            ->withChanges(['attributes' => ['kelompok' => AktivitasAkademik::label($kelompok)]])
-            ->log($aksi->label());
+            ->withChanges(['attributes' => ['kelompok' => AktivitasAkademik::label($kelompok)]]);
+
+        if ($peringatan !== []) {
+            $logger->withProperty('peringatan', $peringatan);
+        }
+
+        $logger->log($aksi->label());
+    }
+
+    /**
+     * Bentrok siswa dengan kelompok di roster yang berlaku atau terjadwal:
+     * jam kelompok yang bersamaan dengan pelajaran rombelnya atau dengan
+     * kelompok lain yang ia ikuti, dalam versi yang sama. Satu baris untuk
+     * siswa itu, jam urut hari lalu jam ke-; pelajaran yang sama dari
+     * beberapa versi atau beberapa guru (team teaching) disebut sekali.
+     * Kosong kalau tidak bentrok.
+     *
+     * @return list<string>
+     */
+    private function bentrokRoster(KelompokMapelPilihan $kelompok, Siswa $siswa, Rombel $rombel, string $nama): array
+    {
+        $entri = $this->jadwalPelajaran->entriBerlakuDanTerjadwal($kelompok->semester);
+        $idKelompok = (int) $kelompok->getKey();
+        $jamKelompok = [];
+
+        foreach ($entri as $satu) {
+            if ($satu->kelompok_mapel_pilihan_id === $idKelompok) {
+                $jamKelompok["{$satu->versi_roster_id}-{$satu->hari->value}-{$satu->jam_ke}"] = true;
+            }
+        }
+
+        if ($jamKelompok === []) {
+            return [];
+        }
+
+        $kelompokSiswa = array_flip($this->penugasanGuru->idKelompokSiswa($siswa));
+        $bentrok = [];
+
+        foreach ($entri as $satu) {
+            if (! isset($jamKelompok["{$satu->versi_roster_id}-{$satu->hari->value}-{$satu->jam_ke}"]) || $satu->kelompok_mapel_pilihan_id === $idKelompok) {
+                continue;
+            }
+
+            $kena = $satu->penugasanMengajar !== null
+                ? $satu->penugasanMengajar->rombel_id === (int) $rombel->getKey()
+                : isset($kelompokSiswa[(int) $satu->kelompok_mapel_pilihan_id]);
+
+            if ($kena) {
+                $kunci = sprintf('%d-%02d', $satu->hari->value, $satu->jam_ke);
+                $bentrok[$kunci]['awalan'] = "{$satu->hari->label()} jam ke-{$satu->jam_ke}";
+                $bentrok[$kunci]['label'][JadwalPelajaran::labelEntri($satu)] = true;
+            }
+        }
+
+        if ($bentrok === []) {
+            return [];
+        }
+
+        ksort($bentrok);
+
+        return ["{$nama} ({$rombel->nama}): ".implode('; ', array_map(
+            fn (array $satu): string => "{$satu['awalan']} bentrok dengan ".JadwalPelajaran::gabung(array_keys($satu['label'])),
+            $bentrok,
+        )).'.'];
     }
 
     /**

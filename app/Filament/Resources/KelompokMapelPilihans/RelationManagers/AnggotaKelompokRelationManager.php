@@ -11,26 +11,33 @@ use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Siswa;
+use App\Filament\Support\GalatValidasi;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\HtmlString;
+use Illuminate\Validation\ValidationException;
 
 /**
- * The members of one group: added one by one or several at once (from the
- * list of students who may still join, filtered by rombel), with a report
- * per student, through KelompokMapelPilihanService. Students who left stay
- * listed with their status (history). Each row shows how many groups of a
- * subject of kind pilihan the student is in this semester; there is no
- * limit.
+ * Anggota satu kelompok: ditambah satu per satu atau beberapa sekaligus
+ * (dari daftar siswa yang masih boleh masuk, disaring per rombel), dengan
+ * laporan per siswa, lewat KelompokMapelPilihanService. Siswa yang bentrok
+ * dengan kelompok di roster langsung diperingatkan dengan kotak konfirmasi.
+ * Siswa yang sudah keluar tetap tercantum dengan statusnya (riwayat).
+ * Setiap baris menunjukkan berapa kelompok mapel pilihan yang diikuti siswa
+ * itu di semester ini; tidak ada batasnya.
  */
 class AnggotaKelompokRelationManager extends RelationManager
 {
@@ -93,15 +100,19 @@ class AnggotaKelompokRelationManager extends RelationManager
                             ->label('Siswa')
                             ->options(fn (): array => app(KelompokMapelPilihanService::class)->opsiSiswa($this->kelompok()))
                             ->searchable()
+                            ->live()
                             ->required(),
+                        ...$this->isianBentrok(fn (Get $get): array => is_numeric($get('siswa_id')) ? [(int) $get('siswa_id')] : [], 'Saya paham, tetap tambahkan siswa ini'),
                     ])
-                    ->action(function (array $data): void {
+                    ->action(function (array $data, Action $action): void {
                         try {
-                            app(KelompokMapelPilihanService::class)->tambahAnggota($this->pelaku(), $this->kelompok(), Siswa::query()->findOrFail($data['siswa_id']));
+                            app(KelompokMapelPilihanService::class)->tambahAnggota($this->pelaku(), $this->kelompok(), Siswa::query()->findOrFail($data['siswa_id']), (bool) ($data['konfirmasi'] ?? false));
                         } catch (PelanggaranAturanAkademik $exception) {
                             Notification::make()->danger()->title($exception->getMessage())->send();
 
                             return;
+                        } catch (ValidationException $exception) {
+                            throw GalatValidasi::prefix($exception, 'mountedActions.'.($action->getNestingIndex() ?? 0).'.data');
                         }
 
                         Notification::make()->success()->title('Anggota ditambahkan')->send();
@@ -121,14 +132,16 @@ class AnggotaKelompokRelationManager extends RelationManager
                             ->label('Siswa')
                             ->options(fn (Get $get): array => app(KelompokMapelPilihanService::class)->opsiSiswa($this->kelompok(), is_numeric($get('rombel_id')) ? (int) $get('rombel_id') : null))
                             ->bulkToggleable()
+                            ->live()
                             ->required(),
+                        ...$this->isianBentrok(fn (Get $get): array => array_values(array_map('intval', (array) $get('siswa_id'))), 'Tambahkan juga siswa yang bentrok', wajib: false),
                     ])
                     ->action(function (array $data): void {
                         $dipilih = array_values(array_map('intval', (array) ($data['siswa_id'] ?? [])));
                         $siswa = Siswa::query()->with('user')->whereKey($dipilih)->get()
                             ->sortBy(fn (Siswa $satu): int|false => array_search((int) $satu->getKey(), $dipilih, true))
                             ->values();
-                        $hasil = app(KelompokMapelPilihanService::class)->tambahAnggotaBanyak($this->pelaku(), $this->kelompok(), $siswa);
+                        $hasil = app(KelompokMapelPilihanService::class)->tambahAnggotaBanyak($this->pelaku(), $this->kelompok(), $siswa, (bool) ($data['konfirmasi'] ?? false));
                         $berhasil = count($hasil['berhasil']);
                         $gagal = count($hasil['gagal']);
                         $rincian = $siswa->filter(fn (Siswa $satu): bool => isset($hasil['gagal'][$satu->getKey()]))
@@ -163,6 +176,30 @@ class AnggotaKelompokRelationManager extends RelationManager
                     }),
             ])
             ->toolbarActions([]);
+    }
+
+    /**
+     * Peringatan bentrok roster untuk siswa yang dipilih
+     * (KelompokMapelPilihanService::peringatanAnggota), satu baris per siswa,
+     * dengan kotak konfirmasi. Kalau $wajib, kotak itu harus dicentang untuk
+     * menyimpan; kalau tidak (tambah sekaligus), siswa yang bentrok tanpa
+     * centang dilaporkan gagal per baris.
+     *
+     * @param  Closure(Get): list<int>  $siswaId
+     * @return list<Text|Checkbox>
+     */
+    private function isianBentrok(Closure $siswaId, string $labelKonfirmasi, bool $wajib = true): array
+    {
+        $peringatan = fn (Get $get): array => app(KelompokMapelPilihanService::class)->peringatanAnggota($this->kelompok(), $siswaId($get));
+
+        return [
+            Text::make(fn (Get $get): HtmlString => new HtmlString('Bentrok dengan roster yang berlaku atau terjadwal:<br>'.implode('<br>', array_map(e(...), $peringatan($get)))))
+                ->visible(fn (Get $get): bool => $peringatan($get) !== []),
+            Checkbox::make('konfirmasi')
+                ->label($labelKonfirmasi)
+                ->accepted($wajib)
+                ->visible(fn (Get $get): bool => $peringatan($get) !== []),
+        ];
     }
 
     /**

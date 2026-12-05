@@ -11,16 +11,22 @@ use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Illuminate\Support\HtmlString;
 
 /**
- * Field rules here are only for convenience; PenugasanMengajarService
- * decides. One rombel and several subjects at once, so a rombel's first
- * timetable is not entered one subject at a time.
+ * Aturan isian di sini hanya untuk kemudahan; PenugasanMengajarService yang
+ * memutuskan. Satu rombel dan beberapa mapel sekaligus, sehingga jadwal
+ * pertama sebuah rombel tidak diisi satu mapel demi satu. Guru pengganti
+ * yang bentrok di roster diperingatkan selagi form diisi
+ * (PenugasanMengajarService::peringatanTambah), dengan kotak konfirmasi.
  */
 class PenugasanMengajarForm
 {
@@ -52,11 +58,13 @@ class PenugasanMengajarForm
                             ->label('Mata pelajaran')
                             ->options(fn (): array => self::opsiMapel())
                             ->searchable()
+                            ->live()
                             ->required(),
                         Select::make('ptk_id')
                             ->label('Guru')
                             ->options(fn (): array => self::opsiGuru())
                             ->searchable()
+                            ->live()
                             ->required(),
                         TextInput::make('jp')
                             ->label('JP rencana per minggu')
@@ -65,7 +73,30 @@ class PenugasanMengajarForm
                             ->maxValue(60)
                             ->required(),
                     ]),
+                Section::make('Guru pengganti bentrok di roster')
+                    ->description('Penugasan rombel dan mapel ini sudah berakhir, dan jamnya di roster akan diajar guru baru. Pada jam berikut guru itu sudah mengajar pelajaran lain.')
+                    ->visible(fn (Get $get): bool => self::peringatan($get) !== [])
+                    ->schema([
+                        Text::make(fn (Get $get): HtmlString => new HtmlString(implode('<br>', array_map(e(...), self::peringatan($get))))),
+                        Checkbox::make('konfirmasi')
+                            ->label('Saya paham, simpan penugasan ini')
+                            ->accepted()
+                            ->visible(fn (Get $get): bool => self::peringatan($get) !== []),
+                    ])
+                    ->columnSpanFull(),
             ]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function peringatan(Get $get): array
+    {
+        return app(PenugasanMengajarService::class)->peringatanTambah([
+            'semester_id' => $get('semester_id'),
+            'rombel_id' => $get('rombel_id'),
+            'baris' => array_values((array) $get('baris')),
+        ]);
     }
 
     /**

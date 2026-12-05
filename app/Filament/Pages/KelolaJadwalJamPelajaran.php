@@ -19,6 +19,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
@@ -35,6 +36,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -208,7 +210,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
     }
 
     /**
-     * @param  array<string, mixed>  $data  hari, berlaku_mulai, ada_pelajaran, pola_jam_id
+     * @param  array<string, mixed>  $data  hari, berlaku_mulai, ada_pelajaran, pola_jam_id, konfirmasi
      */
     private function simpan(array $data, Action $action): void
     {
@@ -219,6 +221,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                 'hari' => $data['hari'] ?? null,
                 'berlaku_mulai' => $data['berlaku_mulai'] ?? null,
                 'pola_jam_id' => $adaPelajaran ? ($data['pola_jam_id'] ?? null) : null,
+                'konfirmasi' => (bool) ($data['konfirmasi'] ?? false),
             ]);
         } catch (ValidationException $exception) {
             throw GalatValidasi::prefix($exception, 'mountedActions.'.($action->getNestingIndex() ?? 0).'.data');
@@ -230,13 +233,14 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
     }
 
     /**
-     * The date and pattern fields of a version. Choosing the pattern (or no
-     * lessons) moves the date forward to the earliest one that day and
-     * pattern may take (PolaJamMingguanService::tanggalBerlakuTerawal);
-     * a later date chosen by hand is kept.
+     * Isian tanggal dan pola sebuah versi. Memilih pola (atau tanpa
+     * pelajaran) memajukan tanggal ke tanggal paling awal yang boleh untuk
+     * hari dan pola itu (PolaJamMingguanService::tanggalBerlakuTerawal);
+     * tanggal lebih akhir yang dipilih sendiri dipertahankan. Jam roster
+     * yang hilang dengan isian ini tampil langsung, dengan kotak konfirmasi.
      *
      * @param  Closure(Get): ?Hari  $hari
-     * @return list<DatePicker|Toggle|Select>
+     * @return list<DatePicker|Toggle|Select|Text|Checkbox>
      */
     private static function isianVersi(Closure $hari): array
     {
@@ -244,6 +248,7 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
             DatePicker::make('berlaku_mulai')
                 ->label('Berlaku mulai')
                 ->required()
+                ->live()
                 ->helperText('Jadwal baru berlaku mulai tanggal ini; hari-hari sebelumnya tetap memakai jadwal lama. Hari ini hanya bisa dipilih kalau jam pelajaran hari ini, menurut jadwal lama maupun baru, belum dimulai; selain itu paling cepat besok. Mengisi tanggal jadwal yang sudah dijadwalkan mengubah jadwal itu.'),
             Toggle::make('ada_pelajaran')
                 ->label('Ada pelajaran')
@@ -256,7 +261,29 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                 ->required()
                 ->live()
                 ->afterStateUpdated(fn (Get $get, Set $set) => self::majukanTanggal($get, $set, $hari($get))),
+            Text::make(fn (Get $get): HtmlString => new HtmlString(implode('<br>', array_map(e(...), self::peringatan($get, $hari($get))))))
+                ->visible(fn (Get $get): bool => self::peringatan($get, $hari($get)) !== []),
+            Checkbox::make('konfirmasi')
+                ->label('Saya paham, simpan walaupun jam roster itu hilang')
+                ->accepted()
+                ->visible(fn (Get $get): bool => self::peringatan($get, $hari($get)) !== []),
         ];
+    }
+
+    /**
+     * Jam roster yang hilang dengan isian ini (PolaJamMingguanService::peringatan).
+     *
+     * @return list<string>
+     */
+    private static function peringatan(Get $get, ?Hari $hari): array
+    {
+        $adaPelajaran = (bool) $get('ada_pelajaran');
+
+        return app(PolaJamMingguanService::class)->peringatan([
+            'hari' => $hari?->value,
+            'berlaku_mulai' => $get('berlaku_mulai'),
+            'pola_jam_id' => $adaPelajaran ? $get('pola_jam_id') : null,
+        ]);
     }
 
     /**

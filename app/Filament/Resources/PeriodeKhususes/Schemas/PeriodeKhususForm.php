@@ -83,7 +83,7 @@ class PeriodeKhususForm
                     ))
                     ->columnSpanFull(),
                 Section::make('Jam pelajaran berkurang')
-                    ->description('Hari berikut punya jam pelajaran lebih sedikit daripada jadwal mingguan pada tanggal yang sama.')
+                    ->description('Hari berikut punya jam pelajaran lebih sedikit daripada jadwal mingguan pada tanggal yang sama, atau jam rosternya tidak ada selama periode ini.')
                     ->visible(fn (Get $get): bool => self::peringatan($get) !== [])
                     ->schema([
                         Text::make(fn (Get $get): HtmlString => new HtmlString(implode('<br>', array_map(e(...), self::peringatan($get))))),

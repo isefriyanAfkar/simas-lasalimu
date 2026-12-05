@@ -3,12 +3,15 @@
 namespace Tests\Feature\Filament\Resources\PenugasanMengajars;
 
 use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\EntriRoster;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Academic\Services\TahunAjaranService;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
 use App\Filament\Resources\PenugasanMengajars\Pages\CreatePenugasanMengajar;
@@ -177,6 +180,59 @@ class PenugasanMengajarResourceTest extends TestCase
         $this->assertNull($penugasan->fresh()->tanggal_selesai);
     }
 
+    public function test_ending_an_assignment_the_roster_uses_shows_the_warning_and_needs_confirmation(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        $penugasan = $this->penugasan($this->ganjil, $this->xa);
+        $this->roster([[Hari::Senin, 1, $penugasan], [Hari::Rabu, 2, $penugasan]]);
+        $data = ['tanggal_selesai' => '2026-11-30', 'catatan_selesai' => 'Mutasi'];
+
+        Livewire::test(ListPenugasanMengajars::class)
+            ->mountAction(TestAction::make('akhiri')->table($penugasan))
+            ->assertMountedActionModalSee('Penugasan ini dipakai roster mulai 2026-11-23 (2 jam).')
+            ->setActionData($data)
+            ->callMountedAction()
+            ->assertHasFormErrors(['konfirmasi'])
+            ->setActionData(['konfirmasi' => true])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('2026-11-30', $penugasan->fresh()->tanggal_selesai?->toDateString());
+    }
+
+    /**
+     * Repeater::fake: tidak ada galat per baris yang diperiksa.
+     */
+    public function test_a_replacement_teacher_who_clashes_in_the_roster_is_warned_on_the_form(): void
+    {
+        $undo = Repeater::fake();
+
+        try {
+            $this->actingAs(User::factory()->operator()->create());
+            $darto = Ptk::factory()->for(User::factory()->state(['name' => 'Darto']))->create();
+            $lama = $this->penugasan($this->ganjil, $this->xa);
+            $xb = PenugasanMengajar::factory()->create(['semester_id' => $this->ganjil->id, 'rombel_id' => $this->rombel($this->ganjil->tahunAjaran, 'B')->id, 'mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $darto->id]);
+            $this->roster([[Hari::Senin, 1, $lama], [Hari::Senin, 1, $xb]]);
+            $lama->update(['tanggal_selesai' => '2026-11-25', 'catatan_selesai' => 'Mutasi']);
+
+            $halaman = Livewire::test(CreatePenugasanMengajar::class)
+                ->fillForm(['rombel_id' => $this->xa->id, 'baris' => [['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $darto->id, 'jp' => 4]]])
+                ->assertSeeText('Senin jam ke-1 (X-A Matematika): Darto sudah mengajar X-B Matematika.')
+                ->call('create')
+                ->assertHasFormErrors(['konfirmasi']);
+
+            $this->assertSame(2, PenugasanMengajar::query()->count());
+
+            $halaman->fillForm(['konfirmasi' => true])
+                ->call('create')
+                ->assertHasNoFormErrors();
+
+            $this->assertSame(3, PenugasanMengajar::query()->count());
+        } finally {
+            $undo();
+        }
+    }
+
     public function test_an_earlier_semester_offers_no_change(): void
     {
         $this->actingAs(User::factory()->operator()->create());
@@ -198,6 +254,20 @@ class PenugasanMengajarResourceTest extends TestCase
             'mata_pelajaran_id' => $this->matematika->id,
             'ptk_id' => $this->hafida->id,
         ]);
+    }
+
+    /**
+     * Versi roster terbit mulai Senin 23 November 2026 (sudah berlaku).
+     *
+     * @param  list<array{Hari, int, PenugasanMengajar}>  $isi
+     */
+    private function roster(array $isi): void
+    {
+        $versi = VersiRoster::factory()->terbit('2026-11-23')->create(['semester_id' => $this->ganjil->id]);
+
+        foreach ($isi as [$hari, $jamKe, $penugasan]) {
+            EntriRoster::factory()->create(['versi_roster_id' => $versi->id, 'hari' => $hari, 'jam_ke' => $jamKe, 'penugasan_mengajar_id' => $penugasan->id]);
+        }
     }
 
     private function rombel(TahunAjaran $tahunAjaran, string $penanda): Rombel

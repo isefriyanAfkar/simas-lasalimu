@@ -2,9 +2,16 @@
 
 namespace Tests\Feature\Filament\Pages;
 
+use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\EntriRoster;
+use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\PolaJam;
 use App\Domains\Academic\Models\PolaJamMingguan;
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Academic\Services\PolaJamService;
+use App\Domains\Academic\Services\TahunAjaranService;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Enums\Peran;
@@ -323,6 +330,38 @@ class JadwalJamPelajaranPageTest extends TestCase
     public function test_the_page_is_excluded_from_shield(): void
     {
         $this->assertContains(KelolaJadwalJamPelajaran::class, config('filament-shield.pages.exclude'));
+    }
+
+    public function test_roster_hours_a_new_pattern_drops_are_shown_and_must_be_confirmed(): void
+    {
+        $this->actingAs($this->operator);
+        $tahunAjaran = app(TahunAjaranService::class)->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
+        app(TahunAjaranService::class)->activate(User::factory()->superAdmin()->create(), $tahunAjaran);
+        $ganjil = $tahunAjaran->semester()->where('jenis', 'ganjil')->sole();
+        $xa = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
+        $penugasan = PenugasanMengajar::factory()->create([
+            'semester_id' => $ganjil->id,
+            'rombel_id' => $xa->id,
+            'mata_pelajaran_id' => MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika'])->id,
+        ]);
+        $versi = VersiRoster::factory()->terbit('2026-12-07')->create(['semester_id' => $ganjil->id]);
+        EntriRoster::factory()->create(['versi_roster_id' => $versi->id, 'hari' => Hari::Senin, 'jam_ke' => 2, 'penugasan_mengajar_id' => $penugasan->id]);
+        $satuJam = $this->pola('Satu jam', '07:15');
+
+        $halaman = Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->mountAction('aturJadwal')
+            ->setActionData(['hari' => '1', 'berlaku_mulai' => '2026-12-14', 'ada_pelajaran' => true, 'pola_jam_id' => $satuJam->getKey()])
+            ->assertMountedActionModalSee('Roster: Senin jam ke-2 (X-A Matematika) tidak ada mulai 2026-12-14.')
+            ->callMountedAction()
+            ->assertHasFormErrors(['konfirmasi']);
+
+        $this->assertSame(0, PolaJamMingguan::query()->count());
+
+        $halaman->setActionData(['konfirmasi' => true])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertSame($satuJam->getKey(), PolaJamMingguan::query()->sole()->pola_jam_id);
     }
 
     private function bekukanSabtuPagi(): void

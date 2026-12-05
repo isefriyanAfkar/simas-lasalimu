@@ -16,51 +16,56 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The only place that writes special periods (periode_khusus and
- * hari_periode_khusus): from tanggal_mulai to tanggal_selesai each day of
- * the week follows its own lesson time pattern, or has no lessons; then the
- * weekly schedule holds again by itself (JamPelajaran::untuk).
+ * Satu-satunya tempat yang menulis periode khusus (periode_khusus dan
+ * hari_periode_khusus): dari tanggal_mulai sampai tanggal_selesai setiap
+ * hari dalam seminggu memakai pola jamnya sendiri, atau tidak ada
+ * pelajaran; sesudahnya jadwal mingguan berlaku lagi dengan sendirinya
+ * (JamPelajaran::untuk).
  *
- * Rules:
- * - nama is trimmed and its inner whitespace collapsed, at most 100
- *   characters
- * - tanggal_mulai and tanggal_selesai are Y-m-d dates, the end not before
- *   the start, at most HARI_MAKS days in all
- * - all seven days of the week are chosen, each an existing pattern or
- *   null (no lessons): "Tidak ada pelajaran" is chosen on purpose, never
- *   left out
- * - periods never overlap (a locked check over every period); one may start
- *   the day after another ends
- * - a period starts no earlier than tanggalMulaiTerawal(its days): today
- *   when the pattern it gives today's day of the week may take over today
- *   (neither today's first slot now nor that pattern's has started), else
- *   tomorrow
- * - a period whose start is before JamPelajaran::tanggalBerlakuTerawal
- *   (today while today's first slot has not started, else tomorrow) has
- *   started: its start and
- *   its days never change and it is never deleted. Its name may change, and
- *   its end may move as long as no day before that date changes source:
- *   the earlier of the old and new end is no earlier than the day before
- *   it. A period that has not started may change entirely or be deleted
- * - a save or a deletion that makes the period cover today, or stop
- *   covering it, changes today's lessons: allowed only while neither
- *   today's first slot now nor the one today would get has started
- *   (JamPelajaran::hariIniBolehBerubahMenjadi, the same check as the weekly
- *   schedule's), so a change never rewrites a day already under way
- * - when a day of the week has fewer lessons in the period than the weekly
- *   schedule usually gives it on the same dates (the largest number inside
- *   the period; holidays ignored), the save is refused on the field
- *   konfirmasi with one line per day ("Jumat: 4 jam pelajaran, biasanya
- *   6"), until it is sent again with konfirmasi true. peringatan() gives the
- *   same lines for the form
+ * Aturan:
+ * - nama dirapikan (spasi di tepi dibuang, spasi di dalam diringkas),
+ *   paling panjang 100 karakter
+ * - tanggal_mulai dan tanggal_selesai tanggal Y-m-d, selesai tidak sebelum
+ *   mulai, paling lama HARI_MAKS hari
+ * - ketujuh hari dipilih, masing-masing pola yang ada atau null (tanpa
+ *   pelajaran): "Tidak ada pelajaran" dipilih dengan sengaja, tidak pernah
+ *   terlewat
+ * - periode tidak pernah bertabrakan (pemeriksaan berkunci atas semua
+ *   periode); periode boleh mulai sehari sesudah periode lain selesai
+ * - periode mulai paling cepat tanggalMulaiTerawal(harinya): hari ini kalau
+ *   pola yang diberikannya untuk hari ini boleh mengambil alih hari ini
+ *   (jam pertama hari ini, yang sekarang maupun menurut pola itu, belum
+ *   dimulai), selain itu besok
+ * - periode yang tanggal mulainya sebelum JamPelajaran::tanggalBerlakuTerawal
+ *   (hari ini selama jam pertama hari ini belum dimulai, selain itu besok)
+ *   sudah mulai: tanggal mulai dan harinya tidak pernah berubah dan periode
+ *   itu tidak pernah dihapus. Namanya boleh diubah, dan tanggal selesainya
+ *   boleh digeser selama tidak ada hari sebelum tanggal itu yang berganti
+ *   sumber: yang lebih awal dari tanggal selesai lama dan baru tidak lebih
+ *   awal dari kemarinnya. Periode yang belum mulai boleh diubah seluruhnya
+ *   atau dihapus
+ * - simpanan atau penghapusan yang membuat periode mulai mencakup hari ini,
+ *   atau berhenti mencakupnya, mengubah pelajaran hari ini: hanya boleh
+ *   selama jam pertama hari ini, yang sekarang maupun yang akan berlaku,
+ *   belum dimulai (JamPelajaran::hariIniBolehBerubahMenjadi, pemeriksaan
+ *   yang sama dengan jadwal mingguan), sehingga perubahan tidak pernah
+ *   menulis ulang hari yang sedang berjalan
+ * - simpanan ditolak di konfirmasi sampai dikirim lagi dengan konfirmasi
+ *   true kalau ada peringatan (peringatan(), dipakai juga oleh form): hari
+ *   dalam seminggu yang jam pelajarannya di periode itu lebih sedikit
+ *   daripada yang biasa diberikan jadwal mingguan pada tanggal yang sama
+ *   ("Jumat: 4 jam pelajaran, biasanya 6"), dan jam roster yang tidak punya
+ *   jam selama periode itu ("Roster: Senin jam ke-5 dan ke-6 (X-A
+ *   Matematika) tidak ada selama periode ini.", JadwalPelajaran::jamHilang)
  *
- * Locks, in this order: the chosen patterns (shared), then every period
- * (for update), then the period's days: the same direction as
- * PolaJamService (the pattern, then a locking count of the days that use
- * it). Logged: the name and dates by the model's LogsActivity trait (log
- * "akademik", with the period's label kept for when it is deleted); the
- * days explicitly, old and new as "Senin: Ramadan Reguler", with the
- * confirmed warnings, in the same transaction.
+ * Kunci, dengan urutan ini: pola yang dipilih (baca), lalu semua periode
+ * (tulis), lalu hari periode itu: arah yang sama dengan PolaJamService
+ * (pola, lalu hitungan berkunci hari yang memakainya). Roster untuk
+ * peringatan dibaca polos, tanpa kunci. Dicatat: nama dan tanggal oleh
+ * trait LogsActivity model (log "akademik", dengan label periode disimpan
+ * untuk saat periode itu dihapus); hari secara eksplisit, lama dan baru
+ * sebagai "Senin: Ramadan Reguler", beserta peringatan yang dikonfirmasi, di
+ * transaksi yang sama.
  */
 class PeriodeKhususService
 {
@@ -70,7 +75,7 @@ class PeriodeKhususService
 
     private const string TANPA_PELAJARAN = 'Tidak ada pelajaran';
 
-    public function __construct(private JamPelajaran $jamPelajaran, private WaktuSekolah $waktuSekolah) {}
+    public function __construct(private JamPelajaran $jamPelajaran, private WaktuSekolah $waktuSekolah, private JadwalPelajaran $jadwalPelajaran) {}
 
     /**
      * @param  array<string, mixed>  $data  nama, tanggal_mulai, tanggal_selesai, hari (1..7 => pattern id or null), konfirmasi
@@ -257,11 +262,14 @@ class PeriodeKhususService
     }
 
     /**
-     * One line per day of the week that has fewer lessons in the period than
-     * the weekly schedule usually gives it inside the period, in order from
-     * Monday: "Jumat: 4 jam pelajaran, biasanya 6", or "Sabtu: tidak ada
-     * pelajaran, biasanya 8". Empty while the dates or the days are not
-     * complete and valid.
+     * Satu baris per hari dalam seminggu yang jam pelajarannya di periode itu
+     * lebih sedikit daripada yang biasa diberikan jadwal mingguan di dalam
+     * periode, mulai Senin: "Jumat: 4 jam pelajaran, biasanya 6", atau
+     * "Sabtu: tidak ada pelajaran, biasanya 8". Sesudahnya satu baris per
+     * hari untuk jam roster yang tidak punya jam selama periode itu: "Roster:
+     * Senin jam ke-5 dan ke-6 (X-A Matematika dan X-B Bahasa Inggris) tidak
+     * ada selama periode ini." Kosong selama tanggal atau harinya belum
+     * lengkap dan sah.
      *
      * @param  array<string, mixed>  $data  tanggal_mulai, tanggal_selesai, hari (1..7 => pattern id or null)
      * @return list<string>
@@ -298,6 +306,18 @@ class PeriodeKhususService
                 $isi = $jumlah === 0 ? 'tidak ada pelajaran' : "{$jumlah} jam pelajaran";
                 $peringatan[] = Hari::from($nomor)->label().": {$isi}, biasanya {$jumlahBiasa}";
             }
+        }
+
+        $jamHilang = $this->jadwalPelajaran->jamHilang($mulai, $selesai, function (string $tanggal) use ($hari, $pola): int {
+            $nomor = CarbonImmutable::parse($tanggal)->dayOfWeekIso;
+            $id = $hari[$nomor] ?? $hari[(string) $nomor] ?? null;
+            $polaPeriode = is_numeric($id) ? $pola->get((int) $id) : null;
+
+            return $polaPeriode === null ? 0 : JamPelajaran::jumlahPelajaran($polaPeriode);
+        });
+
+        foreach ($jamHilang as $baris) {
+            $peringatan[] = "Roster: {$baris} tidak ada selama periode ini.";
         }
 
         return $peringatan;

@@ -36,6 +36,7 @@ class CreatePenugasanMengajar extends CreateRecord
             return app(PenugasanMengajarService::class)->tambahBanyak($pelaku, [
                 'semester_id' => $data['semester_id'] ?? null,
                 'rombel_id' => $data['rombel_id'] ?? null,
+                'konfirmasi' => (bool) ($data['konfirmasi'] ?? false),
                 'baris' => array_values(is_array($data['baris'] ?? null) ? $data['baris'] : []),
             ])->first();
         } catch (ValidationException $exception) {

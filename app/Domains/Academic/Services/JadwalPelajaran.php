@@ -9,8 +9,10 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Foundation\Enums\Hari;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
+use Carbon\CarbonPeriod;
 use Closure;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
@@ -43,13 +45,30 @@ use Illuminate\Support\Collection;
  * rombel_id saat mencatat, dan tidak menghitung ulang peserta masa lalu dari
  * sini. Jumlah query tetap, berapa pun panjang rentangnya. Hanya membaca,
  * tidak pernah mengunci.
+ *
+ * Untuk peringatan di Service lain tersedia entriBerlakuDanTerjadwal (versi
+ * yang berlaku hari ini dan yang terjadwal) dan jamHilang (jam roster yang
+ * tidak punya jam pelajaran dalam suatu rentang).
  */
 class JadwalPelajaran
 {
+    private const int BATAS_LABEL = 5;
+
+    /**
+     * Relasi yang dimuat bersama setiap entri.
+     *
+     * @var list<string>
+     */
+    private const array MUATAN = [
+        'penugasanMengajar.rombel', 'penugasanMengajar.mataPelajaran', 'penugasanMengajar.ptk.user',
+        'kelompokMapelPilihan.mataPelajaran', 'kelompokMapelPilihan.ptk.user',
+    ];
+
     public function __construct(
         private JamPelajaran $jamPelajaran,
         private RombelSiswa $rombelSiswa,
         private PenugasanGuru $penugasanGuru,
+        private WaktuSekolah $waktuSekolah,
     ) {}
 
     /**
@@ -120,6 +139,187 @@ class JadwalPelajaran
     }
 
     /**
+     * Entri versi terbit $semester yang berlaku hari ini atau terjadwal
+     * sesudahnya (untuk semester yang belum mulai: yang berlaku pada hari
+     * pertamanya dan sesudahnya), dengan versi, sumber, rombel, mapel, dan
+     * guru termuat, urut hari, jam ke-, lalu id. Versi yang sudah digantikan
+     * dan draf tidak termasuk; semester yang sudah selesai tidak punya. Untuk
+     * peringatan di Service lain (anggota kelompok, penugasan pengganti,
+     * penugasan yang diakhiri).
+     *
+     * @return EloquentCollection<int, EntriRoster>
+     */
+    public function entriBerlakuDanTerjadwal(Semester $semester): EloquentCollection
+    {
+        $hariIni = $this->waktuSekolah->hariIni();
+        $selesai = $semester->tanggal_selesai->toDateString();
+
+        if ($selesai < $hariIni) {
+            return new EloquentCollection;
+        }
+
+        $versi = $this->versiDipakai(new EloquentCollection([$semester]), max($hariIni, $semester->tanggal_mulai->toDateString()), $selesai);
+
+        return EntriRoster::query()
+            ->with([...self::MUATAN, 'versiRoster'])
+            ->whereIn('versi_roster_id', $versi->modelKeys())
+            ->orderBy('hari')
+            ->orderBy('jam_ke')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Jam roster yang tidak punya jam pelajaran: untuk setiap tanggal dari
+     * $dari sampai $sampai (null: sampai hari terakhir semester yang paling
+     * akhir), entri hari itu dari versi yang berlaku pada tanggal itu yang
+     * jam ke-nya lebih besar dari $jumlahJam(tanggal). Libur tidak dihitung.
+     * Satu baris per hari dalam seminggu, mulai Senin: "Senin jam ke-5 dan
+     * ke-6 (X-A Matematika dan X-B Bahasa Inggris)".
+     *
+     * @param  Closure(string): int  $jumlahJam
+     * @return list<string>
+     */
+    public function jamHilang(string $dari, ?string $sampai, Closure $jumlahJam): array
+    {
+        $sampai ??= substr((string) Semester::query()->max('tanggal_selesai'), 0, 10);
+
+        if ($sampai === '' || $dari > $sampai) {
+            return [];
+        }
+
+        [$semester, $versiPerSemester, $entri] = $this->muatRoster($dari, $sampai);
+        $hilang = [];
+
+        foreach (CarbonPeriod::create($dari, $sampai) as $hari) {
+            $tanggal = $hari->toDateString();
+            [, $versi] = self::versiPada($semester, $versiPerSemester, $tanggal);
+
+            if ($versi === null) {
+                continue;
+            }
+
+            $hariKe = Hari::dari($tanggal);
+            $batas = $jumlahJam($tanggal);
+
+            foreach ($entri->get($versi->getKey()) ?? [] as $satu) {
+                if ($satu->hari === $hariKe && $satu->jam_ke > $batas) {
+                    $hilang[$hariKe->value]['jam'][$satu->jam_ke] = true;
+                    $hilang[$hariKe->value]['label'][self::labelEntri($satu)] = true;
+                }
+            }
+        }
+
+        ksort($hilang);
+        $baris = [];
+
+        foreach ($hilang as $nomor => $isi) {
+            $jam = array_keys($isi['jam']);
+            sort($jam);
+            $baris[] = Hari::from($nomor)->label().' jam '.self::gabung(array_map(fn (int $jamKe): string => "ke-{$jamKe}", $jam))
+                .' ('.self::gabung(self::batasi(array_keys($isi['label']))).')';
+        }
+
+        return $baris;
+    }
+
+    /**
+     * Nama pelajaran sebuah entri dalam bahasa sekolah: "X-A Matematika" atau
+     * "kelompok PJOK 1". Entri harus dimuat dengan sumbernya.
+     */
+    public static function labelEntri(EntriRoster $entri): string
+    {
+        $penugasan = $entri->penugasanMengajar;
+
+        return $penugasan !== null
+            ? "{$penugasan->rombel->nama} {$penugasan->mataPelajaran->nama}"
+            : 'kelompok '.$entri->kelompokMapelPilihan?->nama;
+    }
+
+    /**
+     * "A", "A dan B", "A, B, dan C".
+     *
+     * @param  list<string>  $bagian
+     */
+    public static function gabung(array $bagian): string
+    {
+        if (count($bagian) <= 2) {
+            return implode(' dan ', $bagian);
+        }
+
+        $akhir = array_pop($bagian);
+
+        return implode(', ', $bagian).", dan {$akhir}";
+    }
+
+    /**
+     * Paling banyak BATAS_LABEL nama, sisanya "N lainnya".
+     *
+     * @param  list<string>  $label
+     * @return list<string>
+     */
+    private static function batasi(array $label): array
+    {
+        if (count($label) <= self::BATAS_LABEL) {
+            return $label;
+        }
+
+        return [...array_slice($label, 0, self::BATAS_LABEL), (count($label) - self::BATAS_LABEL).' lainnya'];
+    }
+
+    /**
+     * Semester yang beririsan dengan rentang (urut tanggal mulai), versi
+     * terbit yang dipakai per semester (urut berlaku_mulai dari yang paling
+     * akhir), dan entri versi itu per versi, dalam tiga query.
+     *
+     * @return array{EloquentCollection<int, Semester>, Collection<int|string, EloquentCollection<int, VersiRoster>>, Collection<int|string, EloquentCollection<int, EntriRoster>>}
+     */
+    private function muatRoster(string $dari, string $sampai): array
+    {
+        $semester = Semester::query()
+            ->whereDate('tanggal_mulai', '<=', $sampai)
+            ->whereDate('tanggal_selesai', '>=', $dari)
+            ->orderBy('tanggal_mulai')
+            ->get();
+
+        if ($semester->isEmpty()) {
+            return [$semester, new Collection, new Collection];
+        }
+
+        $versi = $this->versiDipakai($semester, $dari, $sampai);
+        $entri = EntriRoster::query()
+            ->with(self::MUATAN)
+            ->whereIn('versi_roster_id', $versi->modelKeys())
+            ->orderBy('hari')
+            ->orderBy('jam_ke')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('versi_roster_id');
+
+        return [$semester, $versi->groupBy('semester_id'), $entri];
+    }
+
+    /**
+     * Semester yang mencakup $tanggal dan versi yang berlaku pada tanggal itu
+     * (null kalau tidak ada).
+     *
+     * @param  EloquentCollection<int, Semester>  $semester
+     * @param  Collection<int|string, EloquentCollection<int, VersiRoster>>  $versiPerSemester
+     * @return array{Semester|null, VersiRoster|null}
+     */
+    private static function versiPada(EloquentCollection $semester, Collection $versiPerSemester, string $tanggal): array
+    {
+        $semesterTanggal = $semester->first(fn (Semester $satu): bool => $satu->tanggal_mulai->toDateString() <= $tanggal && $satu->tanggal_selesai->toDateString() >= $tanggal);
+
+        if ($semesterTanggal === null) {
+            return [null, null];
+        }
+
+        return [$semesterTanggal, $versiPerSemester->get($semesterTanggal->getKey())
+            ?->first(fn (VersiRoster $satu): bool => (string) $satu->berlaku_mulai?->toDateString() <= $tanggal)];
+    }
+
+    /**
      * @param  (Closure(KejadianPelajaran, Semester): bool)|null  $saring
      * @return list<KejadianPelajaran>
      */
@@ -130,37 +330,18 @@ class JadwalPelajaran
         }
 
         $hariPelajaran = $this->jamPelajaran->antara($dari, $sampai);
-        $semester = Semester::query()
-            ->whereDate('tanggal_mulai', '<=', $sampai)
-            ->whereDate('tanggal_selesai', '>=', $dari)
-            ->orderBy('tanggal_mulai')
-            ->get();
+        [$semester, $versiPerSemester, $entri] = $this->muatRoster($dari, $sampai);
 
         if ($semester->isEmpty()) {
             return [];
         }
 
-        $versi = $this->versiDipakai($semester, $dari, $sampai);
-        $entri = EntriRoster::query()
-            ->with([
-                'penugasanMengajar.rombel', 'penugasanMengajar.mataPelajaran', 'penugasanMengajar.ptk.user',
-                'kelompokMapelPilihan.mataPelajaran', 'kelompokMapelPilihan.ptk.user',
-            ])
-            ->whereIn('versi_roster_id', $versi->modelKeys())
-            ->orderBy('hari')
-            ->orderBy('jam_ke')
-            ->orderBy('id')
-            ->get()
-            ->groupBy('versi_roster_id');
         $calonPengganti = $this->calonPengganti($entri->flatten(1), $sampai);
-        $versiPerSemester = $versi->groupBy('semester_id');
 
         $hasil = [];
 
         foreach ($hariPelajaran as $tanggal => $hari) {
-            $semesterTanggal = $semester->first(fn (Semester $satu): bool => $satu->tanggal_mulai->toDateString() <= $tanggal && $satu->tanggal_selesai->toDateString() >= $tanggal);
-            $versiTanggal = $semesterTanggal === null ? null : $versiPerSemester->get($semesterTanggal->getKey())
-                ?->first(fn (VersiRoster $satu): bool => (string) $satu->berlaku_mulai?->toDateString() <= $tanggal);
+            [$semesterTanggal, $versiTanggal] = self::versiPada($semester, $versiPerSemester, $tanggal);
 
             if ($semesterTanggal === null || $versiTanggal === null || ! $hari->adaPelajaran()) {
                 continue;
