@@ -19,13 +19,13 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Each pattern with its number of lessons, the span of its day, and whether
- * it is locked (used by a weekly version or a special period that has
- * started, so its lesson hours no longer change; PolaJamService::terkunci
- * decides). Salin makes an editable copy; Hapus removes an unused
- * pattern, one at a time (no bulk delete). Both go through PolaJamService,
- * which decides; a refusal shows as a notification. Hapus hanya tampil
- * untuk pola yang tidak dipakai (PolaJamService::dipakai).
+ * Setiap pola dengan jumlah jam pelajarannya, rentang harinya, dan apakah
+ * pola itu terkunci (dipakai jadwal mingguan atau periode khusus yang sudah
+ * mulai, sehingga susunan jamnya tidak berubah lagi; PolaJamService::terkunci
+ * yang menentukan). Salin membuat salinan yang bisa diubah; Hapus menghapus
+ * pola yang tidak dipakai, satu per satu (tanpa hapus massal), dan hanya
+ * tampil untuk pola seperti itu (PolaJamService::dipakai). Keduanya lewat
+ * PolaJamService, yang memutuskan; penolakan tampil sebagai notifikasi.
  */
 class PolaJamsTable
 {
@@ -83,7 +83,9 @@ class PolaJamsTable
     /**
      * Salin lewat PolaJamService; penolakan tampil sebagai notifikasi. Di
      * daftar, salinan muncul di tabel; di keterangan pola terkunci
-     * ($bukaSalinan), halaman langsung membuka salinan itu untuk diubah.
+     * ($bukaSalinan), halaman langsung membuka salinan itu untuk diubah,
+     * dan konfirmasinya memperingatkan bahwa perubahan yang belum disimpan
+     * di halaman itu tidak ikut disalin (salinan dibuat dari data tersimpan).
      */
     public static function aksiSalin(bool $bukaSalinan = false): Action
     {
@@ -91,7 +93,9 @@ class PolaJamsTable
             ->label('Salin')
             ->icon(Heroicon::OutlinedDocumentDuplicate)
             ->requiresConfirmation()
-            ->modalDescription('Salinan bisa diubah tanpa mengubah pola aslinya.')
+            ->modalDescription($bukaSalinan
+                ? 'Salinan bisa diubah tanpa mengubah pola aslinya. Perubahan yang belum disimpan di halaman ini tidak ikut disalin.'
+                : 'Salinan bisa diubah tanpa mengubah pola aslinya.')
             ->authorize('create')
             ->action(function (PolaJam $record, Action $action) use ($bukaSalinan): void {
                 try {

@@ -168,7 +168,9 @@ class PolaJamResourceTest extends TestCase
         $senin = $this->pola('Senin', [['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:45']]);
 
         Livewire::test(ListPolaJams::class)
-            ->callAction(TestAction::make('salin')->table($senin))
+            ->mountAction(TestAction::make('salin')->table($senin))
+            ->assertMountedActionModalDontSee('belum disimpan')
+            ->callMountedAction()
             ->assertNotified('Pola jam Senin disalin menjadi Salinan Senin');
 
         $salinan = PolaJam::query()->where('nama', 'Salinan Senin')->sole();
@@ -307,7 +309,9 @@ class PolaJamResourceTest extends TestCase
 
         $halaman = Livewire::test(EditPolaJam::class, ['record' => $senin->getRouteKey()])
             ->assertActionVisible(TestAction::make('salin')->schemaComponent('terkunci'))
-            ->callAction(TestAction::make('salin')->schemaComponent('terkunci'))
+            ->mountAction(TestAction::make('salin')->schemaComponent('terkunci'))
+            ->assertMountedActionModalSee('Perubahan yang belum disimpan di halaman ini tidak ikut disalin.')
+            ->callMountedAction()
             ->assertNotified('Pola jam Senin disalin menjadi Salinan Senin');
 
         $salinan = PolaJam::query()->where('nama', 'Salinan Senin')->sole();

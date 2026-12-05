@@ -218,12 +218,13 @@ class PeriodeKhususService
     }
 
     /**
-     * A save that makes the period cover today, or stop covering it,
-     * changes today's lessons; allowed only while neither today's first
-     * slot now nor the one today gets has started. Galatnya jatuh di tanggal
-     * yang memang bisa diubah untuk keluar dari masalah: tanggal selesai
-     * untuk periode yang sudah mulai (tanggal mulainya terkunci) atau yang
-     * selesai sebelum hari ini, selain itu tanggal mulai.
+     * Simpanan yang membuat periode mulai mencakup hari ini, atau berhenti
+     * mencakupnya, mengubah pelajaran hari ini; itu hanya boleh selama jam
+     * pertama hari ini, yang sekarang maupun yang akan berlaku, belum
+     * dimulai. Galatnya jatuh di tanggal yang memang bisa diubah untuk
+     * keluar dari masalah: tanggal selesai untuk periode yang sudah mulai
+     * (tanggal mulainya terkunci) atau yang selesai sebelum hari ini, selain
+     * itu tanggal mulai.
      *
      * @param  array{nama: string, tanggal_mulai: string, tanggal_selesai: string, hari: array<int, int|null>, pola: array<int, PolaJam|null>}  $valid
      *

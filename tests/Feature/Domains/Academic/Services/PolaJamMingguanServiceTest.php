@@ -191,7 +191,7 @@ class PolaJamMingguanServiceTest extends TestCase
     {
         return [
             'pola sama dengan versi yang berlaku' => ['pola', true, 'Pola itu sudah berlaku pada tanggal tersebut. Pilih pola lain atau tanggal lain.'],
-            'tanpa pelajaran padahal belum ada versi' => [null, false, 'Hari itu belum punya jadwal, jadi memang tidak ada pelajaran. Pilih pola jam kalau ingin ada pelajaran.'],
+            'tanpa pelajaran padahal belum ada versi' => [null, false, 'Hari itu belum punya jadwal pada tanggal tersebut, jadi memang tidak ada pelajaran. Pilih pola jam kalau ingin ada pelajaran.'],
             'tanpa pelajaran padahal versinya sudah tanpa pelajaran' => ['tanpa pelajaran', false, 'Hari itu memang sudah tidak ada pelajaran pada tanggal tersebut. Pilih pola jam atau tanggal lain.'],
         ];
     }
@@ -211,6 +211,25 @@ class PolaJamMingguanServiceTest extends TestCase
         }
 
         $this->assertSame($versi === null ? 0 : 1, PolaJamMingguan::query()->count());
+    }
+
+    /**
+     * Senin hanya punya jadwal mulai 2027-01-04; tanpa pelajaran mulai
+     * 2026-12-14 tidak mengubah apa pun, dan pesannya tidak menyangkal
+     * jadwal yang sudah ada sesudah tanggal itu.
+     */
+    public function test_no_lessons_before_the_only_later_version_speaks_of_that_date(): void
+    {
+        $this->versiAwal(Hari::Senin, '2027-01-04', $this->senin);
+
+        try {
+            $this->service()->ubah($this->operator, ['hari' => 1, 'berlaku_mulai' => '2026-12-14', 'pola_jam_id' => null]);
+            $this->fail('Expected a validation error.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['berlaku_mulai' => ['Hari itu belum punya jadwal pada tanggal tersebut, jadi memang tidak ada pelajaran. Pilih pola jam kalau ingin ada pelajaran.']], $exception->errors());
+        }
+
+        $this->assertSame(1, PolaJamMingguan::query()->count());
     }
 
     public function test_the_first_day_without_a_schedule_is_the_first_day_with_no_version(): void

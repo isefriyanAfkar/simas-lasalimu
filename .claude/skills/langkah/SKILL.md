@@ -17,7 +17,10 @@ Langkah, karena isinya bisa berubah di antara tugas. Skill ini tidak menyalin
 aturan tersebut. Kalau skill ini dan CLAUDE.md berbeda, ikuti CLAUDE.md.
 
 **Bahasa:** semua rencana, laporan, pesan commit, docblock, dan teks yang
-terlihat pengguna ditulis dalam bahasa Indonesia.
+terlihat pengguna ditulis dalam bahasa Indonesia. Docblock yang disentuh
+ditulis ulang utuh dalam bahasa Indonesia (jangan menyambung kalimat
+Indonesia ke paragraf berbahasa Inggris); docblock yang tidak disentuh
+dibiarkan. Tidak ada tugas terjemahan besar.
 
 **Skill pendamping:** `superpowers:test-driven-development`,
 `superpowers:verification-before-completion`, dan

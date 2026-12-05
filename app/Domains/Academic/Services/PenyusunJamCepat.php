@@ -236,10 +236,11 @@ final class PenyusunJamCepat
     }
 
     /**
-     * Where a new row goes: from the latest end among the complete rows,
-     * for LAMA_PELAJARAN_BAWAAN minutes (cut at 23.59); from MULAI_BAWAAN
-     * when no row has an end yet. Kalau baris terakhir sudah selesai 23.59,
-     * tidak ada menit tersisa: jamnya dikosongkan untuk diisi sendiri.
+     * Letak baris baru: mulai dari jam selesai paling akhir di antara baris
+     * yang lengkap, selama LAMA_PELAJARAN_BAWAAN menit (dipotong di 23.59);
+     * mulai MULAI_BAWAAN kalau belum ada baris yang punya jam selesai. Kalau
+     * baris terakhir sudah selesai 23.59, tidak ada menit tersisa: jamnya
+     * dikosongkan untuk diisi sendiri.
      *
      * @param  array<int|string, array<string, mixed>>  $baris
      * @return array{mulai: ?string, selesai: ?string}

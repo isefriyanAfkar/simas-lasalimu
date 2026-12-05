@@ -15,47 +15,53 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The only place that writes the weekly lesson schedule (pola_jam_mingguan):
- * which lesson time pattern holds on a day of the week, as dated versions.
- * A change is a new version of that day, in force from the date chosen; a
- * version whose date has come is never changed or removed, so a past date
- * keeps the lesson times that held on it (JamPelajaran::untuk).
+ * Satu-satunya tempat yang menulis jadwal jam pelajaran mingguan
+ * (pola_jam_mingguan): pola jam mana yang berlaku pada suatu hari dalam
+ * seminggu, sebagai versi bertanggal. Perubahan adalah versi baru untuk hari
+ * itu, berlaku mulai tanggal yang dipilih; versi yang tanggalnya sudah tiba
+ * tidak pernah diubah atau dihapus, sehingga tanggal yang sudah lewat tetap
+ * memakai jam pelajaran yang berlaku saat itu (JamPelajaran::untuk).
  *
- * Rules for ubah:
- * - hari is a day of the week (1 Monday to 7 Sunday); berlaku_mulai is a
- *   Y-m-d date, not before tanggalBerlakuTerawal(hari, pattern): today when
- *   the change may touch today, else tomorrow. Only a version for today's
- *   day of the week changes today, and only when no holiday or special
- *   period covers today; it may then do so only while neither today's
- *   first slot now nor the new pattern's first slot has started
- *   (JamPelajaran::tanggalBerlakuTerawalUntuk, the one rule)
- * - pola_jam_id is an existing pattern, or null for no lessons that day
- * - saving again for a date that already has a version of that day changes
- *   that version (it has not started, by the rule above)
- * - a version equal to the one it replaces, or to the one of that date, is
- *   refused: "Tidak ada yang berubah." A day without any version counts as
- *   no lessons
- * - two first saves of the same day and date at once end as a field error
- *   (retried, then the unique index turned into a field error)
+ * Aturan ubah:
+ * - hari adalah hari dalam seminggu (1 Senin sampai 7 Minggu); berlaku_mulai
+ *   tanggal Y-m-d, tidak sebelum tanggalBerlakuTerawal(hari, pola): hari ini
+ *   kalau perubahan boleh mengenai hari ini, selain itu besok. Hanya versi
+ *   untuk hari yang sama dengan hari ini yang mengubah hari ini, dan hanya
+ *   kalau tidak ada libur atau periode khusus yang mencakup hari ini; itu
+ *   pun hanya selama jam pertama hari ini, menurut jadwal lama maupun pola
+ *   baru, belum dimulai (JamPelajaran::tanggalBerlakuTerawalUntuk, satu
+ *   aturan untuk semua)
+ * - pola_jam_id adalah pola yang ada, atau null untuk tanpa pelajaran
+ * - menyimpan lagi untuk tanggal yang sudah punya versi hari itu mengubah
+ *   versi tersebut (versi itu belum mulai, menurut aturan di atas)
+ * - versi yang sama dengan versi yang digantikannya, atau dengan versi pada
+ *   tanggal itu, ditolak di berlaku_mulai. Pesannya menurut keadaan: pola
+ *   yang dipilih sudah berlaku (PESAN_SAMA); tanpa pelajaran pada hari yang
+ *   belum punya jadwal pada tanggal tersebut (PESAN_BELUM_ADA_JADWAL); tanpa
+ *   pelajaran pada hari yang memang sudah tanpa pelajaran
+ *   (PESAN_SUDAH_TANPA_PELAJARAN). Hari tanpa versi dihitung tanpa pelajaran
+ * - dua simpanan pertama untuk hari dan tanggal yang sama pada saat
+ *   bersamaan berakhir sebagai galat isian (dicoba ulang, lalu indeks unik
+ *   diubah menjadi galat isian)
  *
- * batalkan removes a version that has not started: dated on or after the
- * earliest date a change may take effect, the same "started" as ubah's. A
- * version dated today is removed only while the pattern today goes back to
- * has not started either. One already removed is refused with "Jadwal ini
- * sudah dibatalkan.".
+ * batalkan menghapus versi yang belum mulai: bertanggal pada atau sesudah
+ * tanggal paling awal sebuah perubahan boleh berlaku, arti "mulai" yang sama
+ * dengan ubah. Versi bertanggal hari ini hanya dihapus selama pola yang
+ * kembali berlaku hari ini juga belum dimulai. Versi yang sudah dihapus
+ * ditolak dengan "Jadwal ini sudah dibatalkan.".
  *
- * Locks, in this order: the pattern (shared), then every version of that
- * day (for update), the same order PolaJamService follows (the pattern, then
- * a locking count of the versions), so the two never wait on each other in
- * a cycle. Every change is logged explicitly in the same transaction, with
- * the pattern names (old and new), the version's label kept for when it is
- * cancelled.
+ * Kunci, dengan urutan ini: pola (kunci baca), lalu semua versi hari itu
+ * (kunci tulis), urutan yang sama dengan PolaJamService (pola, lalu hitungan
+ * versi dengan kunci), sehingga keduanya tidak pernah saling menunggu
+ * berputar. Setiap perubahan dicatat eksplisit di transaksi yang sama,
+ * dengan nama pola (lama dan baru); label versi disimpan untuk saat versi
+ * itu dibatalkan.
  */
 class PolaJamMingguanService
 {
     public const string PESAN_SAMA = 'Pola itu sudah berlaku pada tanggal tersebut. Pilih pola lain atau tanggal lain.';
 
-    public const string PESAN_BELUM_ADA_JADWAL = 'Hari itu belum punya jadwal, jadi memang tidak ada pelajaran. Pilih pola jam kalau ingin ada pelajaran.';
+    public const string PESAN_BELUM_ADA_JADWAL = 'Hari itu belum punya jadwal pada tanggal tersebut, jadi memang tidak ada pelajaran. Pilih pola jam kalau ingin ada pelajaran.';
 
     public const string PESAN_SUDAH_TANPA_PELAJARAN = 'Hari itu memang sudah tidak ada pelajaran pada tanggal tersebut. Pilih pola jam atau tanggal lain.';
 
