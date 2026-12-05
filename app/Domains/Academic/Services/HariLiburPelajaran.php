@@ -3,18 +3,28 @@
 namespace App\Domains\Academic\Services;
 
 /**
- * The holidays the lesson schedule needs, without Academic depending on the
- * domain that keeps them. Attendance fills it
- * (App\Domains\Attendance\Services\HariLiburUntukPelajaran, bound in
+ * Hari libur yang dibutuhkan jam pelajaran, tanpa membuat Academic
+ * bergantung pada domain yang menyimpannya. Attendance yang mengisinya
+ * (App\Domains\Attendance\Services\HariLiburUntukPelajaran, diikat di
  * AppServiceProvider).
  */
 interface HariLiburPelajaran
 {
     /**
-     * The name of a holiday on $tanggal (Y-m-d), of any kind: for everyone,
-     * for students only or for staff only. Without teachers nobody teaches
-     * or fills the class journal, so every holiday stops the lessons. Null
-     * when $tanggal is not a holiday.
+     * Nama hari libur pada $tanggal (Y-m-d), jenis apa pun: untuk semua,
+     * khusus siswa, atau khusus PTK. Tanpa guru tidak ada yang mengajar atau
+     * mengisi jurnal kelas, jadi setiap hari libur menghentikan pelajaran.
+     * Null kalau $tanggal bukan hari libur.
      */
     public function liburPada(string $tanggal): ?string;
+
+    /**
+     * Nama hari libur setiap tanggal dari $dari sampai $sampai (keduanya
+     * Y-m-d, keduanya termasuk), dengan aturan yang sama seperti liburPada.
+     * Tanggal yang bukan hari libur tidak muncul. Kosong kalau $dari sesudah
+     * $sampai.
+     *
+     * @return array<string, string> tanggal Y-m-d => nama, urut tanggal
+     */
+    public function liburAntara(string $dari, string $sampai): array;
 }

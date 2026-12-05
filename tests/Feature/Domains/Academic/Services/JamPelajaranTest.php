@@ -18,6 +18,7 @@ use App\Domains\Foundation\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -349,6 +350,72 @@ class JamPelajaranTest extends TestCase
         $this->assertTrue($this->jamPelajaran()->versiMingguan(Hari::Senin, '2026-12-07')?->is($berlaku));
         $this->assertTrue($this->jamPelajaran()->versiMingguan(Hari::Senin, '2026-11-29')?->is($lama));
         $this->assertNull($this->jamPelajaran()->versiMingguan(Hari::Selasa, '2026-12-07'));
+    }
+
+    /**
+     * Dua versi Senin (Senin, lalu Baru mulai tanggal 21), Selasa Reguler,
+     * periode Ramadan 14–20 (hanya Senin berpelajaran), dan Hari Guru pada
+     * Selasa tanggal 22.
+     */
+    private function jadwalSatuBulan(): void
+    {
+        $this->versi(Hari::Senin, '2026-11-02', $this->polaSenin());
+        $this->versi(Hari::Senin, '2026-12-21', $this->pola('Baru'));
+        $this->versi(Hari::Selasa, '2026-11-02', $this->pola('Reguler'));
+        $this->periode('2026-12-14', '2026-12-20', [1 => $this->pola('Ramadan')]);
+        HariLibur::factory()->create(['nama' => 'Hari Guru', 'tanggal_mulai' => '2026-12-22', 'tanggal_selesai' => '2026-12-22', 'kelompok' => KelompokPresensi::Ptk]);
+    }
+
+    public function test_a_range_gives_every_date_by_the_same_order_as_one_date(): void
+    {
+        $this->jadwalSatuBulan();
+
+        $rentang = $this->jamPelajaran()->antara('2026-12-07', '2026-12-22');
+
+        $this->assertSame([
+            '2026-12-07' => ['mingguan', 'Senin', 7],
+            '2026-12-08' => ['mingguan', 'Reguler', 1],
+            '2026-12-09' => ['tanpa_pola', null, 0],
+            '2026-12-10' => ['tanpa_pola', null, 0],
+            '2026-12-11' => ['tanpa_pola', null, 0],
+            '2026-12-12' => ['tanpa_pola', null, 0],
+            '2026-12-13' => ['tanpa_pola', null, 0],
+            '2026-12-14' => ['periode_khusus', 'Ramadan', 1],
+            '2026-12-15' => ['periode_khusus', 'Ramadan', 0],
+            '2026-12-16' => ['periode_khusus', 'Ramadan', 0],
+            '2026-12-17' => ['periode_khusus', 'Ramadan', 0],
+            '2026-12-18' => ['periode_khusus', 'Ramadan', 0],
+            '2026-12-19' => ['periode_khusus', 'Ramadan', 0],
+            '2026-12-20' => ['periode_khusus', 'Ramadan', 0],
+            '2026-12-21' => ['mingguan', 'Baru', 1],
+            '2026-12-22' => ['libur', 'Hari Guru', 0],
+        ], array_map(fn (HariPelajaran $hari): array => [$hari->sumber->value, $hari->nama, $hari->jumlahJamPelajaran()], $rentang));
+        $this->assertSame('2026-12-21', $rentang['2026-12-21']->tanggal);
+        $this->assertSame('2026-12-21T07:00:00+07:00', $rentang['2026-12-21']->slot[0]->mulaiPada->toIso8601String());
+    }
+
+    public function test_a_range_reads_the_same_number_of_queries_however_long_it_is(): void
+    {
+        $this->jadwalSatuBulan();
+
+        $this->assertSame($this->jumlahQuery('2026-12-07', '2026-12-22'), $this->jumlahQuery('2026-12-07', '2027-03-31'));
+    }
+
+    public function test_a_reversed_range_has_no_dates(): void
+    {
+        $this->jadwalSatuBulan();
+
+        $this->assertSame([], $this->jamPelajaran()->antara('2026-12-22', '2026-12-07'));
+    }
+
+    private function jumlahQuery(string $dari, string $sampai): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->jamPelajaran()->antara($dari, $sampai);
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
     }
 
     private function polaSenin(): PolaJam

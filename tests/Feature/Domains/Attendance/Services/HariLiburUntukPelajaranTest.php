@@ -70,4 +70,26 @@ class HariLiburUntukPelajaranTest extends TestCase
 
         $this->assertSame('Libur Semester', app(HariLiburPelajaran::class)->liburPada('2026-12-22'));
     }
+
+    public function test_a_range_names_each_holiday_date_inside_it_by_the_same_rule(): void
+    {
+        HariLibur::factory()->create(['nama' => 'Libur Awal', 'tanggal_mulai' => '2026-12-17', 'tanggal_selesai' => '2026-12-19', 'kelompok' => KelompokPresensi::Siswa]);
+        HariLibur::factory()->create(['nama' => 'Hari Guru', 'tanggal_mulai' => '2026-12-22', 'tanggal_selesai' => '2026-12-22', 'kelompok' => KelompokPresensi::Ptk]);
+        HariLibur::factory()->create(['nama' => 'Libur Semester', 'tanggal_mulai' => '2026-12-21', 'tanggal_selesai' => '2026-12-31', 'kelompok' => null]);
+
+        $this->assertSame([
+            '2026-12-18' => 'Libur Awal',
+            '2026-12-19' => 'Libur Awal',
+            '2026-12-21' => 'Libur Semester',
+            '2026-12-22' => 'Libur Semester',
+            '2026-12-23' => 'Libur Semester',
+        ], app(HariLiburPelajaran::class)->liburAntara('2026-12-18', '2026-12-23'));
+    }
+
+    public function test_a_reversed_range_has_no_holidays(): void
+    {
+        HariLibur::factory()->create(['nama' => 'Libur Semester', 'tanggal_mulai' => '2026-12-21', 'tanggal_selesai' => '2026-12-23', 'kelompok' => null]);
+
+        $this->assertSame([], app(HariLiburPelajaran::class)->liburAntara('2026-12-23', '2026-12-21'));
+    }
 }

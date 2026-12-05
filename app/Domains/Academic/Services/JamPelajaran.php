@@ -10,26 +10,30 @@ use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Collection;
 
 /**
- * The one way to read which lessons take place on a date and at what time.
- * In this order:
- * 1. a holiday of any kind (HariLiburPelajaran): no lessons;
- * 2. a special period covering that date (periode_khusus, both ends
- *    included): the pattern its day of the week has in the period, or no
- *    lessons when it has none. Periods never overlap
- *    (PeriodeKhususService); after one ends the weekly schedule holds
- *    again by itself;
- * 3. the weekly schedule (pola_jam_mingguan): the version of that day of
- *    the week in force on that date, the latest whose berlaku_mulai is on
- *    or before it; its pattern's slots, or no lessons when the version has
- *    no pattern. A past date keeps the version that held on it;
- * 4. no version on or before that date: no lessons.
- * The lesson number (jam ke-) is counted from the slots of kind pelajaran
- * (PolaJam::slotBernomor); times are on the school's clock (WaktuSekolah).
- * Other modules never read pola_jam, slot_pola_jam, pola_jam_mingguan,
- * periode_khusus or hari_periode_khusus themselves. Reads only; never
- * locks.
+ * Satu-satunya cara membaca pelajaran apa yang berlangsung pada suatu
+ * tanggal dan pukul berapa. Urutannya:
+ * 1. hari libur jenis apa pun (HariLiburPelajaran): tidak ada pelajaran;
+ * 2. periode khusus yang mencakup tanggal itu (periode_khusus, kedua
+ *    ujungnya termasuk): pola milik hari itu di dalam periode, atau tidak
+ *    ada pelajaran kalau hari itu tanpa pola. Periode tidak pernah
+ *    bertumpuk (PeriodeKhususService); sesudah periode berakhir, jadwal
+ *    mingguan berlaku lagi dengan sendirinya;
+ * 3. jadwal mingguan (pola_jam_mingguan): versi hari itu yang berlaku pada
+ *    tanggal tersebut, yaitu yang berlaku_mulai-nya paling akhir tetapi
+ *    tidak sesudah tanggal itu; slot polanya, atau tidak ada pelajaran
+ *    kalau versinya tanpa pola. Tanggal lampau tetap memakai versi yang
+ *    berlaku saat itu;
+ * 4. tidak ada versi pada atau sebelum tanggal itu: tidak ada pelajaran.
+ * Satu tanggal dibaca lewat untuk, satu rentang lewat antara; keduanya
+ * memakai aturan yang sama. Jam ke- dihitung dari slot berjenis pelajaran
+ * (PolaJam::slotBernomor); pukulnya menurut jam sekolah (WaktuSekolah).
+ * Modul lain tidak pernah membaca pola_jam, slot_pola_jam,
+ * pola_jam_mingguan, periode_khusus, atau hari_periode_khusus sendiri.
+ * Hanya membaca, tidak pernah mengunci.
  */
 class JamPelajaran
 {
@@ -38,39 +42,101 @@ class JamPelajaran
     public function __construct(private HariLiburPelajaran $hariLibur, private WaktuSekolah $waktuSekolah) {}
 
     /**
-     * @param  string  $tanggal  Y-m-d, a date on the school's clock
+     * Jam pelajaran satu tanggal (Y-m-d, menurut jam sekolah).
      */
     public function untuk(string $tanggal): HariPelajaran
     {
-        $libur = $this->hariLibur->liburPada($tanggal);
+        return $this->antara($tanggal, $tanggal)[$tanggal];
+    }
 
+    /**
+     * Jam pelajaran setiap tanggal dari $dari sampai $sampai (Y-m-d, keduanya
+     * termasuk), dengan urutan yang sama seperti untuk. Jumlah query tetap,
+     * berapa pun panjang rentangnya: hari libur, periode khusus beserta pola
+     * harinya, dan versi mingguan beserta polanya masing-masing dimuat
+     * sekali. Kosong kalau $dari sesudah $sampai.
+     *
+     * @return array<string, HariPelajaran> tanggal Y-m-d => hari, urut tanggal
+     */
+    public function antara(string $dari, string $sampai): array
+    {
+        if ($dari > $sampai) {
+            return [];
+        }
+
+        $libur = $this->hariLibur->liburAntara($dari, $sampai);
+
+        $periode = PeriodeKhusus::query()
+            ->with('hari.polaJam.slot')
+            ->whereDate('tanggal_mulai', '<=', $sampai)
+            ->whereDate('tanggal_selesai', '>=', $dari)
+            ->get();
+
+        $versiPerHari = $this->versiMingguanSampai($sampai);
+
+        $hasil = [];
+
+        for ($hari = CarbonImmutable::parse($dari); $hari->toDateString() <= $sampai; $hari = $hari->addDay()) {
+            $tanggal = $hari->toDateString();
+            $hasil[$tanggal] = $this->hariPelajaran(
+                $tanggal,
+                $libur[$tanggal] ?? null,
+                $periode->first(fn (PeriodeKhusus $satu): bool => $satu->tanggal_mulai->toDateString() <= $tanggal && $satu->tanggal_selesai->toDateString() >= $tanggal),
+                self::versiBerlakuDari($versiPerHari, $tanggal),
+            );
+        }
+
+        return $hasil;
+    }
+
+    private function hariPelajaran(string $tanggal, ?string $libur, ?PeriodeKhusus $periode, ?PolaJamMingguan $versi): HariPelajaran
+    {
         if ($libur !== null) {
             return new HariPelajaran($tanggal, SumberJamPelajaran::Libur, $libur, []);
         }
 
-        $periode = PeriodeKhusus::query()
-            ->whereDate('tanggal_mulai', '<=', $tanggal)
-            ->whereDate('tanggal_selesai', '>=', $tanggal)
-            ->first();
-
         if ($periode !== null) {
-            $polaPeriode = HariPeriodeKhusus::query()
-                ->with('polaJam.slot')
-                ->where('periode_khusus_id', $periode->getKey())
-                ->where('hari', Hari::dari($tanggal)->value)
-                ->first()
+            $polaPeriode = $periode->hari
+                ->first(fn (HariPeriodeKhusus $hari): bool => $hari->hari === Hari::dari($tanggal))
                 ?->polaJam;
 
             return new HariPelajaran($tanggal, SumberJamPelajaran::PeriodeKhusus, $periode->nama, $polaPeriode === null ? [] : $this->slot($tanggal, $polaPeriode));
         }
-
-        $versi = $this->versiMingguan(Hari::dari($tanggal), $tanggal);
 
         if ($versi?->polaJam === null) {
             return new HariPelajaran($tanggal, SumberJamPelajaran::TanpaPola, null, []);
         }
 
         return new HariPelajaran($tanggal, SumberJamPelajaran::Mingguan, $versi->polaJam->nama, $this->slot($tanggal, $versi->polaJam));
+    }
+
+    /**
+     * Semua versi mingguan yang mulai paling lambat $sampai, beserta polanya,
+     * dikelompokkan per hari (1..7) dan diurutkan dari yang paling akhir.
+     *
+     * @return Collection<int|string, EloquentCollection<int, PolaJamMingguan>>
+     */
+    private function versiMingguanSampai(string $sampai): Collection
+    {
+        return PolaJamMingguan::query()
+            ->with('polaJam.slot')
+            ->whereDate('berlaku_mulai', '<=', $sampai)
+            ->orderByDesc('berlaku_mulai')
+            ->get()
+            ->groupBy(fn (PolaJamMingguan $satu): int => $satu->hari->value)
+            ->toBase();
+    }
+
+    /**
+     * Versi yang berlaku pada $tanggal dari hasil versiMingguanSampai: yang
+     * paling akhir tetapi tidak sesudah $tanggal.
+     *
+     * @param  Collection<int|string, EloquentCollection<int, PolaJamMingguan>>  $versiPerHari
+     */
+    private static function versiBerlakuDari(Collection $versiPerHari, string $tanggal): ?PolaJamMingguan
+    {
+        return $versiPerHari->get(Hari::dari($tanggal)->value)
+            ?->first(fn (PolaJamMingguan $satu): bool => $satu->berlaku_mulai->toDateString() <= $tanggal);
     }
 
     public function hariIni(): HariPelajaran
@@ -211,26 +277,22 @@ class JamPelajaran
     }
 
     /**
-     * The number of lessons the weekly schedule alone gives each date from
-     * $mulai to $selesai (Y-m-d => count), ignoring holidays and special
-     * periods: what a day "usually" has. Two queries, whatever the range.
+     * Jumlah jam pelajaran yang diberikan jadwal mingguan saja pada setiap
+     * tanggal dari $mulai sampai $selesai (Y-m-d => jumlah), tanpa melihat
+     * hari libur dan periode khusus: jumlah jam yang "biasanya" dimiliki hari
+     * itu. Jumlah query tetap, berapa pun panjang rentangnya.
      *
      * @return array<string, int>
      */
     public function jumlahPelajaranMingguan(string $mulai, string $selesai): array
     {
-        $versi = PolaJamMingguan::query()
-            ->with('polaJam.slot')
-            ->whereDate('berlaku_mulai', '<=', $selesai)
-            ->orderByDesc('berlaku_mulai')
-            ->get()
-            ->groupBy(fn (PolaJamMingguan $satu): int => $satu->hari->value);
+        $versiPerHari = $this->versiMingguanSampai($selesai);
 
         $hasil = [];
 
-        for ($tanggal = CarbonImmutable::parse($mulai); $tanggal->toDateString() <= $selesai; $tanggal = $tanggal->addDay()) {
-            $berlaku = $versi->get($tanggal->dayOfWeekIso)?->first(fn (PolaJamMingguan $satu): bool => $satu->berlaku_mulai->toDateString() <= $tanggal->toDateString());
-            $hasil[$tanggal->toDateString()] = $berlaku?->polaJam === null ? 0 : self::jumlahPelajaran($berlaku->polaJam);
+        for ($hari = CarbonImmutable::parse($mulai); $hari->toDateString() <= $selesai; $hari = $hari->addDay()) {
+            $berlaku = self::versiBerlakuDari($versiPerHari, $hari->toDateString());
+            $hasil[$hari->toDateString()] = $berlaku?->polaJam === null ? 0 : self::jumlahPelajaran($berlaku->polaJam);
         }
 
         return $hasil;

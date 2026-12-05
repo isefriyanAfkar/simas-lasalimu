@@ -213,7 +213,8 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   berapa, dan apakah hari itu ada pelajaran) tidak pernah di-query sendiri
   dari pola_jam, slot_pola_jam, pola_jam_mingguan, periode_khusus, atau
   hari_periode_khusus, dan jam ke- tidak pernah dihitung sendiri. Selalu
-  baca lewat App\Domains\Academic\Services\JamPelajaran (untuk, hariIni).
+  baca lewat App\Domains\Academic\Services\JamPelajaran (untuk, antara,
+  hariIni).
   Urutannya ditentukan di sana: hari libur apa pun (lewat kontrak
   HariLiburPelajaran yang diisi Attendance), lalu periode khusus, lalu
   jadwal mingguan. Menulis pola jam hanya lewat PolaJamService, jadwal
