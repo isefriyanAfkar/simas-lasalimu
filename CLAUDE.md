@@ -153,7 +153,8 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   PHPUnit, Pint. Jangan menambah paket tanpa persetujuan.
 - Lingkup saat ini: Foundation (pengguna, role, pengaturan, audit),
   Academic (tahun ajaran, semester, kelas, rombel, mapel, penugasan guru,
-  pola jam pelajaran, jadwal mingguannya, dan periode khusus),
+  pola jam pelajaran, jadwal mingguannya, periode khusus, dan roster
+  pelajaran),
   People (guru, siswa, wali murid), dan Attendance (presensi gerbang masuk
   dan pulang: jadwal, kalender, kartu, scan, rekap harian, laporan). Jangan
   membuat tabel atau kode untuk presensi kegiatan, presensi kelas, jurnal,
@@ -221,6 +222,13 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   mingguan hanya lewat PolaJamMingguanService, periode khusus hanya lewat
   PeriodeKhususService.
   Berlaku untuk roster, jurnal kelas, presensi kelas, dan modul lain.
+- Roster pelajaran (pada tanggal X, jam ke-N, siapa mengajar apa kepada
+  siapa) tidak pernah di-query sendiri dari versi_roster atau
+  entri_roster. Selalu baca lewat App\Domains\Academic\Services\JadwalPelajaran
+  (untuk, antara, guruAntara, rombelAntara, siswaAntara). Menulis draf,
+  entri, terbit, dan batal hanya lewat RosterService. Berlaku untuk jurnal
+  kelas, presensi kelas, rekap jam mengajar, portal, dan modul lain.
+  JadwalPelajaran menjawab siapa yang DIHARAPKAN hadir. Modul yang mencatat kejadian tentang siswa (jurnal, presensi kelas, e-poin, dan sejenisnya) wajib menyimpan siswa_id dan rombel_id pada saat kejadian dicatat, seperti presensi_harian. Peserta masa lalu tidak boleh dihitung ulang dari JadwalPelajaran.
 - Presensi gerbang (rekap harian per rombel dan per PTK, rekap rentang
   tanggal per orang dan per rombel) tidak pernah di-query sendiri dari
   presensi_harian atau scan_presensi. Selalu baca lewat

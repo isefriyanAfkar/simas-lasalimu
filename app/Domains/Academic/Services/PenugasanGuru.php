@@ -106,6 +106,22 @@ class PenugasanGuru
     }
 
     /**
+     * Id semua kelompok yang diikuti seorang siswa, semester apa pun, dalam
+     * satu query. Baca polos, tanpa kunci.
+     *
+     * @return list<int>
+     */
+    public function idKelompokSiswa(Siswa $siswa): array
+    {
+        return AnggotaKelompokMapelPilihan::query()
+            ->where('siswa_id', $siswa->getKey())
+            ->pluck('kelompok_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    /**
      * Anggota aktif setiap kelompok yang diminta, dalam satu query, untuk
      * pemeriksaan yang menghitung banyak kelompok sekaligus (misalnya siswa
      * bentrok di roster). Siswa yang sudah keluar tidak dihitung; kelompok
