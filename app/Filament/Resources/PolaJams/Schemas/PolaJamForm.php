@@ -4,11 +4,14 @@ namespace App\Filament\Resources\PolaJams\Schemas;
 
 use App\Domains\Academic\Enums\JenisSlotJam;
 use App\Domains\Academic\Services\PolaJamService;
+use App\Filament\Support\GalatValidasi;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\TimePicker;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Field rules here are only for convenience; PolaJamService decides. The
@@ -18,6 +21,32 @@ use Filament\Schemas\Schema;
  */
 class PolaJamForm
 {
+    /**
+     * A refusal from PolaJamService as the form shows it: a slot's error
+     * goes to that slot (the service counts the slots in order, the form
+     * keys them by uuid: $kunciSlot is the form's keys, in order), and a
+     * short notification names the first slot error, so it is seen even
+     * when that slot is off screen.
+     *
+     * @param  list<int|string>  $kunciSlot
+     */
+    public static function galatDariService(ValidationException $exception, array $kunciSlot): ValidationException
+    {
+        $galatSlot = collect($exception->errors())
+            ->filter(fn (array $pesan, string $field): bool => $field === 'slot' || str_starts_with($field, 'slot.'))
+            ->flatten();
+
+        if ($galatSlot->isNotEmpty()) {
+            Notification::make()
+                ->danger()
+                ->title('Pola jam belum disimpan')
+                ->body((string) $galatSlot->first())
+                ->send();
+        }
+
+        return GalatValidasi::prefix(GalatValidasi::untukRepeater($exception, 'slot', $kunciSlot), 'data');
+    }
+
     public static function configure(Schema $schema): Schema
     {
         return $schema

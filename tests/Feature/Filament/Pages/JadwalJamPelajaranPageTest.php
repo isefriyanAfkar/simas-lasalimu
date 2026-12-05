@@ -139,7 +139,8 @@ class JadwalJamPelajaranPageTest extends TestCase
             ->setActionData(['hari' => '2', 'ada_pelajaran' => true, 'pola_jam_id' => $this->pola('Reguler', '07:15')->getKey()])
             ->setActionData(['berlaku_mulai' => '2026-12-06'])
             ->callMountedAction()
-            ->assertHasFormErrors(['berlaku_mulai']);
+            ->assertHasFormErrors(['berlaku_mulai'])
+            ->assertNotNotified();
 
         $this->assertSame(0, PolaJamMingguan::query()->count());
     }

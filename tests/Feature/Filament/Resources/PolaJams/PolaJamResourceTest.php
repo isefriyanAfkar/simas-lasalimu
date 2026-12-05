@@ -113,6 +113,52 @@ class PolaJamResourceTest extends TestCase
         $this->assertSame(0, PolaJam::query()->count());
     }
 
+    /**
+     * The repeater keys its items by uuid, as in the browser (no
+     * Repeater::fake). An overlap typed into the second slot shows on that
+     * slot's start field and as a notification, so it is seen even when the
+     * slot is off screen; nothing is saved.
+     */
+    public function test_an_overlap_typed_like_in_the_browser_shows_on_the_slot_and_as_a_notification(): void
+    {
+        $this->actingAs($this->operator);
+        $pola = $this->pola('Salinan Senin', [
+            ['jenis' => 'upacara', 'mulai' => '07:00', 'selesai' => '08:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:45'],
+        ]);
+
+        $halaman = Livewire::test(EditPolaJam::class, ['record' => $pola->getRouteKey()]);
+        $kunci = array_keys($halaman->get('data.slot'));
+        $this->assertDoesNotMatchRegularExpression('/^\d+$/', (string) $kunci[1]);
+
+        $halaman->set("data.slot.{$kunci[1]}.mulai", '07:30')
+            ->call('save')
+            ->assertHasFormErrors(["slot.{$kunci[1]}.mulai" => 'Bertabrakan dengan slot Upacara 07.00–08.00.'])
+            ->assertNotified('Pola jam belum disimpan');
+
+        $this->assertSame(['07:00:00', '08:00:00'], $pola->fresh()->slot->pluck('mulai')->all());
+    }
+
+    public function test_an_overlap_in_a_new_pattern_shows_on_the_slot_with_uuid_keys(): void
+    {
+        $this->actingAs($this->operator);
+
+        $halaman = Livewire::test(CreatePolaJam::class)->set('data.nama', 'Senin');
+        $pertama = array_key_first($halaman->get('data.slot'));
+        $halaman->set("data.slot.{$pertama}", ['jenis' => 'upacara', 'mulai' => '07:00', 'selesai' => '08:00'])
+            ->callAction(TestAction::make('add')->schemaComponent('slot'));
+        $kunci = array_keys($halaman->get('data.slot'));
+        $this->assertCount(2, $kunci);
+        $this->assertDoesNotMatchRegularExpression('/^\d+$/', (string) $kunci[1]);
+
+        $halaman->set("data.slot.{$kunci[1]}", ['jenis' => 'pelajaran', 'mulai' => '07:30', 'selesai' => '08:45'])
+            ->call('create')
+            ->assertHasFormErrors(["slot.{$kunci[1]}.mulai"])
+            ->assertNotified('Pola jam belum disimpan');
+
+        $this->assertSame(0, PolaJam::query()->count());
+    }
+
     public function test_the_edit_form_shows_the_saved_slots_and_saves_changes_through_the_service(): void
     {
         $this->actingAs($this->operator);

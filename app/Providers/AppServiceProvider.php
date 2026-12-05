@@ -7,6 +7,7 @@ use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
 use App\Domains\Foundation\Policies\ActivityPolicy;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Filament\Support\GalatKonkurensi;
+use App\Filament\Support\GalatTanpaField;
 use App\Filament\Support\ResponsLogin;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Illuminate\Support\Facades\Gate;
@@ -32,6 +33,7 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::policy(Activity::class, ActivityPolicy::class);
         GalatKonkurensi::daftarkan();
+        GalatTanpaField::daftarkan();
         $this->folderSementaraPerProsesTest();
         $this->app->booted(fn () => app(PengaturanSekolahService::class)->terapkanZonaWaktu());
     }
