@@ -93,16 +93,16 @@ class ContohRosterSeederTest extends TestCase
         $this->assertSame([RosterService::STATUS_TERJADWAL, '2026-12-07'], [app(RosterService::class)->statusVersi($this->ganjil)[$versi->id], $versi->berlaku_mulai?->toDateString()]);
         $this->assertSame([
             'Senin' => [
-                'Jam ke-1: X-A MTK (Hafida)',
-                'Jam ke-2: X-A MTK (Hafida)',
-                'Jam ke-3: X-A ENG (Darto)',
-                'Jam ke-4: X-A ENG (Darto)',
-                'Jam ke-5: X-B MTK (Darto)',
-                'Jam ke-6: X-B MTK (Darto)',
+                'Jam ke-1: X-A Matematika (Hafida)',
+                'Jam ke-2: X-A Matematika (Hafida)',
+                'Jam ke-3: X-A Bahasa Inggris (Darto)',
+                'Jam ke-4: X-A Bahasa Inggris (Darto)',
+                'Jam ke-5: X-B Matematika (Darto)',
+                'Jam ke-6: X-B Matematika (Darto)',
             ],
             'Selasa' => [
-                'Jam ke-1: X-B ENG (Hafida)',
-                'Jam ke-2: X-B ENG (Hafida)',
+                'Jam ke-1: X-B Bahasa Inggris (Hafida)',
+                'Jam ke-2: X-B Bahasa Inggris (Hafida)',
                 'Jam ke-3: kelompok Contoh 1 (Hafida)',
                 'Jam ke-4: kelompok Contoh 1 (Hafida)',
             ],
@@ -128,7 +128,7 @@ class ContohRosterSeederTest extends TestCase
         $this->seedContoh(ContohRosterSeeder::class);
 
         $this->assertSame(4, PenugasanMengajar::query()->count());
-        $this->assertSame('Jam ke-1: X-A MTK (Darto)', app(RosterService::class)->isiPerHari(VersiRoster::query()->sole())['Senin'][0]);
+        $this->assertSame('Jam ke-1: X-A Matematika (Darto)', app(RosterService::class)->isiPerHari(VersiRoster::query()->sole())['Senin'][0]);
     }
 
     public function test_a_second_run_creates_nothing(): void
@@ -185,7 +185,7 @@ class ContohRosterSeederTest extends TestCase
         $draf = VersiRoster::query()->whereKeyNot($terbit->id)->sole();
         $this->assertSame($terbit->id, $draf->disalin_dari_id);
         $this->assertSame(
-            ['Senin jam ke-1: Hafida mengajar X-A MTK dan X-B ENG sekaligus.'],
+            ['Senin jam ke-1: Hafida mengajar X-A Matematika dan X-B Bahasa Inggris sekaligus.'],
             app(RosterService::class)->pratinjauTerbit($draf, '2026-12-14')['galat'],
         );
 

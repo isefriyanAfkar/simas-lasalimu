@@ -650,7 +650,7 @@ class PenugasanMengajarService
             $pasangan = "{$satuMapel->getKey()}-{$satuPtk->getKey()}";
 
             if (isset($dilihat[$pasangan])) {
-                $galat[$kunciGalat($indeks, 'ptk_id')] = "{$satuPtk->nama_lengkap} sudah ada di baris ".($dilihat[$pasangan] + 1)." untuk {$satuMapel->kode}.";
+                $galat[$kunciGalat($indeks, 'ptk_id')] = "{$satuPtk->nama_lengkap} sudah ada di baris ".($dilihat[$pasangan] + 1)." untuk {$satuMapel->nama}.";
 
                 continue;
             }
@@ -658,7 +658,7 @@ class PenugasanMengajarService
             $dilihat[$pasangan] = $indeks;
 
             if ($sudahAda->contains(fn (PenugasanMengajar $ada): bool => $ada->mata_pelajaran_id === (int) $satuMapel->getKey() && $ada->ptk_id === (int) $satuPtk->getKey())) {
-                $galat[$kunciGalat($indeks, 'ptk_id')] = "{$satuPtk->nama_lengkap} sudah ditugaskan mengajar {$satuMapel->kode} di {$rombel->nama} pada semester ini.";
+                $galat[$kunciGalat($indeks, 'ptk_id')] = "{$satuPtk->nama_lengkap} sudah ditugaskan mengajar {$satuMapel->nama} di {$rombel->nama} pada semester ini.";
             }
         }
 

@@ -13,6 +13,7 @@ use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -31,8 +32,11 @@ use Illuminate\Validation\ValidationException;
  *   Draf bisa kosong atau salinan versi terbit terakhir semester itu (yang
  *   berlaku_mulai-nya paling akhir). Saat menyalin, penugasan yang sudah
  *   berakhir dialihkan ke penugasan pengganti kalau penggantinya tepat satu
- *   (semester, rombel, dan mapel sama, berjalan hari ini); selain itu entri
- *   disalin apa adanya
+ *   menurut JadwalPelajaran::penggantiTunggal (aturan yang sama dengan
+ *   pembaca: rekan team teaching di versi itu bukan pengganti), dengan hari
+ *   ini dari WaktuSekolah; selain itu entri disalin apa adanya. Kalau dua
+ *   penugasan berakhir di jam yang sama digantikan penugasan yang sama,
+ *   salinan ditolak dengan pesan (indeks entri_roster_unik_penugasan)
  * - isi hanya bisa diubah selama draf; isi versi terbit tidak pernah berubah
  * - terbitkan: berlaku_mulai di dalam semester, tidak sebelum
  *   JamPelajaran::tanggalBerlakuTerawal (aturan "hari ini" yang sama dengan
@@ -92,6 +96,8 @@ class RosterService
         private JamPelajaran $jamPelajaran,
         private RombelSiswa $rombelSiswa,
         private PenugasanGuru $penugasanGuru,
+        private JadwalPelajaran $jadwalPelajaran,
+        private WaktuSekolah $waktuSekolah,
     ) {}
 
     /**
@@ -150,6 +156,10 @@ class RosterService
         } catch (UniqueConstraintViolationException $exception) {
             if (str_contains($exception->getMessage(), "'".self::INDEKS_DRAF."'")) {
                 throw PelanggaranAturanAkademik::rosterSudahPunyaDraf(AktivitasAkademik::label($semester));
+            }
+
+            if (str_contains($exception->getMessage(), "'entri_roster_unik_penugasan'")) {
+                throw PelanggaranAturanAkademik::salinanRosterGanda();
             }
 
             throw $exception;
@@ -469,7 +479,7 @@ class RosterService
 
     /**
      * Isi sebuah versi untuk dibaca di layar, per hari lalu per jam:
-     * "Jam ke-1: X-A MTK (Hafida); X-B MTK (Darto)".
+     * "Jam ke-1: X-A Matematika (Hafida); X-B Matematika (Darto)".
      *
      * @return array<string, list<string>> nama hari => baris per jam
      */
@@ -494,8 +504,8 @@ class RosterService
     }
 
     /**
-     * Label sumber sebuah entri dalam bahasa sekolah: "X-A MTK (Hafida)" atau
-     * "kelompok PJOK 1 (Sari)".
+     * Label sumber sebuah entri dalam bahasa sekolah, dengan nama mapel:
+     * "X-A Matematika (Hafida)" atau "kelompok PJOK 1 (Sari)".
      */
     public function labelSumber(PenugasanMengajar|KelompokMapelPilihan $sumber): string
     {
@@ -503,43 +513,39 @@ class RosterService
     }
 
     /**
-     * "X-A MTK" atau "kelompok PJOK 1", tanpa guru.
+     * "X-A Matematika" atau "kelompok PJOK 1", tanpa guru.
      */
     private function labelPertemuan(PenugasanMengajar|KelompokMapelPilihan $sumber): string
     {
         return $sumber instanceof PenugasanMengajar
-            ? "{$sumber->rombel->nama} {$sumber->mataPelajaran->kode}"
+            ? "{$sumber->rombel->nama} {$sumber->mataPelajaran->nama}"
             : "kelompok {$sumber->nama}";
     }
 
     /**
      * Isi salinan dari $sumber, sebagai baris siap simpan. Penugasan yang
-     * sudah berakhir dialihkan ke penggantinya kalau penggantinya tepat satu.
+     * sudah berakhir sebelum hari ini (WaktuSekolah) dialihkan ke penggantinya
+     * menurut JadwalPelajaran::penggantiTunggal. Calon pengganti dibaca dalam
+     * satu query.
      *
      * @return list<array{hari: int, jam_ke: int, penugasan_mengajar_id: int|null, kelompok_mapel_pilihan_id: int|null}>
      */
     private function isiSalinan(VersiRoster $sumber): array
     {
         $entri = EntriRoster::query()->with('penugasanMengajar')->where('versi_roster_id', $sumber->getKey())->orderBy('hari')->orderBy('jam_ke')->orderBy('id')->get();
-        $hariIni = today()->toDateString();
+        $hariIni = $this->waktuSekolah->hariIni();
+        $calon = $this->jadwalPelajaran->calonPengganti($entri, $hariIni);
+        $dipakaiVersi = array_flip($entri->pluck('penugasan_mengajar_id')->filter()->map(fn (mixed $id): int => (int) $id)->all());
         $pengganti = [];
 
         foreach ($entri as $satu) {
             $penugasan = $satu->penugasanMengajar;
 
-            if ($penugasan === null || ! $penugasan->sudahBerakhir() || array_key_exists((int) $penugasan->getKey(), $pengganti)) {
+            if ($penugasan?->tanggal_selesai === null || $penugasan->tanggal_selesai->toDateString() >= $hariIni || array_key_exists((int) $penugasan->getKey(), $pengganti)) {
                 continue;
             }
 
-            $calon = PenugasanMengajar::query()
-                ->where('semester_id', $penugasan->semester_id)
-                ->where('rombel_id', $penugasan->rombel_id)
-                ->where('mata_pelajaran_id', $penugasan->mata_pelajaran_id)
-                ->whereKeyNot($penugasan->getKey())
-                ->berjalan($hariIni)
-                ->pluck('id');
-
-            $pengganti[(int) $penugasan->getKey()] = $calon->count() === 1 ? (int) $calon->first() : (int) $penugasan->getKey();
+            $pengganti[(int) $penugasan->getKey()] = (int) (JadwalPelajaran::penggantiTunggal($penugasan, $calon, $dipakaiVersi, $hariIni) ?? $penugasan)->getKey();
         }
 
         return $entri->map(fn (EntriRoster $satu): array => [
@@ -806,7 +812,7 @@ class RosterService
 
             if ($penugasan !== null) {
                 $perRombel[$penugasan->rombel_id]['nama'] = $penugasan->rombel->nama;
-                $perRombel[$penugasan->rombel_id]['mapel'][$penugasan->mataPelajaran->kode] = true;
+                $perRombel[$penugasan->rombel_id]['mapel'][$penugasan->mataPelajaran->nama] = true;
             }
         }
 
@@ -926,7 +932,7 @@ class RosterService
             ->where('semester_id', $semester->getKey())
             ->berjalan($berlakuMulai)
             ->get()
-            ->sortBy(fn (PenugasanMengajar $satu): array => [$satu->rombel->tingkat->value, strlen($satu->rombel->penanda), $satu->rombel->penanda, $satu->mataPelajaran->kode, $satu->ptk->nama_lengkap]);
+            ->sortBy(fn (PenugasanMengajar $satu): array => [$satu->rombel->tingkat->value, strlen($satu->rombel->penanda), $satu->rombel->penanda, $satu->mataPelajaran->nama, $satu->ptk->nama_lengkap]);
 
         $kelompok = KelompokMapelPilihan::query()
             ->with('ptk.user')
@@ -975,7 +981,7 @@ class RosterService
         $penugasan = $entri->penugasanMengajar;
 
         if ($penugasan !== null) {
-            return [0, $penugasan->rombel->tingkat->value, strlen($penugasan->rombel->penanda), $penugasan->rombel->penanda, $penugasan->mataPelajaran->kode];
+            return [0, $penugasan->rombel->tingkat->value, strlen($penugasan->rombel->penanda), $penugasan->rombel->penanda, $penugasan->mataPelajaran->nama];
         }
 
         return [1, 0, 0, '', (string) $entri->kelompokMapelPilihan?->nama];

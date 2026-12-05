@@ -274,9 +274,9 @@ class RosterPelajaranPageTest extends TestCase
         Livewire::test(KelolaRosterPelajaran::class)
             ->mountAction(TestAction::make('terbitkan')->table($draf))
             ->setActionData(['berlaku_mulai' => '2026-12-14'])
-            ->assertMountedActionModalSee('Selasa jam ke-2: Hafida mengajar X-A MTK dan X-B MTK sekaligus.')
+            ->assertMountedActionModalSee('Selasa jam ke-2: Hafida mengajar X-A Matematika dan X-B Matematika sekaligus.')
             ->callMountedAction()
-            ->assertNotified('Selasa jam ke-2: Hafida mengajar X-A MTK dan X-B MTK sekaligus.');
+            ->assertNotified('Selasa jam ke-2: Hafida mengajar X-A Matematika dan X-B Matematika sekaligus.');
 
         $this->assertSame(StatusVersiRoster::Draf, $draf->fresh()->status);
     }
@@ -299,7 +299,7 @@ class RosterPelajaranPageTest extends TestCase
         $halaman = Livewire::test(KelolaRosterPelajaran::class)
             ->mountAction(TestAction::make('terbitkan')->table($draf))
             ->setActionData(['berlaku_mulai' => '2026-12-14'])
-            ->assertMountedActionModalSee('X-A MTK (Hafida): 1 jam di roster, JP 2.')
+            ->assertMountedActionModalSee('X-A Matematika (Hafida): 1 jam di roster, JP 2.')
             ->callMountedAction()
             ->assertHasFormErrors(['konfirmasi']);
 
@@ -352,7 +352,7 @@ class RosterPelajaranPageTest extends TestCase
 
         Livewire::test(KelolaRosterPelajaran::class)
             ->mountAction(TestAction::make('lihatIsi')->table($versi))
-            ->assertMountedActionModalSee(['Senin', 'Jam ke-1: X-A MTK (Hafida)', 'Selasa', 'Jam ke-2: X-B MTK (Hafida)']);
+            ->assertMountedActionModalSee(['Senin', 'Jam ke-1: X-A Matematika (Hafida)', 'Selasa', 'Jam ke-2: X-B Matematika (Hafida)']);
     }
 
     private function penugasan(Rombel $rombel, int $jp = 2): PenugasanMengajar

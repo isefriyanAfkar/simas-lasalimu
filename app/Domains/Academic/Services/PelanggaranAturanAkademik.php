@@ -269,8 +269,25 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("Kelompok {$nama} sudah dipakai oleh {$jumlah} jam di roster dan tidak bisa dihapus.");
     }
 
-    public static function tahunAjaranDipakaiRoster(string $nama, int $jumlah): self
+    /**
+     * Menyebut apa yang menghalangi: draf (dihapus), roster terbit
+     * (dibatalkan selama belum berlaku), atau keduanya.
+     */
+    public static function tahunAjaranDipakaiRoster(string $nama, int $draf, int $terbit): self
     {
-        return new self("Tahun ajaran {$nama} sudah dipakai oleh {$jumlah} versi roster. Hapus drafnya dulu.");
+        $awal = "Tahun ajaran {$nama} sudah dipakai oleh ";
+        $tempat = ' di halaman Roster Pelajaran';
+        $belumBerlaku = '; roster yang sudah mulai berlaku tidak bisa dibatalkan.';
+
+        return new self(match (true) {
+            $terbit === 0 => "{$awal}{$draf} draf roster. Hapus drafnya dulu{$tempat}.",
+            $draf === 0 => "{$awal}{$terbit} roster terbit. Batalkan dulu{$tempat}{$belumBerlaku}",
+            default => "{$awal}{$draf} draf roster dan {$terbit} roster terbit. Hapus drafnya dan batalkan roster terbitnya dulu{$tempat}{$belumBerlaku}",
+        });
+    }
+
+    public static function salinanRosterGanda(): self
+    {
+        return new self('Roster tidak bisa disalin karena dua penugasan yang sudah berakhir pada jam yang sama digantikan oleh satu penugasan yang sama. Buat draf kosong, lalu isi ulang jam itu.');
     }
 }

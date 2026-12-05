@@ -198,7 +198,7 @@ class PenugasanMengajarServiceTest extends TestCase
     {
         $this->service()->tambah($this->operator, $this->data());
 
-        $this->assertValidationError('ptk_id', 'Hafida sudah ditugaskan mengajar MTK di X-A pada semester ini.', fn () => $this->service()->tambah($this->operator, $this->data(['jp' => 2])));
+        $this->assertValidationError('ptk_id', 'Hafida sudah ditugaskan mengajar Matematika di X-A pada semester ini.', fn () => $this->service()->tambah($this->operator, $this->data(['jp' => 2])));
         $this->assertSame(1, PenugasanMengajar::query()->count());
 
         $this->service()->tambah($this->operator, $this->data(['semester_id' => $this->genap->id]));
@@ -258,7 +258,7 @@ class PenugasanMengajarServiceTest extends TestCase
         } catch (ValidationException $exception) {
             $this->assertSame([
                 'baris.1.ptk_id' => ['Sarni bukan guru, jadi tidak bisa ditugaskan mengajar.'],
-                'baris.2.ptk_id' => ['Hafida sudah ada di baris 1 untuk MTK.'],
+                'baris.2.ptk_id' => ['Hafida sudah ada di baris 1 untuk Matematika.'],
             ], $exception->errors());
         }
 

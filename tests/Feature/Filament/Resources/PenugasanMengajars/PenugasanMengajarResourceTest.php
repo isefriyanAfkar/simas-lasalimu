@@ -145,7 +145,7 @@ class PenugasanMengajarResourceTest extends TestCase
 
         $halaman->set("data.baris.{$kunci[1]}", $baris)
             ->call('create')
-            ->assertHasFormErrors(["baris.{$kunci[1]}.ptk_id" => 'Hafida, S.Pd. sudah ada di baris 1 untuk MTK.'])
+            ->assertHasFormErrors(["baris.{$kunci[1]}.ptk_id" => 'Hafida, S.Pd. sudah ada di baris 1 untuk Matematika.'])
             ->assertNotNotified();
 
         $this->assertSame(0, PenugasanMengajar::query()->count());

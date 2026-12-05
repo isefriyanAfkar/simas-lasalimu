@@ -423,14 +423,15 @@ class JadwalPelajaran
     }
 
     /**
-     * Calon pengganti untuk penugasan yang berakhir sebelum $sampai: semua
-     * penugasan dengan semester, rombel, dan mapel yang sama, dalam satu
-     * query.
+     * Calon pengganti untuk penugasan entri yang berakhir sebelum $sampai:
+     * semua penugasan dengan semester, rombel, dan mapel yang sama, dalam satu
+     * query. Dipakai bersama penggantiTunggal, juga oleh salinan draf di
+     * RosterService. Entri harus dimuat dengan penugasanMengajar.
      *
      * @param  Collection<int, EntriRoster>  $entri
      * @return EloquentCollection<int, PenugasanMengajar>
      */
-    private function calonPengganti(Collection $entri, string $sampai): EloquentCollection
+    public function calonPengganti(Collection $entri, string $sampai): EloquentCollection
     {
         $berakhir = $entri->map(fn (EntriRoster $satu): ?PenugasanMengajar => $satu->penugasanMengajar)
             ->filter(fn (?PenugasanMengajar $satu): bool => $satu?->tanggal_selesai !== null && $satu->tanggal_selesai->toDateString() < $sampai);
@@ -462,12 +463,32 @@ class JadwalPelajaran
             return [$penugasan, $penugasan->ptk];
         }
 
-        $pengganti = $calonPengganti->filter(fn (PenugasanMengajar $calon): bool => $calon->semester_id === $penugasan->semester_id
-            && $calon->rombel_id === $penugasan->rombel_id
-            && $calon->mata_pelajaran_id === $penugasan->mata_pelajaran_id
-            && ! isset($dipakaiVersi[(int) $calon->getKey()])
-            && ($calon->tanggal_selesai === null || $calon->tanggal_selesai->toDateString() >= $tanggal));
+        $pengganti = self::penggantiTunggal($penugasan, $calonPengganti, $dipakaiVersi, $tanggal);
 
-        return $pengganti->count() === 1 ? [$pengganti->first(), $pengganti->first()->ptk] : [$penugasan, null];
+        return $pengganti === null ? [$penugasan, null] : [$pengganti, $pengganti->ptk];
+    }
+
+    /**
+     * Aturan "pengganti tepat satu", satu-satunya tempat aturan ini ditulis
+     * (dipakai pembaca ini dan salinan draf RosterService): dari $calon,
+     * penugasan dengan semester, rombel, dan mapel yang sama dengan
+     * $berakhir, berjalan pada $tanggal, dan tidak dipakai versi itu (jadi
+     * rekan team teaching bukan pengganti). Hasilnya penugasan itu kalau
+     * tepat satu, selain itu null (pelajarannya tanpa guru). Tidak memeriksa
+     * apakah $berakhir sudah berakhir.
+     *
+     * @param  Collection<int, PenugasanMengajar>  $calon
+     * @param  array<int, mixed>  $dipakaiVersi  id penugasan yang dipakai versi itu (sebagai kunci)
+     */
+    public static function penggantiTunggal(PenugasanMengajar $berakhir, Collection $calon, array $dipakaiVersi, string $tanggal): ?PenugasanMengajar
+    {
+        $pengganti = $calon->filter(fn (PenugasanMengajar $satu): bool => $satu->getKey() !== $berakhir->getKey()
+            && $satu->semester_id === $berakhir->semester_id
+            && $satu->rombel_id === $berakhir->rombel_id
+            && $satu->mata_pelajaran_id === $berakhir->mata_pelajaran_id
+            && ! isset($dipakaiVersi[(int) $satu->getKey()])
+            && ($satu->tanggal_selesai === null || $satu->tanggal_selesai->toDateString() >= $tanggal));
+
+        return $pengganti->count() === 1 ? $pengganti->first() : null;
     }
 }

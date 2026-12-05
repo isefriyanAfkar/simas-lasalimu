@@ -4,6 +4,7 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisSemester;
+use App\Domains\Academic\Enums\StatusVersiRoster;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
@@ -161,10 +162,11 @@ class TahunAjaranService
             $jumlahRoster = VersiRoster::query()
                 ->whereIn('semester_id', $tahunAjaran->semester()->select('id'))
                 ->sharedLock()
-                ->count();
+                ->get(['status'])
+                ->countBy(fn (VersiRoster $versi): string => $versi->status->value);
 
-            if ($jumlahRoster > 0) {
-                throw PelanggaranAturanAkademik::tahunAjaranDipakaiRoster($tahunAjaran->nama, $jumlahRoster);
+            if ($jumlahRoster->isNotEmpty()) {
+                throw PelanggaranAturanAkademik::tahunAjaranDipakaiRoster($tahunAjaran->nama, (int) $jumlahRoster->get(StatusVersiRoster::Draf->value, 0), (int) $jumlahRoster->get(StatusVersiRoster::Terbit->value, 0));
             }
 
             // A saved import, or one not over yet, keeps its school year
