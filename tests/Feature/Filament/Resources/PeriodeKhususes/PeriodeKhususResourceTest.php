@@ -207,6 +207,22 @@ class PeriodeKhususResourceTest extends TestCase
             ]]);
     }
 
+    /**
+     * Sunday 2026-12-06 10:26 WIB has no lessons. A new period starts today
+     * by default; giving Sunday a pattern whose first slot has passed moves
+     * the start to tomorrow.
+     */
+    public function test_a_new_period_starts_on_the_earliest_date_for_its_days(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-06 10:26:00', 'Asia/Jakarta'));
+        $this->actingAs($this->operator);
+
+        Livewire::test(CreatePeriodeKhusus::class)
+            ->assertSchemaStateSet(['tanggal_mulai' => '2026-12-06'])
+            ->set('data.hari.7', (string) $this->pola['Reguler']->getKey())
+            ->assertSchemaStateSet(['tanggal_mulai' => '2026-12-07']);
+    }
+
     public function test_a_started_period_shows_its_start_and_days_as_fixed_and_may_end_earlier(): void
     {
         $this->actingAs($this->operator);

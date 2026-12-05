@@ -135,7 +135,10 @@ class JadwalJamPelajaranPageTest extends TestCase
         $this->actingAs($this->operator);
 
         Livewire::test(KelolaJadwalJamPelajaran::class)
-            ->callAction('aturJadwal', ['hari' => '2', 'berlaku_mulai' => '2026-12-06', 'ada_pelajaran' => true, 'pola_jam_id' => $this->pola('Reguler', '07:15')->getKey()])
+            ->mountAction('aturJadwal')
+            ->setActionData(['hari' => '2', 'ada_pelajaran' => true, 'pola_jam_id' => $this->pola('Reguler', '07:15')->getKey()])
+            ->setActionData(['berlaku_mulai' => '2026-12-06'])
+            ->callMountedAction()
             ->assertHasFormErrors(['berlaku_mulai']);
 
         $this->assertSame(0, PolaJamMingguan::query()->count());
@@ -149,7 +152,7 @@ class JadwalJamPelajaranPageTest extends TestCase
 
         Livewire::test(KelolaJadwalJamPelajaran::class)
             ->mountAction(TestAction::make('ubah')->table($berlaku))
-            ->assertActionDataSet(['berlaku_mulai' => '2026-12-08', 'ada_pelajaran' => true, 'pola_jam_id' => $berlaku->pola_jam_id])
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-07', 'ada_pelajaran' => true, 'pola_jam_id' => $berlaku->pola_jam_id])
             ->setActionData(['berlaku_mulai' => '2026-12-11', 'pola_jam_id' => $ramping->getKey()])
             ->callMountedAction()
             ->assertHasNoFormErrors();
@@ -195,6 +198,46 @@ class JadwalJamPelajaranPageTest extends TestCase
             ->assertTableColumnFormattedStateSet('status', 'Berlaku', $lama)
             ->assertTableColumnFormattedStateSet('status', 'Terjadwal', $hariIni)
             ->assertActionVisible(TestAction::make('batalkan')->table($hariIni));
+    }
+
+    /**
+     * Saturday 2026-12-05 10:26 WITA, no lessons today. Choosing Saturday
+     * and a pattern whose first slot has passed moves the date to tomorrow,
+     * the earliest date that change may take; saving then succeeds.
+     */
+    public function test_scheduling_moves_the_date_to_the_earliest_one_for_the_chosen_day_and_pattern(): void
+    {
+        $this->bekukanSabtuPagi();
+        $this->actingAs($this->operator);
+        $reguler = $this->pola('Reguler', '07:15');
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->mountAction('aturJadwal')
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-05'])
+            ->setActionData(['hari' => '6', 'ada_pelajaran' => true, 'pola_jam_id' => $reguler->getKey()])
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-06'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('2026-12-06', PolaJamMingguan::query()->sole()->berlaku_mulai->toDateString());
+    }
+
+    public function test_changing_a_row_starts_from_the_earliest_date_for_its_day_and_pattern(): void
+    {
+        $this->bekukanSabtuPagi();
+        $this->actingAs($this->operator);
+        $sabtu = $this->versi(Hari::Sabtu, '2026-11-07', null);
+        $reguler = $this->pola('Reguler', '07:15');
+
+        Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->mountAction(TestAction::make('ubah')->table($sabtu))
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-05', 'ada_pelajaran' => false])
+            ->setActionData(['ada_pelajaran' => true, 'pola_jam_id' => $reguler->getKey()])
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-06'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $this->assertSame($reguler->getKey(), PolaJamMingguan::query()->whereDate('berlaku_mulai', '2026-12-06')->sole()->pola_jam_id);
     }
 
     public function test_a_scheduled_version_is_cancelled(): void
@@ -245,6 +288,12 @@ class JadwalJamPelajaranPageTest extends TestCase
     public function test_the_page_is_excluded_from_shield(): void
     {
         $this->assertContains(KelolaJadwalJamPelajaran::class, config('filament-shield.pages.exclude'));
+    }
+
+    private function bekukanSabtuPagi(): void
+    {
+        config(['app.timezone' => 'Asia/Makassar']);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 10:26:00', 'Asia/Makassar'));
     }
 
     private function pola(string $nama, string $mulai): PolaJam

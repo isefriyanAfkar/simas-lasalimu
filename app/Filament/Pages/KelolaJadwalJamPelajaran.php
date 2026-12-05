@@ -16,6 +16,7 @@ use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Filament\Support\GalatValidasi;
 use BackedEnum;
 use Carbon\CarbonImmutable;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -27,6 +28,7 @@ use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -122,8 +124,10 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                     Select::make('hari')
                         ->label('Hari')
                         ->options(self::opsiHari())
-                        ->required(),
-                    ...self::isianVersi(),
+                        ->required()
+                        ->live()
+                        ->afterStateUpdated(fn (Get $get, Set $set) => self::majukanTanggal($get, $set, self::hariDari($get))),
+                    ...self::isianVersi(fn (Get $get): ?Hari => self::hariDari($get)),
                 ])
                 ->action(fn (array $data, Action $action) => $this->simpan($data, $action)),
         ];
@@ -166,11 +170,11 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                     ->fillForm(fn (PolaJamMingguan $record): array => [
                         'berlaku_mulai' => $this->status($record) === 'Terjadwal'
                             ? $record->berlaku_mulai->toDateString()
-                            : max(app(JamPelajaran::class)->tanggalBerlakuTerawal(), app(WaktuSekolah::class)->sekarang()->addDay()->toDateString()),
+                            : app(PolaJamMingguanService::class)->tanggalBerlakuTerawal($record->hari, $record->polaJam),
                         'ada_pelajaran' => $record->pola_jam_id !== null,
                         'pola_jam_id' => $record->pola_jam_id,
                     ])
-                    ->schema(self::isianVersi())
+                    ->schema(fn (PolaJamMingguan $record): array => self::isianVersi(fn (): Hari => $record->hari))
                     ->action(fn (PolaJamMingguan $record, array $data, Action $action) => $this->simpan(['hari' => $record->hari->value, ...$data], $action)),
                 Action::make('batalkan')
                     ->label('Batalkan')
@@ -219,24 +223,62 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
     }
 
     /**
+     * The date and pattern fields of a version. Choosing the pattern (or no
+     * lessons) moves the date forward to the earliest one that day and
+     * pattern may take (PolaJamMingguanService::tanggalBerlakuTerawal);
+     * a later date chosen by hand is kept.
+     *
+     * @param  Closure(Get): ?Hari  $hari
      * @return list<DatePicker|Toggle|Select>
      */
-    private static function isianVersi(): array
+    private static function isianVersi(Closure $hari): array
     {
         return [
             DatePicker::make('berlaku_mulai')
                 ->label('Berlaku mulai')
                 ->required()
-                ->helperText('Jadwal baru berlaku mulai tanggal ini; hari-hari sebelumnya tetap memakai jadwal lama. Paling cepat hari ini sebelum slot pertama hari ini, atau besok. Mengisi tanggal versi terjadwal mengubah versi itu.'),
+                ->helperText('Jadwal baru berlaku mulai tanggal ini; hari-hari sebelumnya tetap memakai jadwal lama. Hari ini hanya bisa dipilih kalau jam pelajaran hari ini, menurut jadwal lama maupun baru, belum dimulai; selain itu paling cepat besok. Mengisi tanggal versi terjadwal mengubah versi itu.'),
             Toggle::make('ada_pelajaran')
                 ->label('Ada pelajaran')
-                ->live(),
+                ->live()
+                ->afterStateUpdated(fn (Get $get, Set $set) => self::majukanTanggal($get, $set, $hari($get))),
             Select::make('pola_jam_id')
                 ->label('Pola jam')
                 ->options(fn (): array => PolaJam::query()->orderBy('nama')->pluck('nama', 'id')->all())
                 ->visible(fn (Get $get): bool => (bool) $get('ada_pelajaran'))
-                ->required(),
+                ->required()
+                ->live()
+                ->afterStateUpdated(fn (Get $get, Set $set) => self::majukanTanggal($get, $set, $hari($get))),
         ];
+    }
+
+    /**
+     * Move the date forward to the earliest one for the chosen day and
+     * pattern; nothing while either is not chosen yet.
+     */
+    private static function majukanTanggal(Get $get, Set $set, ?Hari $hari): void
+    {
+        $adaPelajaran = (bool) $get('ada_pelajaran');
+        $polaJamId = $get('pola_jam_id');
+
+        if ($hari === null || ($adaPelajaran && ! is_numeric($polaJamId))) {
+            return;
+        }
+
+        $polaJam = $adaPelajaran ? PolaJam::query()->with('slot')->find((int) $polaJamId) : null;
+        $terawal = app(PolaJamMingguanService::class)->tanggalBerlakuTerawal($hari, $polaJam);
+        $tanggal = $get('berlaku_mulai');
+
+        if (! is_string($tanggal) || $tanggal === '' || $tanggal < $terawal) {
+            $set('berlaku_mulai', $terawal);
+        }
+    }
+
+    private static function hariDari(Get $get): ?Hari
+    {
+        $nilai = $get('hari');
+
+        return is_numeric($nilai) ? Hari::tryFrom((int) $nilai) : null;
     }
 
     /**

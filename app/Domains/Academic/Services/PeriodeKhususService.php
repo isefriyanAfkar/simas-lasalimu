@@ -31,9 +31,13 @@ use Illuminate\Validation\ValidationException;
  *   left out
  * - periods never overlap (a locked check over every period); one may start
  *   the day after another ends
- * - a period starts no earlier than JamPelajaran::tanggalBerlakuTerawal
- *   (today while today's first slot has not started, else tomorrow)
- * - a period whose start is before that date has started: its start and
+ * - a period starts no earlier than tanggalMulaiTerawal(its days): today
+ *   when the pattern it gives today's day of the week may take over today
+ *   (neither today's first slot now nor that pattern's has started), else
+ *   tomorrow
+ * - a period whose start is before JamPelajaran::tanggalBerlakuTerawal
+ *   (today while today's first slot has not started, else tomorrow) has
+ *   started: its start and
  *   its days never change and it is never deleted. Its name may change, and
  *   its end may move as long as no day before that date changes source:
  *   the earlier of the old and new end is no earlier than the day before
@@ -160,6 +164,32 @@ class PeriodeKhususService
     public function sudahMulai(PeriodeKhusus $periode): bool
     {
         return $periode->tanggal_mulai->toDateString() < $this->jamPelajaran->tanggalBerlakuTerawal();
+    }
+
+    /**
+     * The earliest start of a period with these days (1..7 => pattern id or
+     * null): today when the pattern it gives today's day of the week may
+     * take over today, else tomorrow, by
+     * JamPelajaran::tanggalBerlakuTerawalUntuk. validasi and the form both
+     * ask here.
+     *
+     * @param  array<int|string, mixed>  $hari
+     */
+    public function tanggalMulaiTerawal(array $hari): string
+    {
+        $nomor = Hari::dari($this->waktuSekolah->hariIni())->value;
+        $id = $hari[$nomor] ?? $hari[(string) $nomor] ?? null;
+
+        return $this->terawalDengan(is_numeric($id) ? PolaJam::query()->with('slot')->find((int) $id) : null);
+    }
+
+    /**
+     * The earliest start of a period that gives today's day of the week
+     * $polaJam (null: no lessons).
+     */
+    private function terawalDengan(?PolaJam $polaJam): string
+    {
+        return $this->jamPelajaran->tanggalBerlakuTerawalUntuk($this->jamPelajaran->hariIniDengan($polaJam, SumberJamPelajaran::PeriodeKhusus, null));
     }
 
     /**
@@ -296,14 +326,14 @@ class PeriodeKhususService
             throw ValidationException::withMessages(['tanggal_selesai' => 'Periode paling lama '.self::HARI_MAKS.' hari.']);
         }
 
-        $terawal = $this->jamPelajaran->tanggalBerlakuTerawal();
+        [$hari, $pola] = $this->validasiHari($valid['hari']);
+        $terawal = $this->terawalDengan($pola[Hari::dari($this->waktuSekolah->hariIni())->value] ?? null);
         $mulaiLama = $periode?->tanggal_mulai->toDateString();
 
         if ($valid['tanggal_mulai'] !== $mulaiLama && $valid['tanggal_mulai'] < $terawal && ($mulaiLama === null || $mulaiLama >= $terawal)) {
             throw ValidationException::withMessages(['tanggal_mulai' => "Periode baru berlaku paling cepat {$terawal}."]);
         }
 
-        [$hari, $pola] = $this->validasiHari($valid['hari']);
         $this->pastikanTidakBertabrakan($valid['tanggal_mulai'], $valid['tanggal_selesai'], $periode);
 
         return [

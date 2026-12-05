@@ -107,6 +107,55 @@ class ContohPolaJamSeederTest extends TestCase
         $this->assertSame([], app(JamPelajaran::class)->untuk('2026-12-13')->slot);
     }
 
+    /**
+     * Saturday 2026-12-05 10:26 WITA, school day under way, empty schedule:
+     * every day takes its pattern from today, except Saturday, whose pattern
+     * (Reguler, from 07:15) would rewrite today under way and so holds from
+     * tomorrow.
+     */
+    public function test_it_runs_while_a_school_day_is_under_way(): void
+    {
+        User::factory()->superAdmin()->create();
+        $this->bekukanSabtuPagi();
+
+        $this->seedContoh();
+
+        $this->assertSame([
+            1 => '2026-12-05',
+            2 => '2026-12-05',
+            3 => '2026-12-05',
+            4 => '2026-12-05',
+            5 => '2026-12-05',
+            6 => '2026-12-06',
+        ], $this->tanggalVersi());
+        $this->assertSame([], app(JamPelajaran::class)->untuk('2026-12-05')->slot);
+        $this->assertSame(8, app(JamPelajaran::class)->untuk('2026-12-12')->jumlahJamPelajaran());
+    }
+
+    /**
+     * The state the failed run left: the three patterns, and versions from
+     * today for Monday to Friday. A new run completes Saturday without an
+     * error, and a third one adds nothing.
+     */
+    public function test_a_run_after_a_failed_one_completes_the_rest(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->bekukanSabtuPagi();
+        $this->seedContoh();
+        PolaJamMingguan::query()->where('hari', 6)->delete();
+        $this->assertSame(5, PolaJamMingguan::query()->count());
+
+        $this->seedContoh();
+
+        $this->assertSame([3, 6], [PolaJam::query()->count(), PolaJamMingguan::query()->count()]);
+        $this->assertSame('2026-12-06', $this->tanggalVersi()[6]);
+
+        $jumlahLog = Activity::query()->count();
+        $this->seedContoh();
+        $this->assertSame([6, $jumlahLog], [PolaJamMingguan::query()->count(), Activity::query()->count()]);
+        $this->assertNotNull($superAdmin->fresh());
+    }
+
     public function test_a_second_run_creates_nothing(): void
     {
         User::factory()->superAdmin()->create();
@@ -140,6 +189,24 @@ class ContohPolaJamSeederTest extends TestCase
         }
 
         $this->assertSame(0, PolaJam::query()->count());
+    }
+
+    private function bekukanSabtuPagi(): void
+    {
+        config(['app.timezone' => 'Asia/Makassar']);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 10:26:00', 'Asia/Makassar'));
+    }
+
+    /**
+     * @return array<int, string> day of the week => berlaku_mulai
+     */
+    private function tanggalVersi(): array
+    {
+        return PolaJamMingguan::query()
+            ->orderBy('hari')
+            ->get()
+            ->mapWithKeys(fn (PolaJamMingguan $versi): array => [$versi->hari->value => $versi->berlaku_mulai->toDateString()])
+            ->all();
     }
 
     private function seedContoh(): void

@@ -23,12 +23,12 @@ use Illuminate\Validation\ValidationException;
  *
  * Rules for ubah:
  * - hari is a day of the week (1 Monday to 7 Sunday); berlaku_mulai is a
- *   Y-m-d date, not before JamPelajaran::tanggalBerlakuTerawal (today while
- *   today's first slot has not started, else tomorrow)
- * - a version dated today for today's day of the week changes today unless
- *   a holiday or a special period covers today; it is then allowed only
- *   while neither today's first slot now nor the new pattern's first slot
- *   has started (JamPelajaran::hariIniBolehBerubahMenjadi)
+ *   Y-m-d date, not before tanggalBerlakuTerawal(hari, pattern): today when
+ *   the change may touch today, else tomorrow. Only a version for today's
+ *   day of the week changes today, and only when no holiday or special
+ *   period covers today; it may then do so only while neither today's
+ *   first slot now nor the new pattern's first slot has started
+ *   (JamPelajaran::tanggalBerlakuTerawalUntuk, the one rule)
  * - pola_jam_id is an existing pattern, or null for no lessons that day
  * - saving again for a date that already has a version of that day changes
  *   that version (it has not started, by the rule above)
@@ -84,11 +84,6 @@ class PolaJamMingguanService
 
         $hari = Hari::from((int) $valid['hari']);
         $berlakuMulai = $valid['berlaku_mulai'];
-        $terawal = $this->jamPelajaran->tanggalBerlakuTerawal();
-
-        if ($berlakuMulai < $terawal) {
-            throw ValidationException::withMessages(['berlaku_mulai' => "Jadwal baru berlaku paling cepat {$terawal}."]);
-        }
 
         return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): PolaJamMingguan => DB::transaction(function () use ($pelaku, $valid, $hari, $berlakuMulai): PolaJamMingguan {
             $polaJam = $valid['pola_jam_id'] === null ? null : PolaJam::query()->with('slot')->sharedLock()->find((int) $valid['pola_jam_id']);
@@ -97,8 +92,10 @@ class PolaJamMingguanService
                 throw ValidationException::withMessages(['pola_jam_id' => 'Pola jam tidak ditemukan. Muat ulang halaman, lalu pilih lagi.']);
             }
 
-            if (! $this->hariIniBolehMenjadi($hari, $berlakuMulai, $polaJam)) {
-                throw ValidationException::withMessages(['berlaku_mulai' => JamPelajaran::PESAN_HARI_INI]);
+            $terawal = $this->tanggalBerlakuTerawal($hari, $polaJam);
+
+            if ($berlakuMulai < $terawal) {
+                throw ValidationException::withMessages(['berlaku_mulai' => "Jadwal baru berlaku paling cepat {$terawal}."]);
             }
 
             $versi = PolaJamMingguan::query()->with('polaJam')->where('hari', $hari->value)->lockForUpdate()->get();
@@ -130,6 +127,17 @@ class PolaJamMingguanService
 
             return $baru;
         }, self::ATTEMPTS));
+    }
+
+    /**
+     * The earliest date $polaJam (null: no lessons) may take effect as the
+     * pattern of $hari: today when it may touch today, else tomorrow, by
+     * JamPelajaran::tanggalBerlakuTerawalUntuk. ubah and the forms both ask
+     * here.
+     */
+    public function tanggalBerlakuTerawal(Hari $hari, ?PolaJam $polaJam): string
+    {
+        return $this->jamPelajaran->tanggalBerlakuTerawalUntuk($this->hariIniJika($hari, $polaJam));
     }
 
     /**
@@ -166,7 +174,9 @@ class PolaJamMingguanService
                 ->orderByDesc('berlaku_mulai')
                 ->first();
 
-            if (! $this->hariIniBolehMenjadi($terkunci->hari, $terkunci->berlaku_mulai->toDateString(), $sebelumnya?->polaJam)) {
+            $dariHariIni = $terkunci->berlaku_mulai->toDateString() === $this->waktuSekolah->hariIni();
+
+            if ($dariHariIni && ! $this->jamPelajaran->hariIniBolehBerubahMenjadi($this->hariIniJika($terkunci->hari, $sebelumnya?->polaJam))) {
                 throw PelanggaranAturanAkademik::hariIniSudahBerjalan();
             }
 
@@ -176,26 +186,20 @@ class PolaJamMingguanService
     }
 
     /**
-     * Whether today may take $polaJam as its weekly pattern from
-     * $berlakuMulai. Only a date of today for today's day of the week
-     * touches today, and only when the weekly schedule is today's source
-     * (no holiday, no special period).
+     * What today would be if $polaJam became the weekly pattern of $hari
+     * from today. Only today's day of the week is touched, and only when the
+     * weekly schedule is today's source (no holiday, no special period);
+     * otherwise today stays as it is.
      */
-    private function hariIniBolehMenjadi(Hari $hari, string $berlakuMulai, ?PolaJam $polaJam): bool
+    private function hariIniJika(Hari $hari, ?PolaJam $polaJam): HariPelajaran
     {
-        $hariIni = $this->waktuSekolah->hariIni();
+        $hariIni = $this->jamPelajaran->hariIni();
 
-        if ($berlakuMulai !== $hariIni || Hari::dari($hariIni) !== $hari) {
-            return true;
+        if (Hari::dari($hariIni->tanggal) !== $hari || $hariIni->sumber === SumberJamPelajaran::Libur || $hariIni->sumber === SumberJamPelajaran::PeriodeKhusus) {
+            return $hariIni;
         }
 
-        $sumber = $this->jamPelajaran->hariIni()->sumber;
-
-        if ($sumber === SumberJamPelajaran::Libur || $sumber === SumberJamPelajaran::PeriodeKhusus) {
-            return true;
-        }
-
-        return $this->jamPelajaran->hariIniBolehBerubahMenjadi($this->jamPelajaran->hariIniDengan($polaJam, SumberJamPelajaran::Mingguan, $polaJam?->nama));
+        return $this->jamPelajaran->hariIniDengan($polaJam, SumberJamPelajaran::Mingguan, $polaJam?->nama);
     }
 
     /**

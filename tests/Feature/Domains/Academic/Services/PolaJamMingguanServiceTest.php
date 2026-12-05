@@ -102,11 +102,50 @@ class PolaJamMingguanServiceTest extends TestCase
         $this->versiAwal(Hari::Senin, '2026-11-02', $this->senin);
 
         try {
-            $this->service()->ubah($this->operator, ['hari' => 2, 'berlaku_mulai' => '2026-12-07', 'pola_jam_id' => $this->reguler->getKey()]);
+            $this->service()->ubah($this->operator, ['hari' => 1, 'berlaku_mulai' => '2026-12-07', 'pola_jam_id' => $this->reguler->getKey()]);
             $this->fail('Expected a validation error.');
         } catch (ValidationException $exception) {
             $this->assertSame(['berlaku_mulai' => ['Jadwal baru berlaku paling cepat 2026-12-08.']], $exception->errors());
         }
+    }
+
+    /**
+     * Saturday 2026-12-05 10:26 WITA, no schedule yet, so today has no
+     * lessons. The earliest date is per day and per pattern: a Saturday
+     * pattern whose first slot (07:15) has passed holds from tomorrow; the
+     * same pattern for Monday, or a Saturday pattern from 13:00, from today.
+     *
+     * @return array<string, array{int, string, string}>
+     */
+    public static function terawalSabtu(): array
+    {
+        return [
+            'Sabtu, pola sudah lewat' => [6, '07:15', '2026-12-06'],
+            'Sabtu, pola belum mulai' => [6, '13:00', '2026-12-05'],
+            'Senin, pola apa pun' => [1, '07:15', '2026-12-05'],
+        ];
+    }
+
+    #[DataProvider('terawalSabtu')]
+    public function test_the_earliest_date_is_per_day_and_per_pattern(int $hari, string $mulai, string $terawal): void
+    {
+        config(['app.timezone' => 'Asia/Makassar']);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 10:26:00', 'Asia/Makassar'));
+        $pola = $this->pola('Uji', $mulai);
+
+        $this->assertSame($terawal, $this->service()->tanggalBerlakuTerawal(Hari::from($hari), $pola));
+
+        if ($terawal === '2026-12-06') {
+            try {
+                $this->service()->ubah($this->operator, ['hari' => $hari, 'berlaku_mulai' => '2026-12-05', 'pola_jam_id' => $pola->getKey()]);
+                $this->fail('Expected a validation error.');
+            } catch (ValidationException $exception) {
+                $this->assertSame(['berlaku_mulai' => ['Jadwal baru berlaku paling cepat 2026-12-06.']], $exception->errors());
+            }
+        }
+
+        $versi = $this->service()->ubah($this->operator, ['hari' => $hari, 'berlaku_mulai' => $terawal, 'pola_jam_id' => $pola->getKey()]);
+        $this->assertSame($terawal, $versi->fresh()->berlaku_mulai->toDateString());
     }
 
     public function test_today_is_accepted_before_the_first_slot_of_today(): void

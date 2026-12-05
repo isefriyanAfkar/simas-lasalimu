@@ -21,10 +21,13 @@ use RuntimeException;
  *
  * Creates the patterns Senin, Reguler and Jumat through PolaJamService
  * (skipping a name that exists), then schedules them through
- * PolaJamMingguanService from the earliest date allowed: Monday Senin,
- * Tuesday to Thursday and Saturday Reguler, Friday Jumat, Sunday no
- * lessons (no version). A day whose schedule on that date already has the
- * pattern is left alone, so a second run creates nothing. Acts as the first
+ * PolaJamMingguanService, each day from the earliest date allowed for that
+ * day and pattern (PolaJamMingguanService::tanggalBerlakuTerawal: today's
+ * day of the week waits for tomorrow when its pattern has already started):
+ * Monday Senin, Tuesday to Thursday and Saturday Reguler, Friday Jumat,
+ * Sunday no lessons (no version). A day whose schedule on that date
+ * already has the pattern is left alone, so a second run, also after a run
+ * that stopped halfway, only completes what is missing. Acts as the first
  * super admin, who is named in the activity log.
  */
 class ContohPolaJamSeeder extends Seeder
@@ -102,16 +105,17 @@ class ContohPolaJamSeeder extends Seeder
                 )]);
         }
 
-        $berlakuMulai = $jamPelajaran->tanggalBerlakuTerawal();
-
         foreach (self::JADWAL as $nomor => $nama) {
+            $berlakuMulai = $mingguanService->tanggalBerlakuTerawal(Hari::from($nomor), $pola[$nama]);
+
             if ($jamPelajaran->versiMingguan(Hari::from($nomor), $berlakuMulai)?->pola_jam_id === $pola[$nama]->getKey()) {
                 continue;
             }
 
             $mingguanService->ubah($pelaku, ['hari' => $nomor, 'berlaku_mulai' => $berlakuMulai, 'pola_jam_id' => $pola[$nama]->getKey()]);
+            $this->command?->info(Hari::from($nomor)->label().": {$nama} mulai {$berlakuMulai}.");
         }
 
-        $this->command?->info("Pola jam contoh siap; jadwal mingguan berlaku mulai {$berlakuMulai}.");
+        $this->command?->info('Pola jam contoh siap.');
     }
 }

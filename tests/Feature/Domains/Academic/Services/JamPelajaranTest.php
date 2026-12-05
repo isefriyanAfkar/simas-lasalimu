@@ -224,6 +224,34 @@ class JamPelajaranTest extends TestCase
         $this->assertSame($boleh, $this->jamPelajaran()->hariIniBolehBerubahMenjadi($hariBaru));
     }
 
+    /**
+     * Saturday 2026-12-05 10:26 WITA, no pattern or schedule at all: today
+     * has no lessons, so the earliest date depends on what today would
+     * become.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function hariIniBaruSabtu(): array
+    {
+        return [
+            'pola baru sudah lewat' => ['07:15', '2026-12-06'],
+            'pola baru belum mulai' => ['13:00', '2026-12-05'],
+        ];
+    }
+
+    #[DataProvider('hariIniBaruSabtu')]
+    public function test_the_earliest_date_for_a_change_follows_what_today_would_become(string $mulaiBaru, string $terawal): void
+    {
+        config(['app.timezone' => 'Asia/Makassar']);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-05 10:26:00', 'Asia/Makassar'));
+        $baru = app(PolaJamService::class)->buat($this->operator, ['nama' => 'Baru', 'slot' => [['jenis' => 'pelajaran', 'mulai' => $mulaiBaru, 'selesai' => '14:00']]]);
+
+        $hariBaru = $this->jamPelajaran()->hariIniDengan($baru, SumberJamPelajaran::Mingguan, 'Baru');
+
+        $this->assertSame($terawal, $this->jamPelajaran()->tanggalBerlakuTerawalUntuk($hariBaru));
+        $this->assertSame('2026-12-05', $this->jamPelajaran()->tanggalBerlakuTerawal());
+    }
+
     public function test_a_change_that_keeps_todays_slots_is_allowed_after_the_start(): void
     {
         $senin = $this->polaSenin();

@@ -149,17 +149,30 @@ class JamPelajaran
     }
 
     /**
-     * The earliest date a change of the schedule may take effect (Y-m-d):
+     * The earliest date a change of unknown content may take effect (Y-m-d):
      * today while today's first slot has not started (or today has no
-     * slots), else tomorrow. A change never rewrites a day already under
-     * way.
+     * slots), else tomorrow. The same rule as tanggalBerlakuTerawalUntuk,
+     * for a change that would leave today without lessons; it decides when
+     * a version or a period has started.
      */
     public function tanggalBerlakuTerawal(): string
     {
-        $sekarang = $this->waktuSekolah->sekarang();
-        $pertama = $this->untuk($sekarang->toDateString())->slot[0] ?? null;
+        return $this->tanggalBerlakuTerawalUntuk($this->hariIniDengan(null, SumberJamPelajaran::TanpaPola, null));
+    }
 
-        return $pertama === null || $sekarang->lt($pertama->mulaiPada)
+    /**
+     * The earliest date a change may take effect when it would make today
+     * $hariIniBaru: today only when hariIniBolehBerubahMenjadi allows it
+     * (neither today's first slot now nor the new one has started, or the
+     * slots stay as they are), else tomorrow. The one rule for every
+     * earliest date of the lesson schedule: the services and the forms ask
+     * here with what today would become.
+     */
+    public function tanggalBerlakuTerawalUntuk(HariPelajaran $hariIniBaru): string
+    {
+        $sekarang = $this->waktuSekolah->sekarang();
+
+        return $this->hariIniBolehBerubahMenjadi($hariIniBaru)
             ? $sekarang->toDateString()
             : $sekarang->addDay()->toDateString();
     }

@@ -328,12 +328,14 @@ class PeriodeKhususServiceTest extends TestCase
         $data = $this->data(['tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-13', 'konfirmasi' => true]);
         $data['hari'][1] = $pola->getKey();
 
+        $this->assertSame($diterima ? '2026-12-07' : '2026-12-08', $this->service()->tanggalMulaiTerawal($data['hari']));
+
         try {
             $this->service()->buat($this->operator, $data);
             $this->assertTrue($diterima, 'Expected the period to be refused.');
         } catch (ValidationException $exception) {
             $this->assertFalse($diterima, 'Errors: '.json_encode($exception->errors()));
-            $this->assertSame(['tanggal_mulai' => [JamPelajaran::PESAN_HARI_INI]], $exception->errors());
+            $this->assertSame(['tanggal_mulai' => ['Periode baru berlaku paling cepat 2026-12-08.']], $exception->errors());
         }
     }
 

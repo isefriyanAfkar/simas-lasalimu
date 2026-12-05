@@ -46,6 +46,7 @@ class PeriodeKhususForm
                     ->maxLength(100),
                 DatePicker::make('tanggal_mulai')
                     ->label('Tanggal mulai')
+                    ->default(fn (): string => app(PeriodeKhususService::class)->tanggalMulaiTerawal(self::untukService(['hari' => self::hariBawaan()])['hari']))
                     ->required()
                     ->live()
                     ->afterStateUpdated(function (?PeriodeKhusus $record, Get $get, Set $set, ?string $old, ?string $state): void {
@@ -71,6 +72,11 @@ class PeriodeKhususForm
                             ->selectablePlaceholder(false)
                             ->required()
                             ->live()
+                            ->afterStateUpdated(function (?PeriodeKhusus $record, Get $get, Set $set): void {
+                                if ($record === null) {
+                                    self::majukanTanggalMulai($get, $set);
+                                }
+                            })
                             ->disabled(fn (?PeriodeKhusus $record): bool => self::sudahMulai($record))
                             ->dehydrated(),
                         Hari::cases(),
@@ -135,6 +141,39 @@ class PeriodeKhususForm
         $polaJamId = $jamPelajaran->versiMingguan($hari, $tanggal ?? $jamPelajaran->tanggalBerlakuTerawal())?->pola_jam_id;
 
         return $polaJamId === null ? self::TANPA_PELAJARAN : (string) $polaJamId;
+    }
+
+    /**
+     * The days a new period starts with: the weekly schedule on the earliest
+     * date a change may take effect.
+     *
+     * @return array<int, string>
+     */
+    private static function hariBawaan(): array
+    {
+        $hari = [];
+
+        foreach (Hari::cases() as $satu) {
+            $hari[$satu->value] = self::bawaan($satu);
+        }
+
+        return $hari;
+    }
+
+    /**
+     * When a day of a new period is chosen, move the start forward to the
+     * earliest one for the days as they now are
+     * (PeriodeKhususService::tanggalMulaiTerawal); a later start chosen by
+     * hand is kept.
+     */
+    private static function majukanTanggalMulai(Get $get, Set $set): void
+    {
+        $terawal = app(PeriodeKhususService::class)->tanggalMulaiTerawal(self::untukService(['hari' => (array) $get('hari')])['hari']);
+        $mulai = $get('tanggal_mulai');
+
+        if (! is_string($mulai) || $mulai === '' || $mulai < $terawal) {
+            $set('tanggal_mulai', $terawal);
+        }
     }
 
     /**
