@@ -163,8 +163,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   Kelas pengaturan (spatie/laravel-settings) di app/Domains/Foundation/Settings;
   settings migration di database/settings.
   Tampilan Filament di app/Filament. Policy di app/Domains/{Domain}/Policies.
-- Semua rencana, laporan, pesan commit, docblock, dan teks yang terlihat
-  pengguna ditulis dalam bahasa Indonesia.
+- Semua rencana, laporan, pertanyaan kepada pengguna (termasuk pertanyaan
+  pilihan), pesan commit, docblock, dan teks yang terlihat pengguna ditulis
+  dalam bahasa Indonesia.
 - Aturan bisnis hanya di Service. Resource, Page, dan Action Filament hanya
   memanggil Service dan tidak berisi transaksi atau logika penulisan data.
 - Batas baca di layar: layar boleh memuat record yang sedang ditampilkan
