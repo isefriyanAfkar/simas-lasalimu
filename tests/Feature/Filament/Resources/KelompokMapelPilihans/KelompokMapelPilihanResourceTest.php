@@ -11,6 +11,7 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Academic\Services\KelompokMapelPilihanService;
+use App\Domains\Academic\Services\MataPelajaranService;
 use App\Domains\Academic\Services\PenempatanRombelService;
 use App\Domains\Academic\Services\RombelService;
 use App\Domains\Academic\Services\TahunAjaranService;
@@ -20,6 +21,8 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
+use App\Domains\People\Services\PtkService;
+use App\Domains\People\Services\SiswaService;
 use App\Filament\Resources\KelompokMapelPilihans\KelompokMapelPilihanResource;
 use App\Filament\Resources\KelompokMapelPilihans\Pages\CreateKelompokMapelPilihan;
 use App\Filament\Resources\KelompokMapelPilihans\Pages\EditKelompokMapelPilihan;
@@ -145,6 +148,48 @@ class KelompokMapelPilihanResourceTest extends TestCase
             ->fillForm(['tingkat' => 11, 'mata_pelajaran_id' => $matematika->id, 'nama' => 'MTK 1', 'ptk_id' => $this->hafida->id, 'jp' => 4])
             ->call('create')
             ->assertHasFormErrors(['mata_pelajaran_id']);
+    }
+
+    public function test_mapel_yang_dinonaktifkan_saat_form_terbuka_memberi_pesan_dengan_arahan(): void
+    {
+        $this->actingAs($this->operator);
+
+        $halaman = Livewire::test(CreateKelompokMapelPilihan::class)
+            ->fillForm(['tingkat' => 11, 'mata_pelajaran_id' => $this->biologi->id, 'nama' => 'BIO 1', 'ptk_id' => $this->hafida->id, 'jp' => 4]);
+        app(MataPelajaranService::class)->deactivate($this->operator, $this->biologi);
+        $halaman->call('create');
+
+        $this->assertSame(['Biologi sedang tidak aktif. Pilih mata pelajaran lain.'], $halaman->errors()->get('data.mata_pelajaran_id'));
+        $this->assertSame(0, KelompokMapelPilihan::query()->count());
+    }
+
+    public function test_guru_yang_dinonaktifkan_saat_form_terbuka_memberi_pesan_yang_jelas(): void
+    {
+        $this->actingAs($this->operator);
+        $isian = ['tingkat' => 11, 'mata_pelajaran_id' => $this->biologi->id, 'nama' => 'BIO 1', 'ptk_id' => $this->hafida->id, 'jp' => 4];
+
+        $halaman = Livewire::test(CreateKelompokMapelPilihan::class)->fillForm($isian);
+        app(PtkService::class)->ubahStatus($this->operator, $this->hafida, ['status' => 'mutasi', 'tanggal_keluar' => '2026-11-26', 'keterangan_keluar' => 'Mutasi']);
+        $halaman->call('create');
+        $this->assertSame(['Guru ini baru saja dinonaktifkan. Pilih guru lain.'], $halaman->errors()->get('data.ptk_id'));
+
+        $this->assertSame(0, KelompokMapelPilihan::query()->count());
+    }
+
+    public function test_siswa_yang_dinonaktifkan_saat_form_anggota_terbuka_memberi_pesan_yang_jelas(): void
+    {
+        $this->actingAs($this->operator);
+        $kelompok = $this->kelompok('BIO 1');
+        $budi = $this->siswa('Budi', $this->xia);
+
+        $halaman = $this->relationManager($kelompok)
+            ->mountAction(TestAction::make('tambah')->table())
+            ->fillForm(['siswa_id' => $budi->id]);
+        app(SiswaService::class)->ubahStatus($this->operator, $budi, ['status' => 'mutasi_keluar', 'tanggal_keluar' => '2026-11-26', 'keterangan_keluar' => 'Pindah sekolah']);
+        $halaman->callMountedAction();
+
+        $this->assertSame(['Siswa ini baru saja dinonaktifkan atau sudah masuk kelompok lain untuk mapel ini. Pilih siswa lain.'], $halaman->errors()->get('mountedActions.0.data.siswa_id'));
+        $this->assertSame(0, AnggotaKelompokMapelPilihan::query()->count());
     }
 
     public function test_members_are_added_one_by_one_and_several_at_once_with_a_report(): void

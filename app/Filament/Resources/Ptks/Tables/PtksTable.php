@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Ptks\Tables;
 
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PelanggaranAturanPengguna;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
@@ -94,7 +95,7 @@ class PtksTable
                             ->required(),
                         DatePicker::make('tanggal_keluar')
                             ->label('Tanggal')
-                            ->maxDate(fn (): string => now()->toDateString())
+                            ->maxDate(fn (): string => app(WaktuSekolah::class)->hariIni())
                             ->required(),
                         Textarea::make('keterangan_keluar')
                             ->label('Keterangan')

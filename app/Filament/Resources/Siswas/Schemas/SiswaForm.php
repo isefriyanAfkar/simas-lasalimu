@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Siswas\Schemas;
 use App\Domains\Foundation\Enums\Agama;
 use App\Domains\Foundation\Enums\JenisKelamin;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Resources\Siswas\Pages\EditSiswa;
 use App\Filament\Resources\Users\Schemas\UserForm;
@@ -90,7 +91,7 @@ class SiswaForm
                             ->maxLength(100),
                         DatePicker::make('tanggal_lahir')
                             ->label('Tanggal lahir')
-                            ->maxDate(fn (): string => now()->subDay()->toDateString()),
+                            ->maxDate(fn (): string => app(WaktuSekolah::class)->sekarang()->subDay()->toDateString()),
                         TextInput::make('no_hp')
                             ->label('Nomor HP')
                             ->helperText('Boleh ditulis 08…, 62…, atau +62…. Disimpan dalam format 62.')
@@ -105,7 +106,7 @@ class SiswaForm
                     ->schema([
                         DatePicker::make('tanggal_masuk')
                             ->label('Tanggal masuk')
-                            ->maxDate(fn (): string => now()->toDateString()),
+                            ->maxDate(fn (): string => app(WaktuSekolah::class)->hariIni()),
                         TextInput::make('asal_sekolah')
                             ->label('Asal sekolah')
                             ->maxLength(150),

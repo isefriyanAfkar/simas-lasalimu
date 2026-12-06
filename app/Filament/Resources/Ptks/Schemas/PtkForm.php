@@ -7,6 +7,7 @@ use App\Domains\Foundation\Enums\JenisKelamin;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\UserService;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Services\StatusKepegawaianService;
@@ -111,7 +112,7 @@ class PtkForm
                             ->maxLength(100),
                         DatePicker::make('tanggal_lahir')
                             ->label('Tanggal lahir')
-                            ->maxDate(fn (): string => now()->subDay()->toDateString()),
+                            ->maxDate(fn (): string => app(WaktuSekolah::class)->sekarang()->subDay()->toDateString()),
                         TextInput::make('no_hp')
                             ->label('Nomor HP')
                             ->helperText('Boleh ditulis 08…, 62…, atau +62…. Disimpan dalam format 62.')
@@ -133,6 +134,7 @@ class PtkForm
                             ->label('Status kepegawaian')
                             ->options(fn (?Ptk $record): array => app(StatusKepegawaianService::class)->opsiUntukDipilih($record?->status_kepegawaian_id))
                             ->helperText('Status yang sudah dinonaktifkan tidak bisa dipilih.')
+                            ->validationMessages(['in' => 'Status kepegawaian ini baru saja dinonaktifkan. Pilih status lain.'])
                             ->required(),
                         TextInput::make('gelar_depan')
                             ->label('Gelar depan')
@@ -162,7 +164,7 @@ class PtkForm
                             ->label('Tahun sertifikasi')
                             ->numeric()
                             ->minValue(1000)
-                            ->maxValue(fn (): int => now()->year)
+                            ->maxValue(fn (): int => app(WaktuSekolah::class)->sekarang()->year)
                             ->visible(fn (Get $get): bool => (bool) $get('sertifikasi')),
                     ]),
             ]);

@@ -106,7 +106,7 @@ class KelompokMapelPilihanServiceTest extends TestCase
     {
         $this->biologi->update(['status_aktif' => false]);
 
-        $this->assertValidationError('mata_pelajaran_id', 'Biologi sedang tidak aktif.', fn () => $this->service()->buat($this->operator, $this->data()));
+        $this->assertValidationError('mata_pelajaran_id', 'Biologi sedang tidak aktif. Pilih mata pelajaran lain.', fn () => $this->service()->buat($this->operator, $this->data()));
     }
 
     public function test_the_teacher_must_be_an_active_guru(): void

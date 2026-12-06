@@ -9,6 +9,7 @@ use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Filament\Resources\PenugasanMengajars\Schemas\PenugasanMengajarForm;
+use App\Filament\Support\PesanPilihan;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Schema;
@@ -52,6 +53,7 @@ class KelompokMapelPilihanForm
                 Select::make('ptk_id')
                     ->label('Guru')
                     ->options(fn (): array => PenugasanMengajarForm::opsiGuru())
+                    ->validationMessages(['in' => PesanPilihan::GURU])
                     ->searchable()
                     ->required(),
                 TextInput::make('jp')

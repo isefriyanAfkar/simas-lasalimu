@@ -140,6 +140,25 @@ class JadwalJamPelajaranPageTest extends TestCase
         $this->assertSame([Hari::Selasa, '2026-12-08', $reguler->getKey()], [$versi->hari, $versi->berlaku_mulai->toDateString(), $versi->pola_jam_id]);
     }
 
+    /**
+     * Pesan bawaan untuk pilihan apa pun yang hilang dari daftar (di sini
+     * pola jam yang dihapus pengguna lain selagi form terbuka).
+     */
+    public function test_pola_jam_yang_dihapus_saat_form_terbuka_memberi_pesan_bawaan_pilihan(): void
+    {
+        $this->actingAs($this->operator);
+        $reguler = $this->pola('Reguler', '07:15');
+
+        $halaman = Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->mountAction('aturJadwal')
+            ->fillForm(['hari' => '2', 'berlaku_mulai' => '2026-12-08', 'ada_pelajaran' => true, 'pola_jam_id' => $reguler->getKey()]);
+        app(PolaJamService::class)->hapus($this->operator, $reguler);
+        $halaman->callMountedAction();
+
+        $this->assertSame(['Pilihan ini baru saja berubah atau dihapus. Muat ulang halaman, lalu pilih lagi.'], $halaman->errors()->get('mountedActions.0.data.pola_jam_id'));
+        $this->assertSame(0, PolaJamMingguan::query()->count());
+    }
+
     public function test_atur_jadwal_starts_on_the_first_day_that_has_no_schedule_yet(): void
     {
         $this->actingAs($this->operator);

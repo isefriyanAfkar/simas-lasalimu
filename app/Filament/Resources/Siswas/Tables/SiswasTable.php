@@ -8,6 +8,7 @@ use App\Domains\Academic\Services\PenempatanRombelService;
 use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PelanggaranAturanPengguna;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Siswa;
@@ -122,7 +123,7 @@ class SiswasTable
                             ->required(),
                         DatePicker::make('tanggal_keluar')
                             ->label('Tanggal')
-                            ->maxDate(fn (): string => now()->toDateString())
+                            ->maxDate(fn (): string => app(WaktuSekolah::class)->hariIni())
                             ->required(),
                         Textarea::make('keterangan_keluar')
                             ->label('Keterangan')

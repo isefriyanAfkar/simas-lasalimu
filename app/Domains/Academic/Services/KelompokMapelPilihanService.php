@@ -553,7 +553,7 @@ class KelompokMapelPilihanService
             if ($periksaMapel && ! $validator->errors()->has('mata_pelajaran_id')) {
                 $galat = match (true) {
                     $mapel === null => 'Pilih mata pelajaran.',
-                    ! $mapel->status_aktif => "{$mapel->nama} sedang tidak aktif.",
+                    ! $mapel->status_aktif => "{$mapel->nama} sedang tidak aktif. Pilih mata pelajaran lain.",
                     $mapel->jenis !== JenisMapel::Pilihan => "{$mapel->nama} bukan mapel pilihan. Ubah jenisnya di menu Mata Pelajaran kalau memang mapel pilihan.",
                     default => null,
                 };

@@ -13,6 +13,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
+use App\Domains\People\Services\PtkService;
 use App\Filament\Resources\Rombels\Pages\EditRombel;
 use App\Filament\Resources\Rombels\RelationManagers\WaliKelasRelationManager;
 use Database\Seeders\PeranDanIzinSeeder;
@@ -103,6 +104,44 @@ class WaliKelasRelationManagerTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame('2026-11-25', $wali->fresh()->tanggal_selesai?->toDateString());
+    }
+
+    public function test_tanggal_bawaan_ganti_dan_akhiri_adalah_tanggal_sekolah(): void
+    {
+        $this->actingAs($this->operator);
+        $wali = app(WaliKelasService::class)->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->hafida->id, 'tanggal_mulai' => '2026-07-13']);
+
+        $this->diJamSekolahWita('2026-12-07 06:30:00', fn () => $this->relationManager()
+            ->mountAction(TestAction::make('ganti')->table())
+            ->assertActionDataSet(['tanggal' => '2026-12-07']));
+
+        $this->diJamSekolahWita('2026-12-07 06:30:00', fn () => $this->relationManager()
+            ->mountAction(TestAction::make('akhiri')->table($wali))
+            ->assertActionDataSet(['tanggal_selesai' => '2026-12-07']));
+    }
+
+    public function test_guru_yang_dinonaktifkan_saat_form_terbuka_memberi_pesan_yang_jelas(): void
+    {
+        $this->actingAs($this->operator);
+        $keluar = ['status' => 'mutasi', 'tanggal_keluar' => '2026-11-26', 'keterangan_keluar' => 'Mutasi'];
+
+        $halaman = $this->relationManager()
+            ->mountAction(TestAction::make('tetapkan')->table())
+            ->fillForm(['ptk_id' => $this->darto->id, 'tanggal_mulai' => '2026-07-13']);
+        app(PtkService::class)->ubahStatus($this->operator, $this->darto, $keluar);
+        $halaman->callMountedAction();
+        $this->assertSame(['Guru ini baru saja dinonaktifkan. Pilih guru lain.'], $halaman->errors()->get('mountedActions.0.data.ptk_id'));
+
+        app(WaliKelasService::class)->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->hafida->id, 'tanggal_mulai' => '2026-07-13']);
+        $baru = Ptk::factory()->for(User::factory()->state(['name' => 'Rina']))->create();
+        $halaman = $this->relationManager()
+            ->mountAction(TestAction::make('ganti')->table())
+            ->fillForm(['ptk_id' => $baru->id, 'tanggal' => '2026-11-26', 'catatan' => 'Mutasi']);
+        app(PtkService::class)->ubahStatus($this->operator, $baru, $keluar);
+        $halaman->callMountedAction();
+        $this->assertSame(['Guru ini baru saja dinonaktifkan. Pilih guru lain.'], $halaman->errors()->get('mountedActions.0.data.ptk_id'));
+
+        $this->assertSame(1, WaliKelas::query()->count());
     }
 
     public function test_a_homeroom_teacher_who_is_no_longer_active_shows_a_warning(): void

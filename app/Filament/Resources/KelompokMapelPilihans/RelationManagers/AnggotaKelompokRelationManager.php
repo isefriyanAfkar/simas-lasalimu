@@ -99,6 +99,7 @@ class AnggotaKelompokRelationManager extends RelationManager
                         Select::make('siswa_id')
                             ->label('Siswa')
                             ->options(fn (): array => app(KelompokMapelPilihanService::class)->opsiSiswa($this->kelompok()))
+                            ->validationMessages(['in' => 'Siswa ini baru saja dinonaktifkan atau sudah masuk kelompok lain untuk mapel ini. Pilih siswa lain.'])
                             ->searchable()
                             ->live()
                             ->required(),

@@ -234,6 +234,20 @@ class PtkResourceTest extends TestCase
             ->assertFormFieldExists('status_kepegawaian_id', fn (Select $field): bool => array_values($field->getOptions()) === ['PNS', 'PPPK', 'PTT', 'GTBPNS']);
     }
 
+    public function test_status_kepegawaian_yang_dinonaktifkan_saat_form_terbuka_memberi_pesan_yang_jelas(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin);
+        $gtt = StatusKepegawaian::query()->where('nama', 'GTT')->sole();
+
+        $halaman = Livewire::test(CreatePtk::class)->fillForm(['status_kepegawaian_id' => $gtt->id]);
+        app(StatusKepegawaianService::class)->deactivate($superAdmin, $gtt);
+        $halaman->call('create');
+
+        $this->assertSame(['Status kepegawaian ini baru saja dinonaktifkan. Pilih status lain.'], $halaman->errors()->get('data.status_kepegawaian_id'));
+        $this->assertSame(0, Ptk::query()->count());
+    }
+
     public function test_edit_form_is_filled_from_the_account_and_saves_both(): void
     {
         $this->actingAs(User::factory()->operator()->create());

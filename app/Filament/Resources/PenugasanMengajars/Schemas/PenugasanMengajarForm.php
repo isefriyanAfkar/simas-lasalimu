@@ -11,6 +11,7 @@ use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
+use App\Filament\Support\PesanPilihan;
 use Closure;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Repeater;
@@ -60,12 +61,14 @@ class PenugasanMengajarForm
                         Select::make('mata_pelajaran_id')
                             ->label('Mata pelajaran')
                             ->options(fn (): array => self::opsiMapel())
+                            ->validationMessages(['in' => 'Mata pelajaran ini baru saja dinonaktifkan atau diubah menjadi mapel pilihan. Pilih mata pelajaran lain.'])
                             ->searchable()
                             ->live()
                             ->required(),
                         Select::make('ptk_id')
                             ->label('Guru')
                             ->options(fn (): array => self::opsiGuru())
+                            ->validationMessages(['in' => PesanPilihan::GURU])
                             ->searchable()
                             ->live()
                             ->required(),

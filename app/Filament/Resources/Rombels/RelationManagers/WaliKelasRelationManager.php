@@ -7,8 +7,10 @@ use App\Domains\Academic\Models\WaliKelas;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\WaliKelasService;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Filament\Resources\PenugasanMengajars\Schemas\PenugasanMengajarForm;
 use App\Filament\Support\GalatValidasi;
+use App\Filament\Support\PesanPilihan;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -80,7 +82,7 @@ class WaliKelasRelationManager extends RelationManager
                     ->visible(fn (): bool => $this->bolehUbah() && app(WaliKelasService::class)->waliAktif($this->rombel()) === null)
                     ->fillForm(fn (): array => ['tanggal_mulai' => $this->rombel()->tahunAjaran->tanggal_mulai->toDateString()])
                     ->schema([
-                        Select::make('ptk_id')->label('Guru')->options(fn (): array => PenugasanMengajarForm::opsiGuru())->searchable()->required(),
+                        Select::make('ptk_id')->label('Guru')->options(fn (): array => PenugasanMengajarForm::opsiGuru())->validationMessages(['in' => PesanPilihan::GURU])->searchable()->required(),
                         DatePicker::make('tanggal_mulai')->label('Mulai')->required(),
                     ])
                     ->action(function (array $data, Action $action): void {
@@ -102,9 +104,9 @@ class WaliKelasRelationManager extends RelationManager
                     ->authorize(fn (): bool => $this->bolehUbah())
                     ->visible(fn (): bool => $this->bolehUbah() && app(WaliKelasService::class)->waliAktif($this->rombel()) !== null)
                     ->modalDescription('Wali kelas sekarang diakhiri dan wali kelas baru dimulai pada tanggal yang sama. Riwayatnya tetap tercatat.')
-                    ->fillForm(fn (): array => ['tanggal' => today()->toDateString()])
+                    ->fillForm(fn (): array => ['tanggal' => app(WaktuSekolah::class)->hariIni()])
                     ->schema([
-                        Select::make('ptk_id')->label('Wali kelas baru')->options(fn (): array => PenugasanMengajarForm::opsiGuru())->searchable()->required(),
+                        Select::make('ptk_id')->label('Wali kelas baru')->options(fn (): array => PenugasanMengajarForm::opsiGuru())->validationMessages(['in' => PesanPilihan::GURU])->searchable()->required(),
                         DatePicker::make('tanggal')->label('Tanggal ganti')->required(),
                         Textarea::make('catatan')->label('Alasan')->helperText('Misalnya: wali lama mutasi.')->maxLength(500)->required(),
                     ])
@@ -129,7 +131,7 @@ class WaliKelasRelationManager extends RelationManager
                     ->color('warning')
                     ->authorize(fn (): bool => $this->bolehUbah())
                     ->visible(fn (WaliKelas $record): bool => $this->bolehUbah() && $record->tanggal_selesai === null)
-                    ->fillForm(fn (): array => ['tanggal_selesai' => today()->toDateString()])
+                    ->fillForm(fn (): array => ['tanggal_selesai' => app(WaktuSekolah::class)->hariIni()])
                     ->schema([
                         DatePicker::make('tanggal_selesai')->label('Tanggal selesai')->required(),
                         Textarea::make('catatan')->label('Alasan')->maxLength(500)->required(),

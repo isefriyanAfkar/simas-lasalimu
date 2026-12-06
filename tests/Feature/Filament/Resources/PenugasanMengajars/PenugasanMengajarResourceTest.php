@@ -10,10 +10,12 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Models\VersiRoster;
+use App\Domains\Academic\Services\MataPelajaranService;
 use App\Domains\Academic\Services\TahunAjaranService;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
+use App\Domains\People\Services\PtkService;
 use App\Filament\Resources\PenugasanMengajars\Pages\CreatePenugasanMengajar;
 use App\Filament\Resources\PenugasanMengajars\Pages\ListPenugasanMengajars;
 use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
@@ -126,6 +128,46 @@ class PenugasanMengajarResourceTest extends TestCase
                 ->assertHasNoFormErrors();
 
             $this->assertSame([3, 4], PenugasanMengajar::query()->orderBy('jp')->pluck('jp')->all());
+        } finally {
+            $undo();
+        }
+    }
+
+    public function test_mapel_yang_dinonaktifkan_saat_form_terbuka_memberi_pesan_yang_jelas(): void
+    {
+        $undo = Repeater::fake();
+
+        try {
+            $operator = User::factory()->operator()->create();
+            $this->actingAs($operator);
+
+            $halaman = Livewire::test(CreatePenugasanMengajar::class)
+                ->fillForm(['rombel_id' => $this->xa->id, 'baris' => [['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $this->hafida->id, 'jp' => 4]]]);
+            app(MataPelajaranService::class)->deactivate($operator, $this->matematika);
+            $halaman->call('create');
+
+            $this->assertSame(['Mata pelajaran ini baru saja dinonaktifkan atau diubah menjadi mapel pilihan. Pilih mata pelajaran lain.'], $halaman->errors()->get('data.baris.0.mata_pelajaran_id'));
+            $this->assertSame(0, PenugasanMengajar::query()->count());
+        } finally {
+            $undo();
+        }
+    }
+
+    public function test_guru_yang_dinonaktifkan_saat_form_terbuka_memberi_pesan_yang_jelas(): void
+    {
+        $undo = Repeater::fake();
+
+        try {
+            $operator = User::factory()->operator()->create();
+            $this->actingAs($operator);
+
+            $halaman = Livewire::test(CreatePenugasanMengajar::class)
+                ->fillForm(['rombel_id' => $this->xa->id, 'baris' => [['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $this->hafida->id, 'jp' => 4]]]);
+            app(PtkService::class)->ubahStatus($operator, $this->hafida, ['status' => 'mutasi', 'tanggal_keluar' => '2026-11-26', 'keterangan_keluar' => 'Mutasi']);
+            $halaman->call('create');
+
+            $this->assertSame(['Guru ini baru saja dinonaktifkan. Pilih guru lain.'], $halaman->errors()->get('data.baris.0.ptk_id'));
+            $this->assertSame(0, PenugasanMengajar::query()->count());
         } finally {
             $undo();
         }

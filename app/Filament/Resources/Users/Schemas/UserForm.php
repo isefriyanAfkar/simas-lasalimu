@@ -6,6 +6,7 @@ use App\Domains\Foundation\Enums\Agama;
 use App\Domains\Foundation\Enums\JenisKelamin;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\UserService;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Filament\Resources\Users\Pages\EditUser;
 use Closure;
 use Filament\Facades\Filament;
@@ -96,7 +97,7 @@ class UserForm
                             ->maxLength(100),
                         DatePicker::make('tanggal_lahir')
                             ->label('Tanggal lahir')
-                            ->maxDate(fn (): string => now()->subDay()->toDateString()),
+                            ->maxDate(fn (): string => app(WaktuSekolah::class)->sekarang()->subDay()->toDateString()),
                         TextInput::make('no_hp')
                             ->label('Nomor HP')
                             ->helperText('Boleh ditulis 08…, 62…, atau +62…. Disimpan dalam format 62.')
