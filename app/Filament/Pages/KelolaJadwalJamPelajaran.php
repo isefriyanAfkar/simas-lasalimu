@@ -193,13 +193,16 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                     ->modalDescription('Versi terjadwal ini dihapus; jadwal yang berlaku sekarang tetap dipakai.')
                     ->authorize('update')
                     ->visible(fn (PolaJamMingguan $record): bool => $this->status($record) === 'Terjadwal')
-                    ->action(function (PolaJamMingguan $record): void {
+                    ->schema(fn (PolaJamMingguan $record): array => self::isianBatal(app(PolaJamMingguanService::class)->peringatanBatal($record)))
+                    ->action(function (PolaJamMingguan $record, array $data, Action $action): void {
                         try {
-                            app(PolaJamMingguanService::class)->batalkan($this->pelaku(), $record);
+                            app(PolaJamMingguanService::class)->batalkan($this->pelaku(), $record, (bool) ($data['konfirmasi'] ?? false));
                         } catch (PelanggaranAturanAkademik $exception) {
                             Notification::make()->danger()->title($exception->getMessage())->send();
 
                             return;
+                        } catch (ValidationException $exception) {
+                            throw GalatValidasi::prefix($exception, 'mountedActions.'.($action->getNestingIndex() ?? 0).'.data');
                         }
 
                         $this->idVersiBerlaku = null;
@@ -207,6 +210,28 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                         Notification::make()->success()->title("Jadwal jam pelajaran {$record->hari->label()} mulai {$record->berlaku_mulai->toDateString()} dibatalkan")->send();
                     }),
             ]);
+    }
+
+    /**
+     * Jam roster yang hilang kalau versi dibatalkan
+     * (PolaJamMingguanService::peringatanBatal), dengan kotak konfirmasi.
+     * Kosong kalau tidak ada yang hilang.
+     *
+     * @param  list<string>  $peringatan
+     * @return list<Text|Checkbox>
+     */
+    private static function isianBatal(array $peringatan): array
+    {
+        if ($peringatan === []) {
+            return [];
+        }
+
+        return [
+            Text::make(new HtmlString(implode('<br>', array_map(e(...), $peringatan)))),
+            Checkbox::make('konfirmasi')
+                ->label('Saya paham, batalkan walaupun jam roster itu hilang')
+                ->accepted(),
+        ];
     }
 
     /**

@@ -39,8 +39,15 @@ class JadwalJamPelajaranPageTest extends TestCase
     /**
      * Batas query satu pembaruan form jadwal mingguan yang menampilkan
      * peringatan jam roster yang hilang.
+     *
+     * Riwayat angka, supaya yang menaikkan berikutnya tahu apa yang sudah
+     * dijelaskan:
+     * - 60: semula; terukur 57 sesudah peringatan disimpan per isian.
+     * - 70: peringatan juga membaca tanggal libur dan periode khusus, 2 query
+     *   per pembaruan isian (JamPelajaran::tanggalBukanMingguan). Test ini
+     *   mengisi 4 isian, jadi terukur 57 + 8 = 65.
      */
-    private const int BATAS_QUERY_JADWAL = 60;
+    private const int BATAS_QUERY_JADWAL = 70;
 
     private User $operator;
 
@@ -297,6 +304,38 @@ class JadwalJamPelajaranPageTest extends TestCase
 
         Livewire::test(KelolaJadwalJamPelajaran::class)
             ->callAction(TestAction::make('batalkan')->table($terjadwal))
+            ->assertNotified('Jadwal jam pelajaran Senin mulai 2026-12-14 dibatalkan');
+
+        $this->assertNull($terjadwal->fresh());
+    }
+
+    public function test_roster_hours_a_cancellation_drops_are_shown_and_must_be_confirmed(): void
+    {
+        $this->actingAs($this->operator);
+        $tahunAjaran = app(TahunAjaranService::class)->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
+        app(TahunAjaranService::class)->activate(User::factory()->superAdmin()->create(), $tahunAjaran);
+        $ganjil = $tahunAjaran->semester()->where('jenis', 'ganjil')->sole();
+        $xa = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
+        $penugasan = PenugasanMengajar::factory()->create([
+            'semester_id' => $ganjil->id,
+            'rombel_id' => $xa->id,
+            'mata_pelajaran_id' => MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika'])->id,
+        ]);
+        $terjadwal = $this->versi(Hari::Senin, '2026-12-14', $this->pola('Satu jam', '07:15'));
+        $versi = VersiRoster::factory()->terbit('2026-12-14')->create(['semester_id' => $ganjil->id]);
+        EntriRoster::factory()->create(['versi_roster_id' => $versi->id, 'hari' => Hari::Senin, 'jam_ke' => 1, 'penugasan_mengajar_id' => $penugasan->id]);
+
+        $halaman = Livewire::test(KelolaJadwalJamPelajaran::class)
+            ->mountAction(TestAction::make('batalkan')->table($terjadwal))
+            ->assertMountedActionModalSee('Roster: Senin jam ke-1 (X-A Matematika) tidak ada mulai 2026-12-14.')
+            ->callMountedAction()
+            ->assertHasFormErrors(['konfirmasi']);
+
+        $this->assertNotNull($terjadwal->fresh());
+
+        $halaman->setActionData(['konfirmasi' => true])
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
             ->assertNotified('Jadwal jam pelajaran Senin mulai 2026-12-14 dibatalkan');
 
         $this->assertNull($terjadwal->fresh());

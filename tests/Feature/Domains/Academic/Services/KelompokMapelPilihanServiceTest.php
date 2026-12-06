@@ -99,7 +99,14 @@ class KelompokMapelPilihanServiceTest extends TestCase
     {
         $matematika = MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
 
-        $this->assertValidationError('mata_pelajaran_id', 'MTK Matematika bukan mapel pilihan. Ubah jenisnya di menu Mata Pelajaran kalau memang mapel pilihan.', fn () => $this->service()->buat($this->operator, $this->data(['mata_pelajaran_id' => $matematika->id])));
+        $this->assertValidationError('mata_pelajaran_id', 'Matematika bukan mapel pilihan. Ubah jenisnya di menu Mata Pelajaran kalau memang mapel pilihan.', fn () => $this->service()->buat($this->operator, $this->data(['mata_pelajaran_id' => $matematika->id])));
+    }
+
+    public function test_a_subject_that_is_not_active_has_no_new_groups(): void
+    {
+        $this->biologi->update(['status_aktif' => false]);
+
+        $this->assertValidationError('mata_pelajaran_id', 'Biologi sedang tidak aktif.', fn () => $this->service()->buat($this->operator, $this->data()));
     }
 
     public function test_the_teacher_must_be_an_active_guru(): void
@@ -120,7 +127,7 @@ class KelompokMapelPilihanServiceTest extends TestCase
     {
         $this->service()->buat($this->operator, $this->data(['nama' => 'BIO 1']));
 
-        $this->assertValidationError('nama', 'Kelompok BIO 1 sudah ada untuk BIO Biologi di semester ini.', fn () => $this->service()->buat($this->operator, $this->data(['nama' => 'bio 1'])));
+        $this->assertValidationError('nama', 'Kelompok BIO 1 sudah ada untuk Biologi di semester ini.', fn () => $this->service()->buat($this->operator, $this->data(['nama' => 'bio 1'])));
 
         $this->service()->buat($this->operator, $this->data(['nama' => 'BIO 1', 'mata_pelajaran_id' => $this->kimia->id]));
         $this->assertSame(2, KelompokMapelPilihan::query()->count());
@@ -249,7 +256,7 @@ class KelompokMapelPilihanServiceTest extends TestCase
             $this->service()->tambahAnggota($this->operator, $bio2, $budi);
             $this->fail('A student joined two groups of one subject.');
         } catch (PelanggaranAturanAkademik $exception) {
-            $this->assertSame('Budi sudah di kelompok BIO 1 untuk BIO Biologi.', $exception->getMessage());
+            $this->assertSame('Budi sudah di kelompok BIO 1 untuk Biologi.', $exception->getMessage());
         }
 
         $this->service()->tambahAnggota($this->operator, $kim1, $budi);
@@ -456,7 +463,7 @@ class KelompokMapelPilihanServiceTest extends TestCase
     {
         $this->service()->buat($this->operator, $this->data());
 
-        $this->assertValidationError('jenis', 'BIO Biologi dipakai oleh 1 kelompok mapel pilihan, jadi harus tetap berjenis pilihan.', fn () => app(MataPelajaranService::class)->update($this->biologi, ['kode' => 'BIO', 'nama' => 'Biologi', 'jenis' => 'umum']));
+        $this->assertValidationError('jenis', 'Biologi dipakai oleh 1 kelompok mapel pilihan, jadi harus tetap berjenis pilihan.', fn () => app(MataPelajaranService::class)->update($this->biologi, ['kode' => 'BIO', 'nama' => 'Biologi', 'jenis' => 'umum']));
         $this->assertSame('pilihan', $this->biologi->fresh()->jenis->value);
     }
 

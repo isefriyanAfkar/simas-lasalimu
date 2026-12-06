@@ -170,6 +170,15 @@ class JadwalPelajaran
     }
 
     /**
+     * Tanggal terakhir yang mungkin punya roster: hari terakhir semester yang
+     * paling akhir (Y-m-d), atau '' kalau belum ada semester.
+     */
+    public function akhirRoster(): string
+    {
+        return substr((string) Semester::query()->max('tanggal_selesai'), 0, 10);
+    }
+
+    /**
      * Jam roster yang tidak punya jam pelajaran: untuk setiap tanggal dari
      * $dari sampai $sampai (null: sampai hari terakhir semester yang paling
      * akhir), entri hari itu dari versi yang berlaku pada tanggal itu yang
@@ -182,7 +191,7 @@ class JadwalPelajaran
      */
     public function jamHilang(string $dari, ?string $sampai, Closure $jumlahJam): array
     {
-        $sampai ??= substr((string) Semester::query()->max('tanggal_selesai'), 0, 10);
+        $sampai ??= $this->akhirRoster();
 
         if ($sampai === '' || $dari > $sampai) {
             return [];

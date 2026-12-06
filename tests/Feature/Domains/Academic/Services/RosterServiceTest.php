@@ -555,6 +555,32 @@ class RosterServiceTest extends TestCase
         $this->assertSame($peringatan, Activity::query()->where('event', 'roster_diterbitkan')->sole()->getProperty('peringatan'));
     }
 
+    /**
+     * Minggu pertama diperiksa keras (lihat di atas). Jadwal mingguan yang
+     * sudah dijadwalkan berubah sesudahnya diperingatkan: Senin memakai pola
+     * Pendek (3 jam) mulai 21 Desember, jadi jam ke-5 dan ke-6 roster hilang
+     * mulai tanggal itu.
+     */
+    public function test_a_later_scheduled_weekly_change_that_drops_roster_hours_needs_a_confirmation(): void
+    {
+        $pendek = app(PolaJamService::class)->buat($this->operator, ['nama' => 'Pendek', 'slot' => [
+            ['jenis' => 'pelajaran', 'mulai' => '07:00', 'selesai' => '07:30'],
+            ['jenis' => 'pelajaran', 'mulai' => '07:30', 'selesai' => '08:00'],
+            ['jenis' => 'pelajaran', 'mulai' => '08:00', 'selesai' => '08:30'],
+        ]]);
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-12-21', 'pola_jam_id' => $pendek->id]);
+        $penugasan = $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 2);
+        $draf = $this->draf($this->ganjil, [[Hari::Senin, 5, $penugasan], [Hari::Senin, 6, $penugasan]]);
+        $peringatan = ['Roster: Senin jam ke-5 dan ke-6 (X-A Matematika) tidak ada mulai 2026-12-21.'];
+
+        $this->assertSame(['galat' => [], 'peringatan' => $peringatan], $this->service()->pratinjauTerbit($draf, '2026-12-14'));
+        $this->assertValidasi('konfirmasi', $peringatan, fn () => $this->service()->terbitkan($this->operator, $draf, ['berlaku_mulai' => '2026-12-14']));
+
+        $this->service()->terbitkan($this->operator, $draf, ['berlaku_mulai' => '2026-12-14', 'konfirmasi' => true]);
+
+        $this->assertSame(StatusVersiRoster::Terbit, $draf->fresh()->status);
+    }
+
     public function test_a_scheduled_version_is_cancelled_and_logged(): void
     {
         $penugasan = $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 1);
@@ -809,6 +835,23 @@ class RosterServiceTest extends TestCase
             $nanti->id => 'Terjadwal',
             $draf->id => 'Draf',
         ], $this->service()->statusVersi($this->ganjil));
+    }
+
+    /**
+     * Daftar versi untuk layar: versi semester itu saja, urut tanggal
+     * berlaku dengan draf terakhir, masing-masing dengan jumlah jamnya.
+     */
+    public function test_the_versions_of_a_semester_are_listed_by_date_with_their_hours(): void
+    {
+        $penugasan = $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 2);
+        $nanti = $this->terbit($this->ganjil, '2026-12-14', [[Hari::Senin, 1, $penugasan]]);
+        $berlaku = $this->terbit($this->ganjil, '2026-12-07', [[Hari::Senin, 1, $penugasan], [Hari::Selasa, 1, $penugasan]]);
+        $draf = VersiRoster::factory()->create(['semester_id' => $this->ganjil->id]);
+        VersiRoster::factory()->terbit('2027-01-04')->create(['semester_id' => $this->genap->id]);
+
+        $daftar = $this->service()->daftarVersi($this->ganjil)->get();
+
+        $this->assertSame([[$berlaku->id, 2], [$nanti->id, 1], [$draf->id, 0]], $daftar->map(fn (VersiRoster $versi): array => [$versi->id, (int) $versi->getAttribute('entri_count')])->all());
     }
 
     public function test_every_version_of_an_ended_semester_has_passed(): void

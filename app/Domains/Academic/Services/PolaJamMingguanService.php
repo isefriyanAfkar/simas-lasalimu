@@ -56,7 +56,10 @@ use Illuminate\Validation\ValidationException;
  * tanggal paling awal sebuah perubahan boleh berlaku, arti "mulai" yang sama
  * dengan ubah. Versi bertanggal hari ini hanya dihapus selama pola yang
  * kembali berlaku hari ini juga belum dimulai. Versi yang sudah dihapus
- * ditolak dengan "Jadwal ini sudah dibatalkan.".
+ * ditolak dengan "Jadwal ini sudah dibatalkan.". Kalau pola yang kembali
+ * berlaku menghilangkan jam roster, pembatalan ditolak di konfirmasi dengan
+ * baris yang sama seperti ubah (peringatanBatal untuk form). Tanggal libur
+ * dan periode khusus tidak dihitung di kedua peringatan.
  *
  * Kunci, dengan urutan ini: pola (kunci baca), lalu semua versi hari itu
  * (kunci tulis), urutan yang sama dengan PolaJamService (pola, lalu hitungan
@@ -215,13 +218,17 @@ class PolaJamMingguanService
     }
 
     /**
-     * Remove a version that has not started.
+     * Remove a version that has not started. Kalau jam roster hilang karena
+     * pola versi sebelumnya kembali berlaku (peringatanBatal), ditolak di
+     * konfirmasi sampai dikirim lagi dengan $konfirmasi true; peringatan yang
+     * dikonfirmasi ikut dicatat.
      *
      * @throws PelanggaranAturanAkademik
+     * @throws ValidationException
      */
-    public function batalkan(User $pelaku, PolaJamMingguan $versi): void
+    public function batalkan(User $pelaku, PolaJamMingguan $versi, bool $konfirmasi = false): void
     {
-        DB::transaction(function () use ($pelaku, $versi): void {
+        DB::transaction(function () use ($pelaku, $versi, $konfirmasi): void {
             $terkunci = PolaJamMingguan::query()->with('polaJam')->lockForUpdate()->find($versi->getKey());
 
             if ($terkunci === null) {
@@ -232,12 +239,7 @@ class PolaJamMingguanService
                 throw PelanggaranAturanAkademik::jadwalJamPelajaranSudahBerlaku();
             }
 
-            $sebelumnya = PolaJamMingguan::query()
-                ->with('polaJam')
-                ->where('hari', $terkunci->hari->value)
-                ->whereDate('berlaku_mulai', '<', $terkunci->berlaku_mulai->toDateString())
-                ->orderByDesc('berlaku_mulai')
-                ->first();
+            $sebelumnya = $this->sebelumnya($terkunci);
 
             $dariHariIni = $terkunci->berlaku_mulai->toDateString() === $this->waktuSekolah->hariIni();
 
@@ -245,7 +247,13 @@ class PolaJamMingguanService
                 throw PelanggaranAturanAkademik::hariIniSudahBerjalan();
             }
 
-            $this->catat($pelaku, $terkunci, AksiAkademik::JamPelajaranDibatalkan, [], ['pola' => self::namaPola($terkunci->polaJam)]);
+            $peringatan = $this->peringatanUntuk($terkunci->hari, $terkunci->berlaku_mulai->toDateString(), $sebelumnya?->polaJam);
+
+            if ($peringatan !== [] && ! $konfirmasi) {
+                throw ValidationException::withMessages(['konfirmasi' => $peringatan]);
+            }
+
+            $this->catat($pelaku, $terkunci, AksiAkademik::JamPelajaranDibatalkan, [], ['pola' => self::namaPola($terkunci->polaJam)], $peringatan);
             $terkunci->delete();
         });
     }
@@ -295,9 +303,36 @@ class PolaJamMingguanService
     }
 
     /**
+     * Baris peringatan untuk form batal: jam roster yang hilang kalau $versi
+     * dibatalkan, yaitu kalau pola versi sebelumnya hari itu kembali berlaku
+     * mulai tanggal $versi. Sama dengan yang ditolak batalkan.
+     *
+     * @return list<string>
+     */
+    public function peringatanBatal(PolaJamMingguan $versi): array
+    {
+        return $this->peringatanUntuk($versi->hari, $versi->berlaku_mulai->toDateString(), $this->sebelumnya($versi)?->polaJam);
+    }
+
+    /**
+     * Versi hari yang sama tepat sebelum $versi, beserta polanya.
+     */
+    private function sebelumnya(PolaJamMingguan $versi): ?PolaJamMingguan
+    {
+        return PolaJamMingguan::query()
+            ->with('polaJam')
+            ->where('hari', $versi->hari->value)
+            ->whereDate('berlaku_mulai', '<', $versi->berlaku_mulai->toDateString())
+            ->orderByDesc('berlaku_mulai')
+            ->first();
+    }
+
+    /**
      * Jam roster hari $hari yang lebih besar dari jumlah jam pelajaran
      * $polaJam, dari $berlakuMulai sampai sehari sebelum versi berikutnya
      * hari itu (tanpa versi berikutnya: sampai akhir semester terakhir).
+     * Tanggal yang jamnya tidak diambil dari jadwal mingguan (libur atau
+     * periode khusus) tidak dihitung, karena pola baru tidak berlaku di sana.
      *
      * @return list<string>
      */
@@ -308,12 +343,13 @@ class PolaJamMingguanService
             ->whereDate('berlaku_mulai', '>', $berlakuMulai)
             ->orderBy('berlaku_mulai')
             ->first();
-        $sampai = $berikut === null ? null : CarbonImmutable::parse($berikut->berlaku_mulai->toDateString())->subDay()->toDateString();
+        $sampai = $berikut === null ? $this->jadwalPelajaran->akhirRoster() : CarbonImmutable::parse($berikut->berlaku_mulai->toDateString())->subDay()->toDateString();
         $jumlah = $polaJam === null ? 0 : JamPelajaran::jumlahPelajaran($polaJam);
+        $bukanMingguan = $this->jamPelajaran->tanggalBukanMingguan($berlakuMulai, $sampai);
 
         return array_map(
             fn (string $baris): string => "Roster: {$baris} tidak ada mulai {$berlakuMulai}.",
-            $this->jadwalPelajaran->jamHilang($berlakuMulai, $sampai, fn (string $tanggal): int => Hari::dari($tanggal) === $hari ? $jumlah : PHP_INT_MAX),
+            $this->jadwalPelajaran->jamHilang($berlakuMulai, $sampai, fn (string $tanggal): int => Hari::dari($tanggal) === $hari && ! isset($bukanMingguan[$tanggal]) ? $jumlah : PHP_INT_MAX),
         );
     }
 

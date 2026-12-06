@@ -186,7 +186,7 @@ class MataPelajaranService
             $jumlahKelompok = KelompokMapelPilihan::query()->where('mata_pelajaran_id', $mataPelajaran->getKey())->sharedLock()->count();
 
             if ($jumlahKelompok > 0) {
-                throw ValidationException::withMessages(['jenis' => "{$mataPelajaran->kode} {$mataPelajaran->nama} dipakai oleh {$jumlahKelompok} kelompok mapel pilihan, jadi harus tetap berjenis pilihan."]);
+                throw ValidationException::withMessages(['jenis' => "{$mataPelajaran->nama} dipakai oleh {$jumlahKelompok} kelompok mapel pilihan, jadi harus tetap berjenis pilihan."]);
             }
 
             return;
@@ -199,7 +199,7 @@ class MataPelajaranService
         $jumlah = PenugasanMengajar::query()->where('mata_pelajaran_id', $mataPelajaran->getKey())->sharedLock()->count();
 
         if ($jumlah > 0) {
-            throw ValidationException::withMessages(['jenis' => "{$mataPelajaran->kode} {$mataPelajaran->nama} dipakai oleh {$jumlah} penugasan mengajar per rombel, jadi tidak bisa dijadikan mapel pilihan."]);
+            throw ValidationException::withMessages(['jenis' => "{$mataPelajaran->nama} dipakai oleh {$jumlah} penugasan mengajar per rombel, jadi tidak bisa dijadikan mapel pilihan."]);
         }
     }
 

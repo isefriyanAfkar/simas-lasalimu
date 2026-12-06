@@ -89,6 +89,38 @@ class JamPelajaran
         return $hasil;
     }
 
+    /**
+     * Tanggal dari $dari sampai $sampai yang jam pelajarannya tidak diambil
+     * dari jadwal mingguan, dengan urutan yang sama seperti untuk: hari libur
+     * dan tanggal di dalam periode khusus. Dua query, tanpa pola dan slot,
+     * untuk pemeriksaan yang hanya perlu tahu apakah jadwal mingguan berlaku.
+     *
+     * @return array<string, true> tanggal Y-m-d => true
+     */
+    public function tanggalBukanMingguan(string $dari, string $sampai): array
+    {
+        if ($dari > $sampai) {
+            return [];
+        }
+
+        $hasil = array_map(fn (): bool => true, $this->hariLibur->liburAntara($dari, $sampai));
+
+        $periode = PeriodeKhusus::query()
+            ->whereDate('tanggal_mulai', '<=', $sampai)
+            ->whereDate('tanggal_selesai', '>=', $dari)
+            ->get(['id', 'tanggal_mulai', 'tanggal_selesai']);
+
+        foreach ($periode as $satu) {
+            $selesai = min($satu->tanggal_selesai->toDateString(), $sampai);
+
+            for ($hari = CarbonImmutable::parse(max($satu->tanggal_mulai->toDateString(), $dari)); $hari->toDateString() <= $selesai; $hari = $hari->addDay()) {
+                $hasil[$hari->toDateString()] = true;
+            }
+        }
+
+        return $hasil;
+    }
+
     private function hariPelajaran(string $tanggal, ?string $libur, ?PeriodeKhusus $periode, ?PolaJamMingguan $versi): HariPelajaran
     {
         if ($libur !== null) {

@@ -23,7 +23,9 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -160,6 +162,29 @@ class RosterPelajaranPageTest extends TestCase
             ->filterTable('semester_id', $this->genap->id)
             ->assertCanSeeTableRecords([$genap])
             ->assertCanNotSeeTableRecords([$berlaku, $terjadwal, $draf]);
+    }
+
+    /**
+     * Semester pilihan dibaca sekali per permintaan, berapa pun versi dan
+     * kolom yang menanyakannya.
+     */
+    public function test_the_chosen_semester_is_read_once_per_request(): void
+    {
+        $this->actingAs($this->operator);
+        $penugasan = $this->penugasan($this->xa, jp: 2);
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $penugasan]]);
+        $this->versi($this->ganjil, '2026-12-14', [[Hari::Senin, 2, $penugasan]], disalinDari: $berlaku);
+        $this->versi($this->ganjil, null, []);
+        $baca = 0;
+        DB::listen(function (QueryExecuted $query) use (&$baca): void {
+            if (str_starts_with($query->sql, 'select * from `semester` where `semester`.`id` = ?')) {
+                $baca++;
+            }
+        });
+
+        Livewire::test(KelolaRosterPelajaran::class);
+
+        $this->assertSame(1, $baca);
     }
 
     public function test_the_semester_choices_are_the_active_one_and_later(): void

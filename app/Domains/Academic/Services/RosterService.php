@@ -16,6 +16,7 @@ use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -45,9 +46,11 @@ use Illuminate\Validation\ValidationException;
  *   jam ke-nya: penugasan yang berakhir sebelum berlaku_mulai, guru bentrok,
  *   rombel mendapat dua mapel berbeda pada jam yang sama, siswa bentrok, dan
  *   jam ke- yang tidak ada di jadwal mingguan pada minggu mulai berlakunya.
- *   Jumlah jam per minggu yang berbeda dari JP penugasan atau kelompok
- *   adalah peringatan: ditolak dengan galat konfirmasi sampai dikirim ulang
- *   dengan konfirmasi true, lalu dicatat di log
+ *   Jumlah jam per minggu yang berbeda dari JP penugasan atau kelompok, dan
+ *   jam ke- yang hilang karena jadwal mingguan sudah dijadwalkan berubah
+ *   sesudah minggu pertama, adalah peringatan: ditolak dengan galat
+ *   konfirmasi sampai dikirim ulang dengan konfirmasi true, lalu dicatat di
+ *   log
  * - batalkan hanya versi terbit yang belum mulai (berlaku_mulai tidak
  *   sebelum tanggalBerlakuTerawal); versi itu dan isinya dihapus, roster
  *   sebelumnya tetap berlaku. Draf tidak dibatalkan tetapi dihapus
@@ -292,7 +295,7 @@ class RosterService
                     throw ValidationException::withMessages(['entri' => $galat]);
                 }
 
-                $peringatan = $this->peringatanJp($entri, $semester, $berlakuMulai);
+                $peringatan = [...$this->peringatanJp($entri, $semester, $berlakuMulai), ...$this->peringatanMingguan($entri, $semester, $berlakuMulai, $semuaVersi)];
 
                 if ($peringatan !== [] && ! filter_var($data['konfirmasi'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
                     throw ValidationException::withMessages(['konfirmasi' => $peringatan]);
@@ -473,8 +476,29 @@ class RosterService
 
         return [
             'galat' => $this->galatTerbit($entri, $tanggal),
-            'peringatan' => $this->peringatanJp($entri, $draf->semester, $tanggal),
+            'peringatan' => [
+                ...$this->peringatanJp($entri, $draf->semester, $tanggal),
+                ...$this->peringatanMingguan($entri, $draf->semester, $tanggal, VersiRoster::query()->where('semester_id', $draf->semester_id)->get()),
+            ],
         ];
+    }
+
+    /**
+     * Versi roster sebuah semester untuk daftar di layar, dengan jumlah jam
+     * (entri_count) dan versi asal salinannya, urut tanggal berlaku; draf
+     * terakhir.
+     *
+     * @return Builder<VersiRoster>
+     */
+    public function daftarVersi(Semester $semester): Builder
+    {
+        return VersiRoster::query()
+            ->with(['semester.tahunAjaran', 'disalinDari'])
+            ->withCount('entri')
+            ->where('semester_id', $semester->getKey())
+            ->orderByRaw('berlaku_mulai IS NULL')
+            ->orderBy('berlaku_mulai')
+            ->orderBy('id');
     }
 
     /**
@@ -952,6 +976,59 @@ class RosterService
             $peringatan[] = $jam === 0
                 ? "{$this->labelSumber($sumber)}: belum ada di roster, JP {$sumber->jp}."
                 : "{$this->labelSumber($sumber)}: {$jam} jam di roster, JP {$sumber->jp}.";
+        }
+
+        return $peringatan;
+    }
+
+    /**
+     * Jam roster yang hilang karena jadwal mingguan sudah dijadwalkan berubah
+     * sesudah minggu pertama (minggu pertama diperiksa galatTerbit), dari
+     * minggu kedua sampai sehari sebelum versi terbit berikutnya semester itu
+     * atau akhir semester. Jumlah jam dibaca dari jadwal mingguan saja, sama
+     * seperti minggu pertama. Satu baris per hari dan tanggal mulai hilang:
+     * "Roster: Senin jam ke-5 dan ke-6 (X-A Matematika) tidak ada mulai
+     * 2026-12-21."
+     *
+     * @param  EloquentCollection<int, EntriRoster>  $entri
+     * @param  EloquentCollection<int, VersiRoster>  $semuaVersi
+     * @return list<string>
+     */
+    private function peringatanMingguan(EloquentCollection $entri, Semester $semester, string $berlakuMulai, EloquentCollection $semuaVersi): array
+    {
+        $berikut = $semuaVersi
+            ->filter(fn (VersiRoster $satu): bool => ! $satu->draf() && $satu->berlaku_mulai !== null && $satu->berlaku_mulai->toDateString() > $berlakuMulai)
+            ->map(fn (VersiRoster $satu): string => $satu->berlaku_mulai->toDateString())
+            ->min();
+        $dari = CarbonImmutable::parse($berlakuMulai)->addDays(7)->toDateString();
+        $sampai = $berikut === null ? $semester->tanggal_selesai->toDateString() : CarbonImmutable::parse($berikut)->subDay()->toDateString();
+
+        if ($dari > $sampai) {
+            return [];
+        }
+
+        $jumlahJam = $this->jamPelajaran->jumlahPelajaranMingguan($dari, $sampai);
+        $hilang = [];
+
+        foreach ($entri as $satu) {
+            foreach ($jumlahJam as $tanggal => $jumlah) {
+                if (Hari::dari($tanggal) === $satu->hari && $satu->jam_ke > $jumlah) {
+                    $hilang[$tanggal]['jam'][$satu->jam_ke] = true;
+                    $hilang[$tanggal]['label'][JadwalPelajaran::labelEntri($satu)] = true;
+
+                    break;
+                }
+            }
+        }
+
+        ksort($hilang);
+        $peringatan = [];
+
+        foreach ($hilang as $tanggal => $isi) {
+            $jam = array_keys($isi['jam']);
+            sort($jam);
+            $peringatan[] = 'Roster: '.Hari::dari($tanggal)->label().' jam '.JadwalPelajaran::gabung(array_map(fn (int $jamKe): string => "ke-{$jamKe}", $jam))
+                .' ('.JadwalPelajaran::gabung(array_keys($isi['label'])).") tidak ada mulai {$tanggal}.";
         }
 
         return $peringatan;

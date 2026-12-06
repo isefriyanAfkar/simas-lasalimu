@@ -230,7 +230,7 @@ class PenugasanMengajarService
      * goes to the rombel of the same name (tingkat and penanda) in the
      * target's school year: the same rombel from Ganjil to Genap, the new
      * X-A in a new school year. Every item has a label such as
-     * "X-A MTK Matematika: Hafida (4 JP)". sidik identifies the list to copy;
+     * "X-A Matematika: Hafida (4 JP)". sidik identifies the list to copy;
      * salin() refuses when the list changed since.
      *
      * @return array{sumber: string|null, disalin: list<array{label: string, rombel_id: int, mata_pelajaran_id: int, ptk_id: int, jp: int}>, sudah_ada: list<array{label: string}>, rombel_tidak_ada: list<array{label: string}>, guru_tidak_aktif: list<array{label: string}>, mapel_tidak_aktif: list<array{label: string}>, sidik: string}
@@ -402,7 +402,7 @@ class PenugasanMengajarService
             ->mapWithKeys(fn (PenugasanMengajar $satu): array => ["{$satu->rombel_id}-{$satu->mata_pelajaran_id}-{$satu->ptk_id}" => true]);
 
         foreach ($asal as $penugasan) {
-            $label = "{$penugasan->rombel->nama} {$penugasan->mataPelajaran->kode} {$penugasan->mataPelajaran->nama}: {$penugasan->ptk->nama_lengkap} ({$penugasan->jp} JP)";
+            $label = "{$penugasan->rombel->nama} {$penugasan->mataPelajaran->nama}: {$penugasan->ptk->nama_lengkap} ({$penugasan->jp} JP)";
             $target = $rombel->get("{$penugasan->rombel->tingkat->value}-{$penugasan->rombel->penanda}");
             $satuMapel = $mapel->get($penugasan->mata_pelajaran_id);
             $satuPtk = $ptk->get($penugasan->ptk_id);
@@ -768,8 +768,8 @@ class PenugasanMengajarService
     {
         return match (true) {
             $mapel === null => 'Pilih mata pelajaran.',
-            ! $mapel->status_aktif => "{$mapel->kode} {$mapel->nama} sedang tidak aktif.",
-            $mapel->jenis === JenisMapel::Pilihan => "{$mapel->kode} {$mapel->nama} adalah mapel pilihan. Mapel pilihan diajarkan lewat Kelompok Mapel Pilihan, bukan per rombel.",
+            ! $mapel->status_aktif => "{$mapel->nama} sedang tidak aktif.",
+            $mapel->jenis === JenisMapel::Pilihan => "{$mapel->nama} adalah mapel pilihan. Mapel pilihan diajarkan lewat Kelompok Mapel Pilihan, bukan per rombel.",
             default => null,
         };
     }

@@ -284,6 +284,66 @@ class PeringatanRosterTest extends TestCase
     }
 
     /**
+     * Senin 14 Desember memakai periode khusus, bukan jadwal mingguan, dan
+     * mulai 21 Desember roster tidak lagi memakai jam ke-5. Pola baru Senin
+     * mulai 14 Desember tidak menghilangkan jam roster apa pun.
+     */
+    public function test_a_new_weekly_pattern_does_not_name_roster_hours_on_special_period_dates(): void
+    {
+        $this->versi('2026-12-07', [[Hari::Senin, 5, $this->mtkXa]]);
+        $this->versi('2026-12-21', [[Hari::Senin, 1, $this->mtkXa]]);
+        app(PeriodeKhususService::class)->buat($this->operator, [
+            'nama' => 'Class meeting',
+            'tanggal_mulai' => '2026-12-14',
+            'tanggal_selesai' => '2026-12-14',
+            'hari' => [1 => $this->reguler()->id, 2 => null, 3 => null, 4 => null, 5 => null, 6 => null, 7 => null],
+            'konfirmasi' => true,
+        ]);
+
+        $this->assertSame([], app(PolaJamMingguanService::class)->peringatan(['hari' => Hari::Senin->value, 'berlaku_mulai' => '2026-12-14', 'pola_jam_id' => $this->pendek->id]));
+    }
+
+    /**
+     * Senin memakai pola Pendek sejak 9 November; pola Reguler mulai 14
+     * Desember masih terjadwal. Membatalkannya mengembalikan Senin ke pola
+     * Pendek, jadi jam ke-5 roster hilang: ditolak sampai dikonfirmasi, lalu
+     * dicatat di log.
+     */
+    public function test_cancelling_a_weekly_pattern_names_the_roster_hours_it_drops(): void
+    {
+        PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-11-09', 'pola_jam_id' => $this->pendek->id]);
+        $terjadwal = PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-12-14', 'pola_jam_id' => $this->reguler()->id]);
+        $this->versi('2026-12-14', [[Hari::Senin, 5, $this->mtkXa]]);
+        $harapan = ['Roster: Senin jam ke-5 (X-A Matematika) tidak ada mulai 2026-12-14.'];
+
+        $this->assertSame($harapan, app(PolaJamMingguanService::class)->peringatanBatal($terjadwal));
+        $this->assertKonfirmasi($harapan, fn () => app(PolaJamMingguanService::class)->batalkan($this->operator, $terjadwal));
+        $this->assertNotNull($terjadwal->fresh());
+
+        app(PolaJamMingguanService::class)->batalkan($this->operator, $terjadwal, konfirmasi: true);
+
+        $this->assertNull($terjadwal->fresh());
+        $log = Activity::query()->where('event', AksiAkademik::JamPelajaranDibatalkan->value)->sole();
+        $this->assertSame($harapan, $log->properties['peringatan']);
+    }
+
+    public function test_cancelling_a_weekly_pattern_without_lost_roster_hours_needs_no_confirmation(): void
+    {
+        $terjadwal = PolaJamMingguan::query()->create(['hari' => Hari::Senin, 'berlaku_mulai' => '2026-12-14', 'pola_jam_id' => $this->pendek->id]);
+        $this->versi('2026-12-14', [[Hari::Senin, 5, $this->mtkXa]]);
+
+        $this->assertSame([], app(PolaJamMingguanService::class)->peringatanBatal($terjadwal));
+        app(PolaJamMingguanService::class)->batalkan($this->operator, $terjadwal);
+
+        $this->assertNull($terjadwal->fresh());
+    }
+
+    private function reguler(): PolaJam
+    {
+        return PolaJam::query()->where('nama', 'Reguler')->sole();
+    }
+
+    /**
      * Versi lama (sudah digantikan) dan draf juga punya bentrok untuk Andi,
      * tetapi tidak dihitung. Versi berlaku: kelompok PJOK 1 Senin jam ke-2,
      * bersamaan dengan kelompok BIO 1. Versi terjadwal: PJOK 1 Selasa jam

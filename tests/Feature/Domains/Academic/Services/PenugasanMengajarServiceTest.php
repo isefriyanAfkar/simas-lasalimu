@@ -149,14 +149,14 @@ class PenugasanMengajarServiceTest extends TestCase
     {
         $biologi = MataPelajaran::factory()->pilihan()->create(['kode' => 'BIO', 'nama' => 'Biologi']);
 
-        $this->assertValidationError('mata_pelajaran_id', 'BIO Biologi adalah mapel pilihan. Mapel pilihan diajarkan lewat Kelompok Mapel Pilihan, bukan per rombel.', fn () => $this->service()->tambah($this->operator, $this->data(['mata_pelajaran_id' => $biologi->id])));
+        $this->assertValidationError('mata_pelajaran_id', 'Biologi adalah mapel pilihan. Mapel pilihan diajarkan lewat Kelompok Mapel Pilihan, bukan per rombel.', fn () => $this->service()->tambah($this->operator, $this->data(['mata_pelajaran_id' => $biologi->id])));
     }
 
     public function test_an_inactive_subject_cannot_be_assigned(): void
     {
         $this->matematika->update(['status_aktif' => false]);
 
-        $this->assertValidationError('mata_pelajaran_id', 'MTK Matematika sedang tidak aktif.', fn () => $this->service()->tambah($this->operator, $this->data()));
+        $this->assertValidationError('mata_pelajaran_id', 'Matematika sedang tidak aktif.', fn () => $this->service()->tambah($this->operator, $this->data()));
     }
 
     /**
@@ -443,7 +443,7 @@ class PenugasanMengajarServiceTest extends TestCase
     {
         $this->service()->tambah($this->operator, $this->data());
 
-        $this->assertValidationError('jenis', 'MTK Matematika dipakai oleh 1 penugasan mengajar per rombel, jadi tidak bisa dijadikan mapel pilihan.', fn () => app(MataPelajaranService::class)->update($this->matematika, ['kode' => 'MTK', 'nama' => 'Matematika', 'jenis' => 'pilihan']));
+        $this->assertValidationError('jenis', 'Matematika dipakai oleh 1 penugasan mengajar per rombel, jadi tidak bisa dijadikan mapel pilihan.', fn () => app(MataPelajaranService::class)->update($this->matematika, ['kode' => 'MTK', 'nama' => 'Matematika', 'jenis' => 'pilihan']));
 
         app(MataPelajaranService::class)->update($this->matematika, ['kode' => 'MTK', 'nama' => 'Matematika', 'jenis' => 'muatan_lokal']);
         $this->assertSame('muatan_lokal', $this->matematika->fresh()->jenis->value);

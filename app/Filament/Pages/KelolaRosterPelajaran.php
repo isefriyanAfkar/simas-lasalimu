@@ -62,6 +62,13 @@ class KelolaRosterPelajaran extends Page implements HasTable
     private ?array $opsiSemester = null;
 
     /**
+     * Semester pilihan per id, dibaca sekali per permintaan.
+     *
+     * @var array<int, Semester|null>
+     */
+    private array $semester = [];
+
+    /**
      * Keadaan versi semester yang dipilih, dibaca sekali per permintaan dan
      * lagi sesudah perubahan.
      *
@@ -328,18 +335,14 @@ class KelolaRosterPelajaran extends Page implements HasTable
             return VersiRoster::query()->whereRaw('1 = 0');
         }
 
-        return VersiRoster::query()
-            ->with(['semester.tahunAjaran', 'disalinDari'])
-            ->withCount('entri')
-            ->where('semester_id', $semester->getKey())
-            ->orderByRaw('berlaku_mulai IS NULL')
-            ->orderBy('berlaku_mulai')
-            ->orderBy('id');
+        return app(RosterService::class)->daftarVersi($semester);
     }
 
     /**
      * Semester pilihan filter kalau termasuk pilihan yang sah, selain itu
-     * semester aktif (pilihan pertama).
+     * semester aktif (pilihan pertama). Dibaca sekali per permintaan untuk
+     * setiap pilihan, karena tabel, kolom, dan tombol menanyakannya
+     * berkali-kali.
      */
     private function semesterDipilih(): ?Semester
     {
@@ -347,7 +350,15 @@ class KelolaRosterPelajaran extends Page implements HasTable
         $pilihan = $this->tableFilters['semester_id']['value'] ?? null;
         $id = is_numeric($pilihan) && isset($opsi[(int) $pilihan]) ? (int) $pilihan : array_key_first($opsi);
 
-        return $id === null ? null : Semester::query()->with('tahunAjaran')->find($id);
+        if ($id === null) {
+            return null;
+        }
+
+        if (! array_key_exists($id, $this->semester)) {
+            $this->semester[$id] = Semester::query()->with('tahunAjaran')->find($id);
+        }
+
+        return $this->semester[$id];
     }
 
     private function labelSemester(): string

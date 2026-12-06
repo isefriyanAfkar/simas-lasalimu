@@ -83,7 +83,7 @@ class SalinPenugasanMengajarTest extends TestCase
         $pratinjau = $this->service()->pratinjauSalin($this->genap);
 
         $this->assertSame('Ganjil 2026/2027', $pratinjau['sumber']);
-        $this->assertSame(['X-A MTK Matematika: Hafida (4 JP)', 'X-A FIS Fisika: Darto (3 JP)'], array_column($pratinjau['disalin'], 'label'));
+        $this->assertSame(['X-A Matematika: Hafida (4 JP)', 'X-A Fisika: Darto (3 JP)'], array_column($pratinjau['disalin'], 'label'));
         $this->assertSame([[], [], []], [$pratinjau['sudah_ada'], $pratinjau['rombel_tidak_ada'], $pratinjau['guru_tidak_aktif']]);
 
         $jumlah = $this->service()->salin($this->operator, $this->genap, $pratinjau['sidik']);
@@ -117,10 +117,10 @@ class SalinPenugasanMengajarTest extends TestCase
         $pratinjau = $this->service()->pratinjauSalin($this->ganjil);
 
         $this->assertSame('Genap 2025/2026', $pratinjau['sumber']);
-        $this->assertSame(['X-A MTK Matematika: Hafida (4 JP)'], array_column($pratinjau['disalin'], 'label'));
-        $this->assertSame(['X-C FIS Fisika: Darto (3 JP)'], array_column($pratinjau['sudah_ada'], 'label'));
-        $this->assertSame(['X-B MTK Matematika: Darto (4 JP)'], array_column($pratinjau['rombel_tidak_ada'], 'label'));
-        $this->assertSame(['X-C MTK Matematika: Sarni (4 JP)'], array_column($pratinjau['guru_tidak_aktif'], 'label'));
+        $this->assertSame(['X-A Matematika: Hafida (4 JP)'], array_column($pratinjau['disalin'], 'label'));
+        $this->assertSame(['X-C Fisika: Darto (3 JP)'], array_column($pratinjau['sudah_ada'], 'label'));
+        $this->assertSame(['X-B Matematika: Darto (4 JP)'], array_column($pratinjau['rombel_tidak_ada'], 'label'));
+        $this->assertSame(['X-C Matematika: Sarni (4 JP)'], array_column($pratinjau['guru_tidak_aktif'], 'label'));
 
         $this->assertSame(1, $this->service()->salin($this->operator, $this->ganjil, $pratinjau['sidik']));
         $this->assertSame(1, PenugasanMengajar::query()->where('semester_id', $this->ganjil->id)->where('rombel_id', $xa->id)->count());
@@ -204,7 +204,7 @@ class SalinPenugasanMengajarTest extends TestCase
         $ringkasan = (string) ListPenugasanMengajars::ringkasan($this->genap->id);
         $this->assertStringContainsString('Dari semester Ganjil 2026/2027.', $ringkasan);
         $this->assertStringContainsString('Disalin (1)', $ringkasan);
-        $this->assertStringContainsString('<li>X-A MTK Matematika: Hafida (4 JP)</li>', $ringkasan);
+        $this->assertStringContainsString('<li>X-A Matematika: Hafida (4 JP)</li>', $ringkasan);
 
         Livewire::test(ListPenugasanMengajars::class)
             ->mountAction('salin')
