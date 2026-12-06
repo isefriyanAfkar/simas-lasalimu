@@ -19,6 +19,7 @@ use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Validation\ValidationException;
+use UnitEnum;
 
 /**
  * School settings, super_admin only. Saving goes through
@@ -29,6 +30,10 @@ use Illuminate\Validation\ValidationException;
 class KelolaPengaturanSekolah extends SettingsPage
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCog6Tooth;
+
+    protected static string|UnitEnum|null $navigationGroup = 'Pengaturan';
+
+    protected static ?int $navigationSort = 10;
 
     protected static string $settings = PengaturanSekolah::class;
 

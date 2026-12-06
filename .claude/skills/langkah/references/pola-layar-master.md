@@ -143,6 +143,14 @@ CLAUDE.md.
   tampil sebagai notifikasi lewat pengaman umum
   `App\Filament\Support\GalatTanpaField`. Pengaman ini jaring terakhir,
   bukan pengganti pemetaan kunci yang benar.
+- Layar baru yang tampil di menu wajib masuk salah satu grup menu, dengan
+  `$navigationGroup` dan `$navigationSort` kelipatan 10 di dalam grupnya.
+  Grup dan urutannya mengikuti urutan kerja, didaftarkan di
+  `app/Providers/Filament/AdminPanelProvider.php`: Kurikulum, Jadwal, Data
+  Induk, Presensi, Pengaturan. Dasbor tetap paling atas tanpa grup. Kalau
+  layar baru tidak cocok ke grup mana pun, usulkan grupnya di rencana,
+  jangan menebak. `tests/Feature/Filament/NavigasiPanelTest.php` memeriksa
+  grup dan urutan setiap layar, jadi layar baru ikut ditambahkan di sana.
 
 ## Ramah pengguna
 

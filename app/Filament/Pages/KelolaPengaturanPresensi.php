@@ -55,6 +55,8 @@ class KelolaPengaturanPresensi extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Presensi';
 
+    protected static ?int $navigationSort = 90;
+
     protected static ?string $navigationLabel = 'Pengaturan Presensi';
 
     protected static ?string $title = 'Pengaturan Presensi';

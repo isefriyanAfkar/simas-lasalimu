@@ -27,6 +27,8 @@ class PengecualianWaktuPresensiResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'Presensi';
 
+    protected static ?int $navigationSort = 70;
+
     protected static ?string $modelLabel = 'pengecualian jam';
 
     protected static ?string $pluralModelLabel = 'pengecualian jam';

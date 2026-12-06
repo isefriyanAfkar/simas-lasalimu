@@ -38,6 +38,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
+use UnitEnum;
 
 /**
  * The weekly lesson schedule: every version of each day of the week, with
@@ -55,6 +56,10 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
     use InteractsWithTable;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCalendarDays;
+
+    protected static string|UnitEnum|null $navigationGroup = 'Jadwal';
+
+    protected static ?int $navigationSort = 20;
 
     protected static ?string $navigationLabel = 'Jadwal Jam Pelajaran';
 

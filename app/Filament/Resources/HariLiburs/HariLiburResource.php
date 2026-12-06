@@ -27,6 +27,8 @@ class HariLiburResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'Presensi';
 
+    protected static ?int $navigationSort = 60;
+
     protected static ?string $recordTitleAttribute = 'nama';
 
     protected static ?string $modelLabel = 'hari libur';

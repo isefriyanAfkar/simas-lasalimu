@@ -26,6 +26,8 @@ class PresensiHarianResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'Presensi';
 
+    protected static ?int $navigationSort = 20;
+
     protected static ?string $modelLabel = 'presensi harian';
 
     protected static ?string $pluralModelLabel = 'presensi harian';

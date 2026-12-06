@@ -42,6 +42,9 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Amber,
             ])
+            // Menu mengikuti urutan kerja. Setiap layar baru wajib masuk salah
+            // satu grup ini, dengan navigationSort kelipatan 10 di dalamnya.
+            ->navigationGroups(['Kurikulum', 'Jadwal', 'Data Induk', 'Presensi', 'Pengaturan'])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([
@@ -71,7 +74,9 @@ class AdminPanelProvider extends PanelProvider
             // every page says so.
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): View|string => app(ImportSiswaService::class)->sedangMemproses() ? view('filament.banner-import-berjalan') : '')
             ->plugins([
-                FilamentShieldPlugin::make(),
+                FilamentShieldPlugin::make()
+                    ->navigationGroup('Pengaturan')
+                    ->navigationSort(30),
             ]);
     }
 }

@@ -27,6 +27,8 @@ class LaporanPresensiHarian extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Presensi';
 
+    protected static ?int $navigationSort = 30;
+
     protected static ?string $navigationLabel = 'Laporan Harian';
 
     protected static ?string $title = 'Laporan Presensi Harian';

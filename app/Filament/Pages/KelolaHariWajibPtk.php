@@ -40,6 +40,8 @@ class KelolaHariWajibPtk extends Page implements HasTable
 
     protected static string|UnitEnum|null $navigationGroup = 'Presensi';
 
+    protected static ?int $navigationSort = 80;
+
     protected static ?string $navigationLabel = 'Hari Wajib PTK';
 
     protected static ?string $title = 'Hari Wajib Presensi PTK';

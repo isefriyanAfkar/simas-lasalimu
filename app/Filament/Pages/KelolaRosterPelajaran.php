@@ -31,6 +31,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
+use UnitEnum;
 
 /**
  * Roster pelajaran per semester (semester aktif atau sesudahnya, bawaan
@@ -47,6 +48,10 @@ class KelolaRosterPelajaran extends Page implements HasTable
     use InteractsWithTable;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTableCells;
+
+    protected static string|UnitEnum|null $navigationGroup = 'Jadwal';
+
+    protected static ?int $navigationSort = 40;
 
     protected static ?string $navigationLabel = 'Roster Pelajaran';
 

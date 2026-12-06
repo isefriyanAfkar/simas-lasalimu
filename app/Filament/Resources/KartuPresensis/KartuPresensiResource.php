@@ -26,6 +26,8 @@ class KartuPresensiResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'Presensi';
 
+    protected static ?int $navigationSort = 50;
+
     protected static ?string $modelLabel = 'kartu presensi';
 
     protected static ?string $pluralModelLabel = 'kartu presensi';

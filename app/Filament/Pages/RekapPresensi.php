@@ -30,6 +30,8 @@ class RekapPresensi extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Presensi';
 
+    protected static ?int $navigationSort = 40;
+
     protected static ?string $navigationLabel = 'Rekap Presensi';
 
     protected static ?string $title = 'Rekap Presensi';

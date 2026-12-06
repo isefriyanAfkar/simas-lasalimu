@@ -21,6 +21,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use UnitEnum;
 
 /**
  * The teaching load per teacher for one semester (the active one by
@@ -34,6 +35,10 @@ class RekapBebanMengajar extends Page implements HasTable
     use InteractsWithTable;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
+
+    protected static string|UnitEnum|null $navigationGroup = 'Kurikulum';
+
+    protected static ?int $navigationSort = 50;
 
     protected static ?string $navigationLabel = 'Rekap Beban Mengajar';
 

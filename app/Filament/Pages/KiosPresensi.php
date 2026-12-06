@@ -49,6 +49,8 @@ class KiosPresensi extends Page
 
     protected static string|UnitEnum|null $navigationGroup = 'Presensi';
 
+    protected static ?int $navigationSort = 10;
+
     protected static ?string $navigationLabel = 'Kios Presensi';
 
     protected static ?string $title = 'Kios Presensi';

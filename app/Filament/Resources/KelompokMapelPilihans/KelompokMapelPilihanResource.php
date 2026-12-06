@@ -14,6 +14,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use UnitEnum;
 
 /**
  * Excluded from Shield in config/filament-shield.php; access is decided by
@@ -25,6 +26,10 @@ class KelompokMapelPilihanResource extends Resource
     protected static ?string $model = KelompokMapelPilihan::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleGroup;
+
+    protected static string|UnitEnum|null $navigationGroup = 'Kurikulum';
+
+    protected static ?int $navigationSort = 40;
 
     protected static ?string $modelLabel = 'kelompok mapel pilihan';
 

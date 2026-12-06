@@ -15,6 +15,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use UnitEnum;
 
 /**
  * Excluded from Shield in config/filament-shield.php; access is decided by
@@ -26,6 +27,10 @@ class RombelResource extends Resource
     protected static ?string $model = Rombel::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUserGroup;
+
+    protected static string|UnitEnum|null $navigationGroup = 'Kurikulum';
+
+    protected static ?int $navigationSort = 20;
 
     protected static ?string $modelLabel = 'rombel';
 

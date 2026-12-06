@@ -16,6 +16,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use UnitEnum;
 
 /**
  * "Siswa". Excluded from Shield in config/filament-shield.php; access is
@@ -28,6 +29,10 @@ class SiswaResource extends Resource
     protected static ?string $model = Siswa::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUsers;
+
+    protected static string|UnitEnum|null $navigationGroup = 'Data Induk';
+
+    protected static ?int $navigationSort = 30;
 
     protected static ?string $modelLabel = 'siswa';
 
