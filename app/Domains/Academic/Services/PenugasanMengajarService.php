@@ -290,6 +290,42 @@ class PenugasanMengajarService
     }
 
     /**
+     * Mata pelajaran yang boleh ditugaskan per rombel: aktif dan bukan mapel
+     * pilihan, dalam urutan tampilan, sebagai id => "MTK Matematika".
+     *
+     * @return array<int, string>
+     */
+    public function opsiMapel(): array
+    {
+        return MataPelajaran::query()
+            ->where('status_aktif', true)
+            ->where('jenis', '!=', JenisMapel::Pilihan->value)
+            ->urutanTampilan()
+            ->get()
+            ->mapWithKeys(fn (MataPelajaran $mapel): array => [(int) $mapel->getKey() => "{$mapel->kode} {$mapel->nama}"])
+            ->all();
+    }
+
+    /**
+     * Guru yang boleh ditugaskan mengajar (juga dalam kelompok mapel
+     * pilihan) dan menjadi wali kelas: berjenis guru dan aktif, urut nama,
+     * sebagai id => nama lengkap bergelar.
+     *
+     * @return array<int, string>
+     */
+    public function opsiGuru(): array
+    {
+        return Ptk::query()
+            ->with('user')
+            ->where('jenis_ptk', JenisPtk::Guru->value)
+            ->where('status', StatusPtk::Aktif->value)
+            ->get()
+            ->sortBy(fn (Ptk $ptk): string => $ptk->user->name)
+            ->mapWithKeys(fn (Ptk $ptk): array => [(int) $ptk->getKey() => $ptk->nama_lengkap])
+            ->all();
+    }
+
+    /**
      * The semesters assignments may be written for, newest first: the
      * active one and the later ones, as id => "Ganjil 2026/2027".
      *

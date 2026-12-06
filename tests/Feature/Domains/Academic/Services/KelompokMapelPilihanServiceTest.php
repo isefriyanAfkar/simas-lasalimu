@@ -82,6 +82,17 @@ class KelompokMapelPilihanServiceTest extends TestCase
         $this->hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create();
     }
 
+    public function test_opsi_mapel_hanya_mapel_pilihan_yang_aktif(): void
+    {
+        MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);
+        MataPelajaran::factory()->pilihan()->nonaktif()->create(['kode' => 'GEO', 'nama' => 'Geografi']);
+
+        $this->assertSame([
+            'BIO Biologi',
+            'KIM Kimia',
+        ], array_values($this->service()->opsiMapel()));
+    }
+
     public function test_a_group_is_created_and_logged(): void
     {
         $kelompok = $this->service()->buat($this->operator, $this->data(['nama' => '  BIO   1 ', 'kapasitas' => 25]));

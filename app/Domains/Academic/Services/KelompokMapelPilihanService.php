@@ -427,6 +427,23 @@ class KelompokMapelPilihanService
     }
 
     /**
+     * Mata pelajaran yang boleh dibuat kelompoknya: aktif dan berjenis
+     * pilihan, dalam urutan tampilan, sebagai id => "BIO Biologi".
+     *
+     * @return array<int, string>
+     */
+    public function opsiMapel(): array
+    {
+        return MataPelajaran::query()
+            ->where('status_aktif', true)
+            ->where('jenis', JenisMapel::Pilihan->value)
+            ->urutanTampilan()
+            ->get()
+            ->mapWithKeys(fn (MataPelajaran $mapel): array => [(int) $mapel->getKey() => "{$mapel->kode} {$mapel->nama}"])
+            ->all();
+    }
+
+    /**
      * The students who may still join the group, for the screen: active,
      * placed in a rombel of the group's tingkat in its school year (only
      * $rombelId when given), and not yet in a group of its subject this

@@ -2,15 +2,10 @@
 
 namespace App\Filament\Resources\PenugasanMengajars\Schemas;
 
-use App\Domains\Academic\Enums\JenisMapel;
-use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Academic\Services\PeriodeAkademik;
-use App\Domains\People\Enums\JenisPtk;
-use App\Domains\People\Enums\StatusPtk;
-use App\Domains\People\Models\Ptk;
 use App\Filament\Support\PesanPilihan;
 use Closure;
 use Filament\Forms\Components\Checkbox;
@@ -60,14 +55,14 @@ class PenugasanMengajarForm
                     ->schema([
                         Select::make('mata_pelajaran_id')
                             ->label('Mata pelajaran')
-                            ->options(fn (): array => self::opsiMapel())
+                            ->options(fn (): array => app(PenugasanMengajarService::class)->opsiMapel())
                             ->validationMessages(['in' => 'Mata pelajaran ini baru saja dinonaktifkan atau diubah menjadi mapel pilihan. Pilih mata pelajaran lain.'])
                             ->searchable()
                             ->live()
                             ->required(),
                         Select::make('ptk_id')
                             ->label('Guru')
-                            ->options(fn (): array => self::opsiGuru())
+                            ->options(fn (): array => app(PenugasanMengajarService::class)->opsiGuru())
                             ->validationMessages(['in' => PesanPilihan::GURU])
                             ->searchable()
                             ->live()
@@ -134,40 +129,6 @@ class PenugasanMengajarForm
             ->urutanTampilan()
             ->get()
             ->mapWithKeys(fn (Rombel $rombel): array => [(int) $rombel->getKey() => $rombel->nama])
-            ->all();
-    }
-
-    /**
-     * Active subjects taught per rombel (every kind but pilihan), as
-     * "MTK Matematika".
-     *
-     * @return array<int, string>
-     */
-    public static function opsiMapel(): array
-    {
-        return MataPelajaran::query()
-            ->where('status_aktif', true)
-            ->where('jenis', '!=', JenisMapel::Pilihan->value)
-            ->urutanTampilan()
-            ->get()
-            ->mapWithKeys(fn (MataPelajaran $mapel): array => [(int) $mapel->getKey() => "{$mapel->kode} {$mapel->nama}"])
-            ->all();
-    }
-
-    /**
-     * Active teachers, by name, with their titles.
-     *
-     * @return array<int, string>
-     */
-    public static function opsiGuru(): array
-    {
-        return Ptk::query()
-            ->with('user')
-            ->where('jenis_ptk', JenisPtk::Guru->value)
-            ->where('status', StatusPtk::Aktif->value)
-            ->get()
-            ->sortBy(fn (Ptk $ptk): string => $ptk->user->name)
-            ->mapWithKeys(fn (Ptk $ptk): array => [(int) $ptk->getKey() => $ptk->nama_lengkap])
             ->all();
     }
 }

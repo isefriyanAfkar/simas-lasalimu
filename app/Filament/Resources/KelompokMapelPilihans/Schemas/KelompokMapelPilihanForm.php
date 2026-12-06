@@ -2,13 +2,12 @@
 
 namespace App\Filament\Resources\KelompokMapelPilihans\Schemas;
 
-use App\Domains\Academic\Enums\JenisMapel;
 use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Services\KelompokMapelPilihanService;
 use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
-use App\Filament\Resources\PenugasanMengajars\Schemas\PenugasanMengajarForm;
 use App\Filament\Support\PesanPilihan;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -39,8 +38,7 @@ class KelompokMapelPilihanForm
                     ->required(),
                 Select::make('mata_pelajaran_id')
                     ->label('Mata pelajaran pilihan')
-                    ->options(fn (): array => MataPelajaran::query()->where('status_aktif', true)->where('jenis', JenisMapel::Pilihan->value)->urutanTampilan()->get()
-                        ->mapWithKeys(fn (MataPelajaran $mapel): array => [(int) $mapel->getKey() => "{$mapel->kode} {$mapel->nama}"])->all())
+                    ->options(fn (): array => app(KelompokMapelPilihanService::class)->opsiMapel())
                     ->getOptionLabelUsing(fn (mixed $value): ?string => ($mapel = MataPelajaran::query()->find($value)) === null ? null : "{$mapel->kode} {$mapel->nama}")
                     ->searchable()
                     ->disabledOn('edit')
@@ -52,7 +50,7 @@ class KelompokMapelPilihanForm
                     ->required(),
                 Select::make('ptk_id')
                     ->label('Guru')
-                    ->options(fn (): array => PenugasanMengajarForm::opsiGuru())
+                    ->options(fn (): array => app(PenugasanMengajarService::class)->opsiGuru())
                     ->validationMessages(['in' => PesanPilihan::GURU])
                     ->searchable()
                     ->required(),

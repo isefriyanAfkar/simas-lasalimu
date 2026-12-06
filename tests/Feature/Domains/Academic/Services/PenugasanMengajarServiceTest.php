@@ -69,6 +69,30 @@ class PenugasanMengajarServiceTest extends TestCase
         $this->hafida = $this->guru('Hafida');
     }
 
+    public function test_opsi_mapel_hanya_mapel_aktif_yang_bukan_pilihan(): void
+    {
+        MataPelajaran::factory()->create(['kode' => 'BIN', 'nama' => 'Bahasa Indonesia']);
+        MataPelajaran::factory()->nonaktif()->create(['kode' => 'TIK', 'nama' => 'TIK']);
+        MataPelajaran::factory()->pilihan()->create(['kode' => 'BIO', 'nama' => 'Biologi']);
+
+        $this->assertSame([
+            'BIN Bahasa Indonesia',
+            'MTK Matematika',
+        ], array_values($this->service()->opsiMapel()));
+    }
+
+    public function test_opsi_guru_hanya_guru_aktif_urut_nama_dengan_gelar(): void
+    {
+        Ptk::factory()->for(User::factory()->state(['name' => 'Andi']))->create(['gelar_belakang' => 'S.Pd.']);
+        Ptk::factory()->tendik()->for(User::factory()->state(['name' => 'Budi']))->create();
+        $this->guru('Citra')->update(['status' => StatusPtk::Mutasi, 'tanggal_keluar' => '2026-11-01']);
+
+        $this->assertSame([
+            'Andi, S.Pd.',
+            'Hafida',
+        ], array_values($this->service()->opsiGuru()));
+    }
+
     public function test_an_assignment_stores_the_semesters_school_year_and_is_logged(): void
     {
         $penugasan = $this->service()->tambah($this->operator, $this->data());

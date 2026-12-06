@@ -13,7 +13,6 @@ use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\Foundation\Models\User;
-use App\Filament\Resources\PenugasanMengajars\Schemas\PenugasanMengajarForm;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
@@ -76,7 +75,7 @@ class KelompokMapelPilihansTable
                         ->mapWithKeys(fn (MataPelajaran $mapel): array => [(int) $mapel->getKey() => "{$mapel->kode} {$mapel->nama}"])->all()),
                 SelectFilter::make('ptk_id')
                     ->label('Guru')
-                    ->options(fn (): array => PenugasanMengajarForm::opsiGuru())
+                    ->options(fn (): array => app(PenugasanMengajarService::class)->opsiGuru())
                     ->searchable(),
             ])
             ->recordActions([
