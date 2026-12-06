@@ -11,6 +11,7 @@ use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
+use Closure;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -32,6 +33,8 @@ class PenugasanMengajarForm
 {
     public static function configure(Schema $schema): Schema
     {
+        $peringatan = self::peringatan();
+
         return $schema
             ->columns(2)
             ->components([
@@ -75,28 +78,39 @@ class PenugasanMengajarForm
                     ]),
                 Section::make('Guru pengganti bentrok di roster')
                     ->description('Penugasan rombel dan mapel ini sudah berakhir, dan jamnya di roster akan diajar guru baru. Pada jam berikut guru itu sudah mengajar pelajaran lain.')
-                    ->visible(fn (Get $get): bool => self::peringatan($get) !== [])
+                    ->visible(fn (Get $get): bool => $peringatan($get) !== [])
                     ->schema([
-                        Text::make(fn (Get $get): HtmlString => new HtmlString(implode('<br>', array_map(e(...), self::peringatan($get))))),
+                        Text::make(fn (Get $get): HtmlString => new HtmlString(implode('<br>', array_map(e(...), $peringatan($get))))),
                         Checkbox::make('konfirmasi')
                             ->label('Saya paham, simpan penugasan ini')
                             ->accepted()
-                            ->visible(fn (Get $get): bool => self::peringatan($get) !== []),
+                            ->visible(fn (Get $get): bool => $peringatan($get) !== []),
                     ])
                     ->columnSpanFull(),
             ]);
     }
 
     /**
-     * @return list<string>
+     * Pembaca peringatan guru pengganti (PenugasanMengajarService::peringatanTambah)
+     * untuk satu form. Hasilnya disimpan per isian selama satu permintaan,
+     * karena bagian, isi, dan kotak centang menanyakannya berkali-kali dalam
+     * satu render; form dibangun ulang setiap permintaan.
+     *
+     * @return Closure(Get): list<string>
      */
-    private static function peringatan(Get $get): array
+    private static function peringatan(): Closure
     {
-        return app(PenugasanMengajarService::class)->peringatanTambah([
-            'semester_id' => $get('semester_id'),
-            'rombel_id' => $get('rombel_id'),
-            'baris' => array_values((array) $get('baris')),
-        ]);
+        $simpanan = [];
+
+        return function (Get $get) use (&$simpanan): array {
+            $data = [
+                'semester_id' => $get('semester_id'),
+                'rombel_id' => $get('rombel_id'),
+                'baris' => array_values((array) $get('baris')),
+            ];
+
+            return $simpanan[serialize($data)] ??= app(PenugasanMengajarService::class)->peringatanTambah($data);
+        };
     }
 
     /**

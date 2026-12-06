@@ -18,10 +18,12 @@ use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Filament\Pages\KelolaJadwalJamPelajaran;
 use Carbon\CarbonImmutable;
+use Closure;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -33,6 +35,12 @@ use Tests\TestCase;
 class JadwalJamPelajaranPageTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    /**
+     * Batas query satu pembaruan form jadwal mingguan yang menampilkan
+     * peringatan jam roster yang hilang.
+     */
+    private const int BATAS_QUERY_JADWAL = 60;
 
     private User $operator;
 
@@ -362,6 +370,50 @@ class JadwalJamPelajaranPageTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame($satuJam->getKey(), PolaJamMingguan::query()->sole()->pola_jam_id);
+    }
+
+    /**
+     * Peringatan jam roster yang hilang dihitung sekali per pembaruan form,
+     * berapa pun isi roster: jumlah query pembaruan itu punya batas atas
+     * tetap.
+     */
+    public function test_the_lost_roster_hours_warning_reads_the_roster_with_a_fixed_number_of_queries(): void
+    {
+        $this->actingAs($this->operator);
+        $tahunAjaran = app(TahunAjaranService::class)->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
+        app(TahunAjaranService::class)->activate(User::factory()->superAdmin()->create(), $tahunAjaran);
+        $ganjil = $tahunAjaran->semester()->where('jenis', 'ganjil')->sole();
+        $xa = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
+        $versi = VersiRoster::factory()->terbit('2026-12-07')->create(['semester_id' => $ganjil->id]);
+
+        foreach (range(1, 20) as $nomor) {
+            $penugasan = PenugasanMengajar::factory()->create([
+                'semester_id' => $ganjil->id,
+                'rombel_id' => $xa->id,
+                'mata_pelajaran_id' => MataPelajaran::factory()->create(['kode' => "M{$nomor}", 'nama' => "Mapel {$nomor}"])->id,
+            ]);
+            EntriRoster::factory()->create(['versi_roster_id' => $versi->id, 'hari' => Hari::from(intdiv($nomor - 1, 5) + 1), 'jam_ke' => ($nomor - 1) % 5 + 1, 'penugasan_mengajar_id' => $penugasan->id]);
+        }
+
+        $satuJam = $this->pola('Satu jam', '07:15');
+        $halaman = Livewire::test(KelolaJadwalJamPelajaran::class)->mountAction('aturJadwal');
+
+        $jumlah = $this->jumlahQuery(fn () => $halaman->setActionData(['hari' => '1', 'berlaku_mulai' => '2026-12-14', 'ada_pelajaran' => true, 'pola_jam_id' => $satuJam->getKey()]));
+
+        $this->assertLessThanOrEqual(self::BATAS_QUERY_JADWAL, $jumlah, "{$jumlah} query");
+        $halaman->assertMountedActionModalSee('Roster: Senin jam ke-2, ke-3, ke-4, dan ke-5 (X-A Mapel 2, X-A Mapel 3, X-A Mapel 4, dan X-A Mapel 5) tidak ada mulai 2026-12-14.');
+    }
+
+    private function jumlahQuery(Closure $operasi): int
+    {
+        $jumlah = 0;
+        DB::listen(function () use (&$jumlah): void {
+            $jumlah++;
+        });
+
+        $operasi();
+
+        return $jumlah;
     }
 
     private function bekukanSabtuPagi(): void

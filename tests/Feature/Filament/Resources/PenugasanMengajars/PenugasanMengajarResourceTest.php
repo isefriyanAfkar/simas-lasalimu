@@ -17,11 +17,13 @@ use App\Domains\People\Models\Ptk;
 use App\Filament\Resources\PenugasanMengajars\Pages\CreatePenugasanMengajar;
 use App\Filament\Resources\PenugasanMengajars\Pages\ListPenugasanMengajars;
 use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
+use Closure;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -33,6 +35,12 @@ use Tests\TestCase;
 class PenugasanMengajarResourceTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    /**
+     * Batas query satu pembaruan form penugasan yang menampilkan peringatan
+     * guru pengganti.
+     */
+    private const int BATAS_QUERY_PENGGANTI = 35;
 
     private Semester $ganjil;
 
@@ -233,6 +241,43 @@ class PenugasanMengajarResourceTest extends TestCase
         }
     }
 
+    /**
+     * Peringatan guru pengganti dihitung sekali per pembaruan form, berapa
+     * pun isi roster: jumlah query pembaruan itu punya batas atas tetap.
+     */
+    public function test_the_replacement_warning_reads_the_roster_with_a_fixed_number_of_queries(): void
+    {
+        $undo = Repeater::fake();
+
+        try {
+            $this->actingAs(User::factory()->operator()->create());
+            $darto = Ptk::factory()->for(User::factory()->state(['name' => 'Darto']))->create();
+            $lama = $this->penugasan($this->ganjil, $this->xa);
+            $xb = $this->rombel($this->ganjil->tahunAjaran, 'B');
+            $isi = [[Hari::Senin, 1, $lama], [Hari::Senin, 1, PenugasanMengajar::factory()->create(['semester_id' => $this->ganjil->id, 'rombel_id' => $xb->id, 'mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $darto->id])]];
+
+            foreach (range(1, 20) as $nomor) {
+                $isi[] = [Hari::from(intdiv($nomor - 1, 5) + 1), ($nomor - 1) % 5 + 2, PenugasanMengajar::factory()->create([
+                    'semester_id' => $this->ganjil->id,
+                    'rombel_id' => $xb->id,
+                    'mata_pelajaran_id' => MataPelajaran::factory()->create(['kode' => "M{$nomor}", 'nama' => "Mapel {$nomor}"])->id,
+                    'ptk_id' => $darto->id,
+                ])];
+            }
+
+            $this->roster($isi);
+            $lama->update(['tanggal_selesai' => '2026-11-25', 'catatan_selesai' => 'Mutasi']);
+            $halaman = Livewire::test(CreatePenugasanMengajar::class);
+
+            $jumlah = $this->jumlahQuery(fn () => $halaman->fillForm(['rombel_id' => $this->xa->id, 'baris' => [['mata_pelajaran_id' => $this->matematika->id, 'ptk_id' => $darto->id, 'jp' => 4]]]));
+
+            $this->assertLessThanOrEqual(self::BATAS_QUERY_PENGGANTI, $jumlah, "{$jumlah} query");
+            $halaman->assertSeeText('Senin jam ke-1 (X-A Matematika): Darto sudah mengajar X-B Matematika.');
+        } finally {
+            $undo();
+        }
+    }
+
     public function test_an_earlier_semester_offers_no_change(): void
     {
         $this->actingAs(User::factory()->operator()->create());
@@ -268,6 +313,18 @@ class PenugasanMengajarResourceTest extends TestCase
         foreach ($isi as [$hari, $jamKe, $penugasan]) {
             EntriRoster::factory()->create(['versi_roster_id' => $versi->id, 'hari' => $hari, 'jam_ke' => $jamKe, 'penugasan_mengajar_id' => $penugasan->id]);
         }
+    }
+
+    private function jumlahQuery(Closure $operasi): int
+    {
+        $jumlah = 0;
+        DB::listen(function () use (&$jumlah): void {
+            $jumlah++;
+        });
+
+        $operasi();
+
+        return $jumlah;
     }
 
     private function rombel(TahunAjaran $tahunAjaran, string $penanda): Rombel

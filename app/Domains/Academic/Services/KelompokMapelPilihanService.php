@@ -21,6 +21,7 @@ use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -243,7 +244,13 @@ class KelompokMapelPilihanService
                     throw PelanggaranAturanAkademik::siswaSudahDiKelompok($nama, $lain->kelompok->nama, "{$terkunci->mataPelajaran->kode} {$terkunci->mataPelajaran->nama}");
                 }
 
-                $peringatan = $this->bentrokRoster($terkunci, $siswaTerkunci, $rombel, $nama);
+                $peringatan = self::bentrokRoster(
+                    $terkunci,
+                    $rombel,
+                    $nama,
+                    $this->jadwalPelajaran->entriBerlakuDanTerjadwal($terkunci->semester),
+                    $this->penugasanGuru->idKelompokSiswa($siswaTerkunci),
+                );
 
                 if ($peringatan !== [] && ! $konfirmasi) {
                     throw ValidationException::withMessages(['konfirmasi' => $peringatan]);
@@ -651,7 +658,11 @@ class KelompokMapelPilihanService
      * Peringatan bentrok roster untuk siswa yang akan ditambahkan, siswa_id
      * => satu baris, sama dengan yang ditolak tambahAnggota; untuk form
      * sebelum disimpan. Siswa tanpa rombel di tahun ajaran kelompok atau
-     * tanpa bentrok tidak muncul. Baca polos, tanpa kunci.
+     * tanpa bentrok tidak muncul. Baca polos, tanpa kunci, dengan jumlah
+     * query tetap berapa pun banyak siswanya: roster dimuat sekali, lalu
+     * siswa beserta rombelnya dan kelompok yang mereka ikuti dibaca
+     * sekaligus. Kalau kelompok itu tidak ada di roster, tidak ada yang
+     * dibaca lagi.
      *
      * @param  list<int>  $siswaId
      * @return array<int, string>
@@ -662,12 +673,19 @@ class KelompokMapelPilihanService
             return [];
         }
 
+        $entri = $this->jadwalPelajaran->entriBerlakuDanTerjadwal($kelompok->semester);
+
+        if (! $entri->contains(fn (EntriRoster $satu): bool => $satu->kelompok_mapel_pilihan_id === (int) $kelompok->getKey())) {
+            return [];
+        }
+
         $tahunAjaranId = (int) $kelompok->semester->tahun_ajaran_id;
+        $kelompokSiswa = $this->penugasanGuru->idKelompokPerSiswa($siswaId);
         $hasil = [];
 
-        foreach (Siswa::query()->with('user')->whereKey($siswaId)->orderBy('id')->get() as $siswa) {
-            $rombel = $this->rombelSiswa->rombelDi($siswa, $tahunAjaranId);
-            $peringatan = $rombel === null ? [] : $this->bentrokRoster($kelompok, $siswa, $rombel, $siswa->user->name);
+        foreach ($this->rombelSiswa->denganRombelDi(Siswa::query()->with('user')->whereKey($siswaId)->orderBy('id'), $tahunAjaranId)->get() as $siswa) {
+            $rombel = $this->rombelSiswa->rombelTermuatDi($siswa, $tahunAjaranId);
+            $peringatan = $rombel === null ? [] : self::bentrokRoster($kelompok, $rombel, $siswa->user->name, $entri, $kelompokSiswa[(int) $siswa->getKey()] ?? []);
 
             if ($peringatan !== []) {
                 $hasil[(int) $siswa->getKey()] = $peringatan[0];
@@ -701,13 +719,16 @@ class KelompokMapelPilihanService
      * kelompok lain yang ia ikuti, dalam versi yang sama. Satu baris untuk
      * siswa itu, jam urut hari lalu jam ke-; pelajaran yang sama dari
      * beberapa versi atau beberapa guru (team teaching) disebut sekali.
-     * Kosong kalau tidak bentrok.
+     * Kosong kalau tidak bentrok. Tanpa query: $entri dari
+     * JadwalPelajaran::entriBerlakuDanTerjadwal dan $idKelompokSiswa (kelompok
+     * yang diikuti siswa itu) dimuat pemanggil.
      *
+     * @param  EloquentCollection<int, EntriRoster>  $entri
+     * @param  list<int>  $idKelompokSiswa
      * @return list<string>
      */
-    private function bentrokRoster(KelompokMapelPilihan $kelompok, Siswa $siswa, Rombel $rombel, string $nama): array
+    private static function bentrokRoster(KelompokMapelPilihan $kelompok, Rombel $rombel, string $nama, EloquentCollection $entri, array $idKelompokSiswa): array
     {
-        $entri = $this->jadwalPelajaran->entriBerlakuDanTerjadwal($kelompok->semester);
         $idKelompok = (int) $kelompok->getKey();
         $jamKelompok = [];
 
@@ -721,7 +742,7 @@ class KelompokMapelPilihanService
             return [];
         }
 
-        $kelompokSiswa = array_flip($this->penugasanGuru->idKelompokSiswa($siswa));
+        $kelompokSiswa = array_flip($idKelompokSiswa);
         $bentrok = [];
 
         foreach ($entri as $satu) {

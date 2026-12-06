@@ -25,10 +25,12 @@ use App\Filament\Resources\KelompokMapelPilihans\Pages\CreateKelompokMapelPiliha
 use App\Filament\Resources\KelompokMapelPilihans\Pages\EditKelompokMapelPilihan;
 use App\Filament\Resources\KelompokMapelPilihans\Pages\ListKelompokMapelPilihans;
 use App\Filament\Resources\KelompokMapelPilihans\RelationManagers\AnggotaKelompokRelationManager;
+use Closure;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -40,6 +42,12 @@ use Tests\TestCase;
 class KelompokMapelPilihanResourceTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    /**
+     * Batas query satu pembaruan form tambah anggota yang menampilkan
+     * peringatan roster, untuk satu maupun 30 siswa.
+     */
+    private const int BATAS_QUERY_SATU_SISWA = 90;
 
     private User $operator;
 
@@ -227,6 +235,76 @@ class KelompokMapelPilihanResourceTest extends TestCase
         $this->relationManager($dulu)
             ->assertActionHidden(TestAction::make('tambah')->table())
             ->assertActionHidden(TestAction::make('tambahSekaligus')->table());
+    }
+
+    /**
+     * Memilih satu siswa yang bentrok memuat roster sekali, berapa pun isi
+     * roster: jumlah query pembaruan form punya batas atas tetap.
+     */
+    public function test_choosing_one_member_reads_the_roster_with_a_fixed_number_of_queries(): void
+    {
+        $this->actingAs($this->operator);
+        $kelompok = $this->kelompok('BIO 1');
+        $budi = $this->siswa('Budi', $this->xia);
+        $this->rosterPadat($kelompok);
+        $halaman = $this->relationManager($kelompok)->mountAction(TestAction::make('tambah')->table());
+
+        $jumlah = $this->jumlahQuery(fn () => $halaman->setActionData(['siswa_id' => $budi->id]));
+
+        $this->assertLessThanOrEqual(self::BATAS_QUERY_SATU_SISWA, $jumlah, "{$jumlah} query");
+        $halaman->assertMountedActionModalSee('Budi (XI-A): Senin jam ke-1 bentrok dengan XI-A Mapel 1.');
+    }
+
+    /**
+     * Tambah sekaligus 30 siswa yang semuanya bentrok: roster dimuat sekali
+     * dan rombel serta kelompok siswa dibaca sekaligus, jadi batasnya sama
+     * dengan memilih satu siswa.
+     */
+    public function test_choosing_thirty_members_at_once_reads_the_roster_with_a_fixed_number_of_queries(): void
+    {
+        $this->actingAs($this->operator);
+        $kelompok = $this->kelompok('BIO 1');
+        $siswa = array_map(fn (int $nomor): int => (int) $this->siswa(sprintf('Siswa %02d', $nomor), $this->xia)->getKey(), range(1, 30));
+        $this->rosterPadat($kelompok);
+        $halaman = $this->relationManager($kelompok)
+            ->mountAction(TestAction::make('tambahSekaligus')->table())
+            ->setActionData(['rombel_id' => $this->xia->id]);
+
+        $jumlah = $this->jumlahQuery(fn () => $halaman->setActionData(['siswa_id' => $siswa]));
+
+        $this->assertLessThanOrEqual(self::BATAS_QUERY_SATU_SISWA, $jumlah, "{$jumlah} query");
+        $halaman->assertMountedActionModalSee('Siswa 30 (XI-A): Senin jam ke-1 bentrok dengan XI-A Mapel 1.');
+    }
+
+    /**
+     * Roster terbit dengan kelompok itu di Senin jam ke-1 bersama XI-A
+     * Mapel 1, dan 20 jam pelajaran XI-A lain (Mapel 1 sampai Mapel 20).
+     */
+    private function rosterPadat(KelompokMapelPilihan $kelompok): void
+    {
+        $versi = VersiRoster::factory()->terbit('2026-11-23')->create(['semester_id' => $this->ganjil->id]);
+        EntriRoster::factory()->create(['versi_roster_id' => $versi->id, 'hari' => Hari::Senin, 'jam_ke' => 1, 'penugasan_mengajar_id' => null, 'kelompok_mapel_pilihan_id' => $kelompok->id]);
+
+        foreach (range(1, 20) as $nomor) {
+            $penugasan = PenugasanMengajar::factory()->create([
+                'semester_id' => $this->ganjil->id,
+                'rombel_id' => $this->xia->id,
+                'mata_pelajaran_id' => MataPelajaran::factory()->create(['kode' => "M{$nomor}", 'nama' => "Mapel {$nomor}"])->id,
+            ]);
+            EntriRoster::factory()->create(['versi_roster_id' => $versi->id, 'hari' => Hari::from(intdiv($nomor - 1, 5) + 1), 'jam_ke' => ($nomor - 1) % 5 + 1, 'penugasan_mengajar_id' => $penugasan->id]);
+        }
+    }
+
+    private function jumlahQuery(Closure $operasi): int
+    {
+        $jumlah = 0;
+        DB::listen(function () use (&$jumlah): void {
+            $jumlah++;
+        });
+
+        $operasi();
+
+        return $jumlah;
     }
 
     private function relationManager(KelompokMapelPilihan $kelompok): mixed

@@ -237,13 +237,22 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
      * pelajaran) memajukan tanggal ke tanggal paling awal yang boleh untuk
      * hari dan pola itu (PolaJamMingguanService::tanggalBerlakuTerawal);
      * tanggal lebih akhir yang dipilih sendiri dipertahankan. Jam roster
-     * yang hilang dengan isian ini tampil langsung, dengan kotak konfirmasi.
+     * yang hilang dengan isian ini tampil langsung, dengan kotak konfirmasi;
+     * peringatan itu disimpan per isian selama satu permintaan, karena isi,
+     * visible, dan kotak centang menanyakannya berkali-kali dalam satu render.
      *
      * @param  Closure(Get): ?Hari  $hari
      * @return list<DatePicker|Toggle|Select|Text|Checkbox>
      */
     private static function isianVersi(Closure $hari): array
     {
+        $simpanan = [];
+        $peringatan = function (Get $get) use ($hari, &$simpanan): array {
+            $data = self::dataPeringatan($get, $hari($get));
+
+            return $simpanan[serialize($data)] ??= app(PolaJamMingguanService::class)->peringatan($data);
+        };
+
         return [
             DatePicker::make('berlaku_mulai')
                 ->label('Berlaku mulai')
@@ -261,29 +270,30 @@ class KelolaJadwalJamPelajaran extends Page implements HasTable
                 ->required()
                 ->live()
                 ->afterStateUpdated(fn (Get $get, Set $set) => self::majukanTanggal($get, $set, $hari($get))),
-            Text::make(fn (Get $get): HtmlString => new HtmlString(implode('<br>', array_map(e(...), self::peringatan($get, $hari($get))))))
-                ->visible(fn (Get $get): bool => self::peringatan($get, $hari($get)) !== []),
+            Text::make(fn (Get $get): HtmlString => new HtmlString(implode('<br>', array_map(e(...), $peringatan($get)))))
+                ->visible(fn (Get $get): bool => $peringatan($get) !== []),
             Checkbox::make('konfirmasi')
                 ->label('Saya paham, simpan walaupun jam roster itu hilang')
                 ->accepted()
-                ->visible(fn (Get $get): bool => self::peringatan($get, $hari($get)) !== []),
+                ->visible(fn (Get $get): bool => $peringatan($get) !== []),
         ];
     }
 
     /**
-     * Jam roster yang hilang dengan isian ini (PolaJamMingguanService::peringatan).
+     * Isian yang dikirim ke PolaJamMingguanService::peringatan (jam roster
+     * yang hilang dengan isian ini).
      *
-     * @return list<string>
+     * @return array{hari: int|null, berlaku_mulai: mixed, pola_jam_id: mixed}
      */
-    private static function peringatan(Get $get, ?Hari $hari): array
+    private static function dataPeringatan(Get $get, ?Hari $hari): array
     {
         $adaPelajaran = (bool) $get('ada_pelajaran');
 
-        return app(PolaJamMingguanService::class)->peringatan([
+        return [
             'hari' => $hari?->value,
             'berlaku_mulai' => $get('berlaku_mulai'),
             'pola_jam_id' => $adaPelajaran ? $get('pola_jam_id') : null,
-        ]);
+        ];
     }
 
     /**

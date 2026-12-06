@@ -122,6 +122,29 @@ class PenugasanGuru
     }
 
     /**
+     * Id kelompok yang diikuti setiap siswa yang diminta, semester apa pun,
+     * dalam satu query (versi banyak siswa dari idKelompokSiswa). Siswa tanpa
+     * kelompok tidak muncul. Baca polos, tanpa kunci.
+     *
+     * @param  list<int>  $siswaId
+     * @return array<int, list<int>> siswa_id => daftar kelompok_id
+     */
+    public function idKelompokPerSiswa(array $siswaId): array
+    {
+        if ($siswaId === []) {
+            return [];
+        }
+
+        $hasil = [];
+
+        foreach (AnggotaKelompokMapelPilihan::query()->whereIn('siswa_id', $siswaId)->toBase()->get(['siswa_id', 'kelompok_id']) as $baris) {
+            $hasil[(int) $baris->siswa_id][] = (int) $baris->kelompok_id;
+        }
+
+        return $hasil;
+    }
+
+    /**
      * Anggota aktif setiap kelompok yang diminta, dalam satu query, untuk
      * pemeriksaan yang menghitung banyak kelompok sekaligus (misalnya siswa
      * bentrok di roster). Siswa yang sudah keluar tidak dihitung; kelompok

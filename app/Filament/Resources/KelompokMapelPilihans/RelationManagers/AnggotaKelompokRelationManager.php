@@ -183,14 +183,21 @@ class AnggotaKelompokRelationManager extends RelationManager
      * (KelompokMapelPilihanService::peringatanAnggota), satu baris per siswa,
      * dengan kotak konfirmasi. Kalau $wajib, kotak itu harus dicentang untuk
      * menyimpan; kalau tidak (tambah sekaligus), siswa yang bentrok tanpa
-     * centang dilaporkan gagal per baris.
+     * centang dilaporkan gagal per baris. Hasilnya disimpan per pilihan
+     * siswa selama satu permintaan, karena isi, visible, dan kotak centang
+     * menanyakannya berkali-kali dalam satu render.
      *
      * @param  Closure(Get): list<int>  $siswaId
      * @return list<Text|Checkbox>
      */
     private function isianBentrok(Closure $siswaId, string $labelKonfirmasi, bool $wajib = true): array
     {
-        $peringatan = fn (Get $get): array => app(KelompokMapelPilihanService::class)->peringatanAnggota($this->kelompok(), $siswaId($get));
+        $simpanan = [];
+        $peringatan = function (Get $get) use ($siswaId, &$simpanan): array {
+            $dipilih = $siswaId($get);
+
+            return $simpanan[implode(',', $dipilih)] ??= app(KelompokMapelPilihanService::class)->peringatanAnggota($this->kelompok(), $dipilih);
+        };
 
         return [
             Text::make(fn (Get $get): HtmlString => new HtmlString('Bentrok dengan roster yang berlaku atau terjadwal:<br>'.implode('<br>', array_map(e(...), $peringatan($get)))))
