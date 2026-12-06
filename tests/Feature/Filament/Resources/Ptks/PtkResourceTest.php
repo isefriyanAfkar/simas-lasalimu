@@ -212,6 +212,57 @@ class PtkResourceTest extends TestCase
             ->assertFormFieldExists('user_id', fn (Select $field): bool => array_values($field->getSearchResults('Sari')) === ['Sari Bebas (sari)']);
     }
 
+    public function test_pencarian_akun_tidak_menawarkan_akun_operator_sendiri_atau_perangkat_presensi(): void
+    {
+        $this->actingAs(User::factory()->operator()->create(['name' => 'Sari Operator', 'username' => 'sari.operator']));
+        User::factory()->create(['name' => 'Sari Bebas', 'username' => 'sari']);
+        User::factory()->create(['name' => 'Sari Gerbang', 'username' => 'gerbang'])->assignRole('perangkat_presensi');
+
+        Livewire::test(CreatePtk::class)
+            ->fillForm(['akun' => 'ada'])
+            ->assertFormFieldExists('user_id', function (Select $field): bool {
+                $this->assertSame(['Sari Bebas (sari)'], array_values($field->getSearchResults('Sari')));
+
+                return true;
+            });
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function akunYangTidakBolehDitautkanOperator(): array
+    {
+        return [
+            'super_admin' => ['superAdmin'],
+            'operator lain' => ['operator'],
+            'akun sendiri' => ['sendiri'],
+        ];
+    }
+
+    #[DataProvider('akunYangTidakBolehDitautkanOperator')]
+    public function test_operator_tidak_bisa_menautkan_akun_lewat_state_form_yang_dimanipulasi(string $jenis): void
+    {
+        $operator = User::factory()->operator()->create(['name' => 'Operator Uji', 'username' => 'operator.uji']);
+        $this->actingAs($operator);
+        $akun = $jenis === 'sendiri' ? $operator : User::factory()->{$jenis}()->create();
+
+        Livewire::test(CreatePtk::class)
+            ->fillForm(['akun' => 'ada'])
+            ->set('data.user_id', $akun->id)
+            ->fillForm([
+                'name' => $akun->name,
+                'username' => $akun->username,
+                'jenis_kelamin' => 'perempuan',
+                'jenis_ptk' => 'guru',
+                'status_kepegawaian_id' => StatusKepegawaian::query()->where('nama', 'PNS')->value('id'),
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['user_id']);
+
+        $this->assertSame(0, Ptk::query()->count());
+        $this->assertFalse($akun->fresh()->hasRole('guru'));
+    }
+
     public function test_a_chosen_student_account_fills_nothing_and_shows_no_label(): void
     {
         $this->actingAs(User::factory()->operator()->create());

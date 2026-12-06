@@ -31,6 +31,11 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self('Semester hanya bisa diaktifkan kalau tahun ajarannya sedang aktif.');
     }
 
+    public static function penempatanTidakDitemukan(): self
+    {
+        return new self('Penempatan tidak ditemukan. Muat ulang halaman.');
+    }
+
     public static function belumAdaTahunAjaranAktif(): self
     {
         return new self('Belum ada tahun ajaran aktif. Aktifkan tahun ajaran di menu Tahun Ajaran.');

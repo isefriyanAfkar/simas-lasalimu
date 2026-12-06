@@ -126,19 +126,8 @@ final class AksiPenempatanRombel
             ->visible(fn (Siswa $record): bool => app(PenempatanRombelService::class)->adaPenempatanBisaDihapus($record))
             ->authorize('tempatkan')
             ->action(function (Siswa $record, array $data): void {
-                $penempatan = PenempatanRombel::query()
-                    ->with('rombel')
-                    ->where('siswa_id', $record->getKey())
-                    ->find($data['penempatan_id'] ?? null);
-
-                if ($penempatan === null) {
-                    Notification::make()->danger()->title('Penempatan tidak ditemukan.')->send();
-
-                    return;
-                }
-
                 try {
-                    app(PenempatanRombelService::class)->hapus(self::pelaku(), $penempatan);
+                    $penempatan = app(PenempatanRombelService::class)->hapusDariSiswa(self::pelaku(), $record, $data['penempatan_id'] ?? null);
                 } catch (PelanggaranAturanAkademik|PelanggaranAturanPengguna $exception) {
                     Notification::make()->danger()->title($exception->getMessage())->send();
 

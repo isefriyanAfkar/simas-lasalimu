@@ -302,6 +302,29 @@ class PenempatanRombelServiceTest extends TestCase
         $this->assertSame(0, Activity::query()->where('event', 'siswa_dipindah_rombel')->count());
     }
 
+    public function test_hapus_dari_siswa_menghapus_penempatan_milik_siswa_itu(): void
+    {
+        $siswa = $this->siswa('Budi');
+        $penempatan = $this->service()->tempatkan($this->operator, $siswa, $this->rombel(1));
+
+        $dihapus = $this->service()->hapusDariSiswa($this->operator, $siswa, (string) $penempatan->id);
+
+        $this->assertTrue($dihapus->is($penempatan));
+        $this->assertNull($penempatan->fresh());
+    }
+
+    public function test_hapus_dari_siswa_menolak_penempatan_siswa_lain_atau_yang_sudah_tidak_ada(): void
+    {
+        $budi = $this->siswa('Budi');
+        $ani = $this->siswa('Ani');
+        $milikAni = $this->service()->tempatkan($this->operator, $ani, $this->rombel(1));
+
+        $this->assertRejected('Penempatan tidak ditemukan. Muat ulang halaman.', fn () => $this->service()->hapusDariSiswa($this->operator, $budi, $milikAni->id));
+        $this->assertRejected('Penempatan tidak ditemukan. Muat ulang halaman.', fn () => $this->service()->hapusDariSiswa($this->operator, $budi, 999999));
+        $this->assertRejected('Penempatan tidak ditemukan. Muat ulang halaman.', fn () => $this->service()->hapusDariSiswa($this->operator, $budi, null));
+        $this->assertNotNull($milikAni->fresh());
+    }
+
     public function test_deleting_the_placement_of_an_active_student_is_logged(): void
     {
         $siswa = $this->siswa('Budi');

@@ -213,6 +213,28 @@ class PenempatanRombelService
     }
 
     /**
+     * Menghapus penempatan $penempatanId milik $siswa (aksi Hapus penempatan
+     * di layar siswa). Id yang bukan milik siswa itu atau sudah tidak ada
+     * ditolak dengan pesan; selebihnya aturan hapus().
+     *
+     * @throws PelanggaranAturanAkademik
+     */
+    public function hapusDariSiswa(User $pelaku, Siswa $siswa, mixed $penempatanId): PenempatanRombel
+    {
+        $penempatan = is_numeric($penempatanId)
+            ? PenempatanRombel::query()->with('rombel')->where('siswa_id', $siswa->getKey())->find((int) $penempatanId)
+            : null;
+
+        if ($penempatan === null) {
+            throw PelanggaranAturanAkademik::penempatanTidakDitemukan();
+        }
+
+        $this->hapus($pelaku, $penempatan);
+
+        return $penempatan;
+    }
+
+    /**
      * A student in a group of a subject of kind pilihan (open semester of
      * that school year) keeps a rombel of the group's tingkat: moving to
      * another tingkat or deleting the placement is refused, naming the

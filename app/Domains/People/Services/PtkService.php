@@ -25,42 +25,44 @@ use Illuminate\Validation\Validator as ValidatorInstance;
 use Spatie\Activitylog\Support\CauserResolver;
 
 /**
- * The only place that writes staff (PTK). One form holds the account, the
- * biodata and the staff fields; create() and update() save them in one
- * transaction and report the errors of all three at once.
+ * Satu-satunya tempat yang menulis data guru dan staf (PTK). Satu form
+ * memuat akun, biodata, dan isian kepegawaian; create() dan update()
+ * menyimpan ketiganya dalam satu transaksi dan melaporkan galat ketiganya
+ * sekaligus.
  *
- * Account and biodata follow UserService (validasiAkunPtk, simpanAkunPtk):
- * the same name, username, email and biodata rules, NIK protection
- * included, with jenis_kelamin required.
- * - akun "baru" creates an active account without a panel role and with a
- *   random password that is never shown
- * - akun "ada" links an existing account that has no staff record yet, is
- *   not a student or parent account, and that the actor may manage
- *   (UserService::canManage), e.g. an operator who also teaches; its panel
- *   role stays
- * - the account gets the staff role of jenis_ptk (guru or tendik); changing
- *   jenis_ptk swaps it; other roles are never taken away
+ * Akun dan biodata mengikuti UserService (validasiAkunPtk, simpanAkunPtk):
+ * aturan nama, username, email, dan biodata yang sama, termasuk
+ * perlindungan NIK, dengan jenis_kelamin wajib.
+ * - akun "baru" membuat akun aktif tanpa peran panel, dengan kata sandi
+ *   acak yang tidak pernah ditampilkan
+ * - akun "ada" menghubungkan akun yang belum punya data guru/staf, bukan
+ *   akun siswa, wali murid, atau perangkat presensi, dan boleh dikelola
+ *   pelaku menurut UserService::canManageAccount: hanya super admin yang
+ *   menghubungkan akun super admin atau operator, termasuk akun operator
+ *   itu sendiri. Peran panel akun itu tetap.
+ * - akun mendapat peran staf sesuai jenis_ptk (guru atau tendik); mengubah
+ *   jenis_ptk menukar peran itu; peran lain tidak pernah dicabut
  *
- * Staff fields:
- * - nip is 18 digits and nuptk 16 digits, unique when filled
- * - kode is trimmed and uppercased, 1 to 10 letters and digits, unique when
- *   filled; "sudah dipakai" names the holder's full name
- * - gelar_depan (max 50) and gelar_belakang (max 100) are optional, inner
- *   whitespace collapsed
- * - status_kepegawaian_id must be active, except the status the staff
- *   member already holds
- * - tahun_sertifikasi is 4 digits, not after this year, and only filled
- *   when sertifikasi is true
+ * Isian kepegawaian:
+ * - nip 18 digit dan nuptk 16 digit, unik kalau diisi
+ * - kode dirapikan dan dijadikan huruf besar, 1 sampai 10 huruf dan angka,
+ *   unik kalau diisi; pesan "sudah dipakai" menyebut nama lengkap pemiliknya
+ * - gelar_depan (maks. 50) dan gelar_belakang (maks. 100) boleh kosong,
+ *   spasi di dalamnya dirapatkan
+ * - status_kepegawaian_id harus aktif, kecuali status yang sudah dipegang
+ * - tahun_sertifikasi 4 digit, tidak sesudah tahun ini, dan hanya diisi
+ *   kalau sertifikasi bernilai true
  *
- * Status: a new staff member is aktif; create() and update() never change
- * the status. ubahStatus() moves aktif to mutasi, pensiun or berhenti with a
- * date (not after today) and a note, and deactivates the account unless it
- * holds a panel role. aktifkanKembali() clears them and reactivates the
- * account only when it is still inactive because of that status change.
- * Both are logged explicitly (log "kepegawaian"). Staff are never deleted.
+ * Status: guru/staf baru berstatus aktif; create() dan update() tidak
+ * pernah mengubah status. ubahStatus() memindah aktif ke mutasi, pensiun,
+ * atau berhenti dengan tanggal (tidak sesudah hari ini) dan keterangan, dan
+ * menonaktifkan akunnya kecuali akun itu punya peran panel.
+ * aktifkanKembali() menghapus keduanya dan mengaktifkan akun lagi hanya
+ * kalau akun itu masih nonaktif karena perubahan status tadi. Keduanya
+ * dicatat eksplisit (log "kepegawaian"). Guru/staf tidak pernah dihapus.
  *
- * An actor may change, change the status of, or link a staff record only
- * when UserService::canManage allows managing its account.
+ * Pelaku hanya boleh mengubah data atau status guru/staf kalau
+ * UserService::canManage membolehkannya mengelola akun guru/staf itu.
  */
 class PtkService
 {
@@ -302,29 +304,103 @@ class PtkService
             return [null, 'Pengguna tidak ditemukan.'];
         }
 
-        $ptkLain = Ptk::query()->with('user')->where('user_id', $user->getKey())->first();
+        $alasan = $this->alasanTidakBisaDihubungkan($pelaku, $user);
 
-        if ($ptkLain !== null) {
-            return [null, "Pengguna ini sudah terdaftar sebagai guru/staf: {$ptkLain->nama_lengkap}."];
+        return $alasan === null ? [$user, null] : [null, $alasan];
+    }
+
+    /**
+     * Akun $userId kalau $pelaku boleh menghubungkannya ke data guru/staf
+     * baru (aturan yang sama dengan create()), selain itu null. Untuk form:
+     * state form bisa dimanipulasi, jadi data akun lain tidak pernah tampil.
+     */
+    public function akunUntukDihubungkan(User $pelaku, mixed $userId): ?User
+    {
+        if (! is_int($userId) && ! (is_string($userId) && ctype_digit($userId))) {
+            return null;
         }
 
-        if ($user->siswa()->exists()) {
-            return [null, self::PESAN_AKUN_SISWA];
+        $user = User::query()->find((int) $userId);
+
+        return $user !== null && $this->alasanTidakBisaDihubungkan($pelaku, $user) === null ? $user : null;
+    }
+
+    /**
+     * Pencarian akun untuk form guru/staf: akun yang nama atau username-nya
+     * memuat $cari (% dan _ dicocokkan harfiah) dan boleh dihubungkan
+     * $pelaku menurut aturan create(), urut nama, paling banyak 50, sebagai
+     * id => "Nama (username)". Akun yang sudah punya data guru/staf, siswa,
+     * atau wali murid disaring di query hanya supaya tidak dibaca; aturan
+     * lengkapnya tetap diperiksa per akun, jadi akun yang ditolak tidak
+     * memotong 50 hasil.
+     *
+     * @return array<int, string>
+     */
+    public function cariAkunUntukDihubungkan(User $pelaku, string $cari): array
+    {
+        $pola = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $cari).'%';
+        $hasil = [];
+
+        User::query()
+            ->with(['ptk.user', 'siswa', 'waliMurid', 'roles'])
+            ->whereDoesntHave('ptk')
+            ->whereDoesntHave('siswa')
+            ->whereDoesntHave('waliMurid')
+            ->where(fn ($query) => $query
+                ->where('name', 'like', $pola)
+                ->orWhere('username', 'like', $pola))
+            ->orderBy('name')
+            ->orderBy('id')
+            ->chunk(100, function ($akun) use ($pelaku, &$hasil): bool {
+                foreach ($akun as $user) {
+                    if ($this->alasanTidakBisaDihubungkan($pelaku, $user) === null) {
+                        $hasil[(int) $user->getKey()] = "{$user->name} ({$user->username})";
+                    }
+
+                    if (count($hasil) === 50) {
+                        return false;
+                    }
+                }
+
+                return true;
+            });
+
+        return $hasil;
+    }
+
+    /**
+     * Mengapa $pelaku tidak boleh menghubungkan $user ke data guru/staf
+     * baru, atau null kalau boleh: akun belum punya data guru/staf, bukan
+     * akun siswa, wali murid, atau perangkat presensi, dan boleh dikelola
+     * $pelaku menurut UserService::canManageAccount (selain super admin,
+     * tidak ada yang menghubungkan akun super admin atau operator, termasuk
+     * akunnya sendiri).
+     */
+    private function alasanTidakBisaDihubungkan(User $pelaku, User $user): ?string
+    {
+        $user->loadMissing(['ptk.user', 'siswa', 'waliMurid', 'roles']);
+
+        if ($user->ptk !== null) {
+            return "Pengguna ini sudah terdaftar sebagai guru/staf: {$user->ptk->nama_lengkap}.";
         }
 
-        if ($user->waliMurid()->exists()) {
-            return [null, self::PESAN_AKUN_WALI];
+        if ($user->siswa !== null) {
+            return self::PESAN_AKUN_SISWA;
+        }
+
+        if ($user->waliMurid !== null) {
+            return self::PESAN_AKUN_WALI;
         }
 
         if ($user->hasRole(Peran::PerangkatPresensi->value)) {
-            return [null, self::PESAN_AKUN_PERANGKAT];
+            return self::PESAN_AKUN_PERANGKAT;
         }
 
-        if (! $this->userService->canManage($pelaku, $user)) {
-            return [null, 'Anda tidak boleh menghubungkan pengguna ini. Minta super admin untuk menghubungkannya.'];
+        if (! $this->userService->canManageAccount($pelaku, $user)) {
+            return 'Anda tidak boleh menghubungkan pengguna ini. Minta super admin untuk menghubungkannya.';
         }
 
-        return [$user, null];
+        return null;
     }
 
     /**

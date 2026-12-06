@@ -430,6 +430,20 @@ class PtkServiceTest extends TestCase
         $this->assertFalse($akun->fresh()->hasRole(Peran::Guru->value));
     }
 
+    public function test_operator_tidak_bisa_menautkan_akunnya_sendiri(): void
+    {
+        $operator = User::factory()->operator()->create(['username' => 'operator.uji']);
+
+        try {
+            $this->service()->create($operator, $this->data(['akun' => 'ada', 'user_id' => $operator->id, 'username' => 'operator.uji', 'nik' => null]));
+            $this->fail('Operator menautkan akunnya sendiri.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['Anda tidak boleh menghubungkan pengguna ini. Minta super admin untuk menghubungkannya.'], $exception->errors()['user_id']);
+        }
+
+        $this->assertSame(0, Ptk::query()->count());
+    }
+
     public function test_an_account_that_already_has_a_staff_record_cannot_be_linked_again(): void
     {
         $superAdmin = User::factory()->superAdmin()->create();

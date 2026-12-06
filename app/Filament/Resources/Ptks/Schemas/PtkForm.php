@@ -4,12 +4,11 @@ namespace App\Filament\Resources\Ptks\Schemas;
 
 use App\Domains\Foundation\Enums\Agama;
 use App\Domains\Foundation\Enums\JenisKelamin;
-use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
-use App\Domains\Foundation\Services\UserService;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Models\Ptk;
+use App\Domains\People\Services\PtkService;
 use App\Domains\People\Services\StatusKepegawaianService;
 use App\Filament\Resources\Ptks\Pages\EditPtk;
 use App\Filament\Resources\Users\Schemas\UserForm;
@@ -229,25 +228,20 @@ class PtkForm
     }
 
     /**
-     * The account $userId when it has no staff record, is not a student or parent
-     * account, and the signed-in user may manage it, otherwise null.
+     * Akun $userId kalau pengguna yang masuk boleh menghubungkannya
+     * (PtkService::akunUntukDihubungkan), selain itu null.
      */
     private static function linkableAccount(mixed $userId): ?User
     {
-        $user = filled($userId) ? User::query()->whereDoesntHave('ptk')->whereDoesntHave('siswa')->whereDoesntHave('waliMurid')->find($userId) : null;
-
         /** @var User $pelaku */
         $pelaku = Filament::auth()->user();
 
-        return $user !== null && app(UserService::class)->canManage($pelaku, $user) ? $user : null;
+        return app(PtkService::class)->akunUntukDihubungkan($pelaku, $userId);
     }
 
     /**
-     * Accounts without a staff record, other than student and parent accounts, that the
-     * signed-in user may manage.
-     * The accounts a non super_admin may not manage are left out in the query
-     * (before the limit), and canManage is checked again on the result.
-     * % and _ in the search are matched literally.
+     * Hasil pencarian akun yang boleh dihubungkan pengguna yang masuk
+     * (PtkService::cariAkunUntukDihubungkan).
      *
      * @return array<int, string>
      */
@@ -255,28 +249,8 @@ class PtkForm
     {
         /** @var User $pelaku */
         $pelaku = Filament::auth()->user();
-        $userService = app(UserService::class);
 
-        $pola = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
-
-        return User::query()
-            ->whereDoesntHave('ptk')
-            ->whereDoesntHave('siswa')
-            ->whereDoesntHave('waliMurid')
-            ->when(! $pelaku->isSuperAdmin(), fn ($query) => $query
-                ->withoutRole(Peran::SuperAdmin->value)
-                ->where(fn ($query) => $query
-                    ->withoutRole(Peran::Operator->value)
-                    ->orWhereKey($pelaku->getKey())))
-            ->where(fn ($query) => $query
-                ->where('name', 'like', $pola)
-                ->orWhere('username', 'like', $pola))
-            ->orderBy('name')
-            ->limit(50)
-            ->get()
-            ->filter(fn (User $user): bool => $userService->canManage($pelaku, $user))
-            ->mapWithKeys(fn (User $user): array => [$user->getKey() => (string) self::accountLabel($user)])
-            ->all();
+        return app(PtkService::class)->cariAkunUntukDihubungkan($pelaku, $search);
     }
 
     /**
