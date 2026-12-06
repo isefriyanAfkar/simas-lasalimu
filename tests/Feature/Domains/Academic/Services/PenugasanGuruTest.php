@@ -127,6 +127,45 @@ class PenugasanGuruTest extends TestCase
         $this->assertSame(16, $beban['Hafida']['jp_penugasan']);
     }
 
+    /**
+     * Senin 7 Desember pukul 06.00 WITA masih Minggu 6 Desember menurut UTC.
+     * Penugasan yang selesai 6 Desember sudah berakhir pada hari sekolah itu,
+     * jadi tidak berjalan.
+     */
+    public function test_running_assignments_read_today_through_the_school_clock(): void
+    {
+        $berjalan = $this->penugasan($this->ganjil, $this->xa, 'MTK', $this->hafida, 4);
+        $this->penugasan($this->ganjil, $this->xb, 'MTK', $this->hafida, 6, berakhir: '2026-12-06');
+
+        $aktif = $this->diJamSekolahWita('2026-12-07 06:00:00', fn (): array => $this->service()->penugasanSemesterAktif($this->hafida)->pluck('id')->all());
+
+        $this->assertSame([$berjalan->id], $aktif);
+    }
+
+    /**
+     * Sama seperti di atas: beban mengajar hari itu tidak menghitung
+     * penugasan yang selesai 6 Desember.
+     */
+    public function test_the_load_reads_today_through_the_school_clock(): void
+    {
+        $this->penugasan($this->ganjil, $this->xa, 'MTK', $this->hafida, 4);
+        $this->penugasan($this->ganjil, $this->xb, 'MTK', $this->hafida, 6, berakhir: '2026-12-06');
+
+        $beban = $this->diJamSekolahWita('2026-12-07 06:00:00', fn (): int => $this->service()->bebanMengajar($this->ganjil)->firstWhere(fn (array $baris): bool => $baris['ptk']->is($this->hafida))['jp_penugasan']);
+
+        $this->assertSame(4, $beban);
+    }
+
+    /**
+     * Sama seperti di atas: penugasan yang selesai 6 Desember sudahBerakhir().
+     */
+    public function test_an_assignment_has_ended_by_the_school_clock(): void
+    {
+        $selesai = $this->penugasan($this->ganjil, $this->xb, 'MTK', $this->hafida, 6, berakhir: '2026-12-06');
+
+        $this->assertTrue($this->diJamSekolahWita('2026-12-07 06:00:00', fn (): bool => $selesai->fresh()->sudahBerakhir()));
+    }
+
     private function penugasan(Semester $semester, Rombel $rombel, string $kode, Ptk $ptk, int $jp, ?string $berakhir = null): PenugasanMengajar
     {
         $mapel = MataPelajaran::query()->firstWhere('kode', $kode) ?? MataPelajaran::factory()->create(['kode' => $kode, 'nama' => "Mapel {$kode}"]);

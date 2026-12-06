@@ -227,6 +227,19 @@ class PtkServiceTest extends TestCase
         $this->assertSame(now()->year, $ptk->fresh()->tahun_sertifikasi);
     }
 
+    /**
+     * 1 Januari 2027 pukul 06.00 WITA masih 2026 menurut UTC; tahun ini
+     * dibaca lewat WaktuSekolah, jadi tahun sertifikasi 2027 boleh.
+     */
+    public function test_the_certification_year_reads_this_year_through_the_school_clock(): void
+    {
+        $operator = User::factory()->operator()->create();
+
+        $ptk = $this->diJamSekolahWita('2027-01-01 06:00:00', fn () => $this->service()->create($operator, $this->data(['sertifikasi' => true, 'tahun_sertifikasi' => '2027'])));
+
+        $this->assertSame(2027, $ptk->fresh()->tahun_sertifikasi);
+    }
+
     public function test_codes_of_1_and_10_characters_are_accepted(): void
     {
         $operator = User::factory()->operator()->create();

@@ -128,6 +128,20 @@ class SiswaStatusTest extends TestCase
         $this->assertSame('2026-11-18', $siswa->fresh()->tanggal_keluar->toDateString());
     }
 
+    /**
+     * Senin 7 Desember pukul 06.00 WITA masih 6 Desember menurut UTC; hari
+     * ini dibaca lewat WaktuSekolah, jadi keluar tanggal 7 Desember boleh.
+     */
+    public function test_the_leaving_date_reads_today_through_the_school_clock(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $operator = User::factory()->operator()->create();
+
+        $this->diJamSekolahWita('2026-12-07 06:00:00', fn () => $this->service()->ubahStatus($operator, $siswa, $this->keluar(['tanggal_keluar' => '2026-12-07'])));
+
+        $this->assertSame('2026-12-07', $siswa->fresh()->tanggal_keluar->toDateString());
+    }
+
     public function test_a_student_who_already_left_cannot_leave_again(): void
     {
         $operator = User::factory()->operator()->create();

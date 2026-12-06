@@ -209,6 +209,21 @@ class WaliKelasServiceTest extends TestCase
         $this->assertNull($wali->fresh()->tanggal_selesai);
     }
 
+    /**
+     * Senin 7 Desember pukul 06.00 WITA masih 6 Desember menurut UTC.
+     * "Hari ini" dibaca lewat WaktuSekolah, jadi tanggal 7 Desember boleh.
+     */
+    public function test_changing_and_ending_read_today_through_the_school_clock(): void
+    {
+        $wali = $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->hafida->id, 'tanggal_mulai' => '2026-07-13']);
+
+        $baru = $this->diJamSekolahWita('2026-12-07 06:00:00', fn () => $this->service()->ganti($this->operator, $this->xa, ['ptk_id' => $this->darto->id, 'tanggal' => '2026-12-07', 'catatan' => 'Mutasi']));
+        $this->diJamSekolahWita('2026-12-07 06:00:00', fn () => $this->service()->akhiri($this->operator, $baru, ['tanggal_selesai' => '2026-12-07', 'catatan' => 'Cuti']));
+
+        $this->assertSame('2026-12-07', $wali->fresh()->tanggal_selesai->toDateString());
+        $this->assertSame('2026-12-07', $baru->fresh()->tanggal_selesai->toDateString());
+    }
+
     public function test_setting_locks_school_year_rombel_teacher_then_the_homeroom_rows(): void
     {
         $terkunci = [];

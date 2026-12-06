@@ -245,6 +245,20 @@ class TahunAjaranServiceTest extends TestCase
         $this->assertTrue($aktif->tahunAjaran->is($tahunAjaran));
     }
 
+    /**
+     * 1 Januari 2027 pukul 06.00 WITA masih 31 Desember 2026 menurut UTC.
+     * Semester untuk hari ini dibaca lewat WaktuSekolah: Genap, bukan Ganjil.
+     */
+    public function test_activating_picks_the_semester_of_the_school_day(): void
+    {
+        $tahunAjaran = $this->create('2026/2027', '2026-07-13', '2027-06-26');
+        $pelaku = $this->superAdmin();
+
+        $this->diJamSekolahWita('2027-01-01 06:00:00', fn () => $this->service()->activate($pelaku, $tahunAjaran));
+
+        $this->assertSame(JenisSemester::Genap, Semester::query()->where('status_aktif', true)->sole()->jenis);
+    }
+
     public function test_activation_of_school_year_and_semester_is_logged_with_the_actor(): void
     {
         $tahunAjaran = $this->create('2026/2027', '2026-07-13', '2027-06-26');

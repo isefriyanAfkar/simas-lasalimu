@@ -1112,7 +1112,7 @@ class UserService
             'hapus_nik' => ['boolean'],
             'jenis_kelamin' => ['nullable', Rule::enum(JenisKelamin::class)],
             'tempat_lahir' => ['nullable', 'string', 'max:100'],
-            'tanggal_lahir' => ['nullable', 'date_format:Y-m-d', 'before:today'],
+            'tanggal_lahir' => ['nullable', 'date_format:Y-m-d', 'before:'.app(WaktuSekolah::class)->hariIni()],
             'agama' => ['nullable', Rule::enum(Agama::class)],
             'alamat' => ['nullable', 'string', 'max:1000'],
             'no_hp' => ['nullable', 'string', 'regex:/^62[1-9]\d{7,12}$/'],

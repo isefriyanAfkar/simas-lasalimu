@@ -10,6 +10,7 @@ use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\Foundation\Services\KunciIdentitas;
 use App\Domains\Foundation\Services\PelanggaranAturanPengguna;
 use App\Domains\Foundation\Services\UserService;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\AksiKepegawaian;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
@@ -93,6 +94,7 @@ class PtkService
     public function __construct(
         private UserService $userService,
         private PenugasanMengajarService $penugasanMengajar,
+        private WaktuSekolah $waktuSekolah,
     ) {}
 
     /**
@@ -210,7 +212,7 @@ class PtkService
             /** @var array{status: string, tanggal_keluar: string, keterangan_keluar: string} $validated */
             $validated = Validator::make($data, [
                 'status' => ['required', 'string', Rule::in(array_keys(StatusPtk::opsiKeluar()))],
-                'tanggal_keluar' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+                'tanggal_keluar' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$this->waktuSekolah->hariIni()],
                 'keterangan_keluar' => ['required', 'string', 'max:500'],
             ], [
                 'tanggal_keluar.before_or_equal' => 'Tanggal keluar tidak boleh setelah hari ini.',
@@ -362,7 +364,7 @@ class PtkService
             'gelar_belakang' => ['nullable', 'string', 'max:100'],
             'kode' => ['bail', 'nullable', 'string', 'max:10', 'regex:/^[A-Z0-9]+\z/', $this->notTakenBy('kode', $ignore)],
             'sertifikasi' => ['required', 'boolean'],
-            'tahun_sertifikasi' => ['bail', 'nullable', 'digits:4', 'integer', 'min:1000', 'max:'.now()->year],
+            'tahun_sertifikasi' => ['bail', 'nullable', 'digits:4', 'integer', 'min:1000', 'max:'.$this->waktuSekolah->sekarang()->year],
         ], [
             'nip.regex' => 'NIP harus terdiri dari tepat 18 digit angka.',
             'nuptk.regex' => 'NUPTK harus terdiri dari tepat 16 digit angka.',

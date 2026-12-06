@@ -8,6 +8,7 @@ use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Models\WaliKelas;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
@@ -58,7 +59,7 @@ class WaliKelasService
         'wali_kelas_satu_rombel_per_guru' => ['ptk_id', 'Guru ini baru saja ditetapkan sebagai wali kelas rombel lain. Periksa daftar, lalu coba lagi.'],
     ];
 
-    public function __construct(private PeriodeAkademik $periodeAkademik) {}
+    public function __construct(private PeriodeAkademik $periodeAkademik, private WaktuSekolah $waktuSekolah) {}
 
     /**
      * @param  array<string, mixed>  $data  ptk_id, tanggal_mulai (Y-m-d)
@@ -133,7 +134,7 @@ class WaliKelasService
             $galatPtk = $ptk !== null && $ptk->is($lama->ptk) ? "{$ptk->nama_lengkap} sudah wali kelas rombel ini." : $this->galatPtk($ptk, $terkunci, $tahunAjaran);
             $galatTanggal = $this->galatTanggal($data['tanggal'] ?? null, $tahunAjaran);
 
-            $galatTanggal ??= self::galatSesudahHariIni((string) $data['tanggal']);
+            $galatTanggal ??= $this->galatSesudahHariIni((string) $data['tanggal']);
 
             if ($galatTanggal === null && (string) $data['tanggal'] < $lama->tanggal_mulai->toDateString()) {
                 $galatTanggal = 'Tanggal ganti tidak boleh sebelum wali kelas sekarang mulai ('.$lama->tanggal_mulai->toDateString().').';
@@ -190,7 +191,7 @@ class WaliKelasService
             $galat = [];
             $galatTanggal = $this->galatTanggal($data['tanggal_selesai'] ?? null, $rombel->tahunAjaran);
 
-            $galatTanggal ??= self::galatSesudahHariIni((string) $data['tanggal_selesai']);
+            $galatTanggal ??= $this->galatSesudahHariIni((string) $data['tanggal_selesai']);
 
             if ($galatTanggal === null && (string) $data['tanggal_selesai'] < $terkunci->tanggal_mulai->toDateString()) {
                 $galatTanggal = 'Tanggal selesai tidak boleh sebelum tanggal mulai ('.$terkunci->tanggal_mulai->toDateString().').';
@@ -322,11 +323,11 @@ class WaliKelasService
     /**
      * A homeroom teacher is active while not ended, whatever the dates, so
      * ending or changing it later than today is refused: it would take
-     * effect at once.
+     * effect at once. Hari ini dibaca lewat WaktuSekolah.
      */
-    private static function galatSesudahHariIni(string $tanggal): ?string
+    private function galatSesudahHariIni(string $tanggal): ?string
     {
-        $hariIni = today()->toDateString();
+        $hariIni = $this->waktuSekolah->hariIni();
 
         return $tanggal > $hariIni ? "Tanggal tidak boleh sesudah hari ini ({$hariIni})." : null;
     }

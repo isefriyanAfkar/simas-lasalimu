@@ -10,10 +10,10 @@ use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\StatusImportSiswa;
 use App\Domains\People\Models\ImportSiswa;
 use Closure;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -48,6 +48,8 @@ class TahunAjaranService
      * instead of ending in a server error.
      */
     private const int ATTEMPTS = 3;
+
+    public function __construct(private WaktuSekolah $waktuSekolah) {}
 
     /**
      * @param  array{nama: string, tanggal_mulai: string, tanggal_selesai: string}  $data
@@ -198,9 +200,13 @@ class TahunAjaranService
         });
     }
 
+    /**
+     * Semester yang memuat hari ini menurut jam sekolah (WaktuSekolah), atau
+     * Ganjil kalau hari ini di luar keduanya.
+     */
     private function semesterForToday(TahunAjaran $tahunAjaran): Semester
     {
-        $today = Carbon::today()->toDateString();
+        $today = $this->waktuSekolah->hariIni();
 
         return $tahunAjaran->semester()
             ->whereDate('tanggal_mulai', '<=', $today)

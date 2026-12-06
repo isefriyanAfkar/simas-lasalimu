@@ -11,6 +11,7 @@ use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\Foundation\Services\KunciIdentitas;
 use App\Domains\Foundation\Services\PelanggaranAturanPengguna;
 use App\Domains\Foundation\Services\UserService;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\AksiKesiswaan;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Siswa;
@@ -82,6 +83,7 @@ class SiswaService
         private UserService $userService,
         private PenempatanRombelService $penempatanRombel,
         private KelompokMapelPilihanService $kelompokMapelPilihan,
+        private WaktuSekolah $waktuSekolah,
     ) {}
 
     /**
@@ -155,7 +157,7 @@ class SiswaService
             /** @var array{status: string, tanggal_keluar: string, keterangan_keluar: string} $validated */
             $validated = Validator::make($data, [
                 'status' => ['required', 'string', Rule::in(array_keys(StatusSiswa::opsiKeluar()))],
-                'tanggal_keluar' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+                'tanggal_keluar' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$this->waktuSekolah->hariIni()],
                 'keterangan_keluar' => ['required', 'string', 'max:500'],
             ], [
                 'tanggal_keluar.before_or_equal' => 'Tanggal keluar tidak boleh setelah hari ini.',
@@ -294,7 +296,7 @@ class SiswaService
         $validated = Validator::make($input, [
             'nis' => ['bail', 'required', 'string', 'regex:/^\d{4,20}\z/', $this->notTakenBy('nis', $ignore), $this->notAnotherUsername($ignore)],
             'nisn' => ['bail', 'nullable', 'string', 'regex:/^\d{10}\z/', $this->notTakenBy('nisn', $ignore)],
-            'tanggal_masuk' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'tanggal_masuk' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.$this->waktuSekolah->hariIni()],
             'asal_sekolah' => ['nullable', 'string', 'max:150'],
         ], [
             'nis.regex' => 'NIS hanya berisi angka, 4 sampai 20 digit.',

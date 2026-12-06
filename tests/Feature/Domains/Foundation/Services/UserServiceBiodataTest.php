@@ -144,6 +144,17 @@ class UserServiceBiodataTest extends TestCase
     }
 
     /**
+     * Senin 7 Desember pukul 06.00 WITA masih 6 Desember menurut UTC; hari
+     * ini dibaca lewat WaktuSekolah, jadi lahir 6 Desember sudah kemarin.
+     */
+    public function test_the_birth_date_reads_today_through_the_school_clock(): void
+    {
+        $user = $this->diJamSekolahWita('2026-12-07 06:00:00', fn () => $this->create(['tanggal_lahir' => '2026-12-06']));
+
+        $this->assertSame('2026-12-06', $user->fresh()->tanggal_lahir?->toDateString());
+    }
+
+    /**
      * @return array<string, array{string, string}>
      */
     public static function nomorHpValid(): array

@@ -282,6 +282,19 @@ class SiswaServiceTest extends TestCase
         $this->assertSame('2026-11-18', $siswa->fresh()->tanggal_masuk->toDateString());
     }
 
+    /**
+     * Senin 7 Desember pukul 06.00 WITA masih 6 Desember menurut UTC; hari
+     * ini dibaca lewat WaktuSekolah, jadi masuk tanggal 7 Desember boleh.
+     */
+    public function test_the_entry_date_reads_today_through_the_school_clock(): void
+    {
+        $operator = User::factory()->operator()->create();
+
+        $siswa = $this->diJamSekolahWita('2026-12-07 06:00:00', fn () => $this->service()->create($operator, $this->data(['tanggal_masuk' => '2026-12-07'])));
+
+        $this->assertSame('2026-12-07', $siswa->fresh()->tanggal_masuk->toDateString());
+    }
+
     public function test_errors_of_the_account_and_of_the_student_fields_are_reported_together(): void
     {
         try {

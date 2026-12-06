@@ -7,6 +7,7 @@ use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
@@ -33,7 +34,7 @@ class PenugasanGuru
      */
     public const int BATAS_JP_SERTIFIKASI = 24;
 
-    public function __construct(private PeriodeAkademik $periodeAkademik) {}
+    public function __construct(private PeriodeAkademik $periodeAkademik, private WaktuSekolah $waktuSekolah) {}
 
     /**
      * The teacher's running assignments in the active semester (not ended,
@@ -220,7 +221,7 @@ class PenugasanGuru
      */
     public function queryBebanMengajar(Semester $semester): Builder
     {
-        $acuan = min(today()->toDateString(), $semester->tanggal_selesai->toDateString());
+        $acuan = min($this->waktuSekolah->hariIni(), $semester->tanggal_selesai->toDateString());
         $penugasan = PenugasanMengajar::query()
             ->selectRaw('coalesce(sum(jp), 0)')
             ->whereColumn('penugasan_mengajar.ptk_id', 'ptk.id')

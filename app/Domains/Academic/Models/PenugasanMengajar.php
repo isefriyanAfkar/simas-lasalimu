@@ -3,6 +3,7 @@
 namespace App\Domains\Academic\Models;
 
 use App\Domains\Academic\Policies\PenugasanMengajarPolicy;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonInterface;
 use Database\Factories\PenugasanMengajarFactory;
@@ -95,14 +96,17 @@ class PenugasanMengajar extends Model
         return $this->belongsTo(Ptk::class);
     }
 
+    /**
+     * Sudah berakhir sebelum hari ini menurut jam sekolah (WaktuSekolah).
+     */
     public function sudahBerakhir(): bool
     {
-        return $this->tanggal_selesai !== null && $this->tanggal_selesai->lt(today());
+        return $this->tanggal_selesai !== null && $this->tanggal_selesai->toDateString() < app(WaktuSekolah::class)->hariIni();
     }
 
     /**
-     * Assignments still running on $pada (default today): not ended, or
-     * ending that day or later.
+     * Assignments still running on $pada (default hari ini menurut
+     * WaktuSekolah): not ended, or ending that day or later.
      *
      * @param  Builder<PenugasanMengajar>  $query
      */
@@ -111,7 +115,7 @@ class PenugasanMengajar extends Model
     {
         $query->where(fn (Builder $query) => $query
             ->whereNull('penugasan_mengajar.tanggal_selesai')
-            ->orWhereDate('penugasan_mengajar.tanggal_selesai', '>=', $pada ?? today()->toDateString()));
+            ->orWhereDate('penugasan_mengajar.tanggal_selesai', '>=', $pada ?? app(WaktuSekolah::class)->hariIni()));
     }
 
     /**
