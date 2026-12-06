@@ -19,6 +19,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 use App\Filament\Pages\KelolaRosterPelajaran;
+use App\Filament\Pages\SusunRoster;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
@@ -269,7 +270,10 @@ class RosterPelajaranPageTest extends TestCase
             ->assertActionVisible(TestAction::make('batalkan')->table($terjadwal))
             ->assertActionHidden(TestAction::make('batalkan')->table($berlaku))
             ->assertActionHidden(TestAction::make('batalkan')->table($draf))
-            ->assertActionVisible(TestAction::make('lihatIsi')->table($berlaku));
+            ->assertActionVisible(TestAction::make('lihatIsi')->table($berlaku))
+            ->assertActionVisible(TestAction::make('susun')->table($draf))
+            ->assertActionHasUrl(TestAction::make('susun')->table($draf), SusunRoster::getUrl(['semester' => $this->ganjil->id]))
+            ->assertActionHidden(TestAction::make('susun')->table($berlaku));
     }
 
     public function test_a_draft_is_published_from_the_earliest_date_by_default(): void

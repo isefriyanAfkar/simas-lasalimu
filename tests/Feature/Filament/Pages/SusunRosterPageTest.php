@@ -25,6 +25,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
+use App\Filament\Pages\KelolaRosterPelajaran;
 use App\Filament\Pages\SusunRoster;
 use App\Filament\Support\PesanPilihan;
 use Carbon\CarbonImmutable;
@@ -128,7 +129,9 @@ class SusunRosterPageTest extends TestCase
         $this->actingAs($this->operator);
 
         Livewire::test(SusunRoster::class)
-            ->assertSeeText('Belum ada draf roster Ganjil 2026/2027. Buat draf di halaman Roster Pelajaran.');
+            ->assertSeeText('Belum ada draf roster Ganjil 2026/2027. Buat draf di halaman Roster Pelajaran.')
+            ->assertSeeHtml('href="'.e(KelolaRosterPelajaran::getUrl()).'"')
+            ->assertSeeText('Buka Roster Pelajaran');
     }
 
     public function test_kisi_memuat_hari_berpola_baris_pemisah_dan_kolom_per_tingkat(): void

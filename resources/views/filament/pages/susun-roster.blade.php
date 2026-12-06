@@ -2,6 +2,7 @@
     use App\Domains\Academic\Enums\JenisSlotJam;
     use App\Domains\Academic\Services\RosterService;
     use App\Domains\Foundation\Enums\Hari;
+    use App\Filament\Pages\KelolaRosterPelajaran;
 @endphp
 
 <x-filament-panels::page>
@@ -46,6 +47,12 @@
 
         @if ($pesanKosong !== null)
             <p>{{ $pesanKosong }}</p>
+
+            @if ($draf === null && $opsiSemester !== [])
+                <x-filament::button tag="a" :href="KelolaRosterPelajaran::getUrl()" class="mt-2">
+                    Buka Roster Pelajaran
+                </x-filament::button>
+            @endif
         @else
             <h2 class="text-lg font-semibold mb-2">{{ $judul }}</h2>
 

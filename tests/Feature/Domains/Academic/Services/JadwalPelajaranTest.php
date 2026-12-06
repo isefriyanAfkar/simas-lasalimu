@@ -316,6 +316,20 @@ class JadwalPelajaranTest extends TestCase
         $this->assertSame([], $rosterDraf->di(Hari::Rabu, 2));
     }
 
+    /**
+     * Per guru: guru yang mengajar di versi itu (urut nama) dan pelajaran
+     * seorang guru pada satu jam, termasuk kelompok yang diampunya.
+     */
+    public function test_versi_membaca_guru_dan_pelajarannya_per_jam(): void
+    {
+        $roster = $this->jadwal()->versi($this->versi('2026-12-28', [[Hari::Senin, 1, $this->mtkXa], [Hari::Senin, 4, $this->engXb], [Hari::Rabu, 2, $this->pjok]]));
+
+        $this->assertSame([$this->darto->id => 'Darto', $this->hafida->id => 'Hafida', $this->sari->id => 'Sari'], $roster->guru());
+        $this->assertSame(['X-A Matematika'], $this->label($roster->guruDi(Hari::Senin, 1, $this->mtkXa->ptk_id)));
+        $this->assertSame([], $roster->guruDi(Hari::Senin, 1, $this->engXb->ptk_id));
+        $this->assertSame(['kelompok PJOK 1'], $this->label($roster->guruDi(Hari::Rabu, 2, $this->pjok->ptk_id)));
+    }
+
     public function test_versi_membaca_dengan_jumlah_query_yang_sama_untuk_3_dan_15_rombel(): void
     {
         $kecil = $this->versi('2026-12-28', [[Hari::Senin, 1, $this->mtkXa], [Hari::Senin, 2, $this->engXb], [Hari::Rabu, 2, $this->pjok]]);

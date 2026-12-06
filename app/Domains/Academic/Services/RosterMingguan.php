@@ -78,6 +78,39 @@ final readonly class RosterMingguan
     }
 
     /**
+     * Guru yang mengajar di versi ini, pelajaran rombel maupun kelompok,
+     * urut nama.
+     *
+     * @return array<int, string> id ptk => nama lengkap
+     */
+    public function guru(): array
+    {
+        $guru = [];
+
+        foreach ($this->semua() as $satu) {
+            $ptk = ($satu->penugasanMengajar ?? $satu->kelompokMapelPilihan)?->ptk;
+
+            if ($ptk !== null) {
+                $guru[(int) $ptk->getKey()] = $ptk->nama_lengkap;
+            }
+        }
+
+        uasort($guru, strnatcasecmp(...));
+
+        return $guru;
+    }
+
+    /**
+     * Pelajaran seorang guru pada satu jam (lebih dari satu kalau bentrok).
+     *
+     * @return list<EntriRoster>
+     */
+    public function guruDi(Hari $hari, int $jamKe, int $ptkId): array
+    {
+        return array_values(array_filter($this->di($hari, $jamKe), fn (EntriRoster $satu): bool => (int) ($satu->penugasanMengajar ?? $satu->kelompokMapelPilihan)?->ptk_id === $ptkId));
+    }
+
+    /**
      * Nama kelompok yang memuat siswa rombel itu pada satu jam; kosong
      * berarti bukan moving class.
      *

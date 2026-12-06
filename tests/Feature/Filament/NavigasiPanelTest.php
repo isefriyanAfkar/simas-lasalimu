@@ -64,7 +64,7 @@ class NavigasiPanelTest extends TestCase
 
         $this->assertSame([
             'Kurikulum' => ['Mata Pelajaran', 'Rombel', 'Penugasan Mengajar', 'Kelompok Mapel Pilihan', 'Rekap Beban Mengajar'],
-            'Jadwal' => ['Pola Jam', 'Jadwal Jam Pelajaran', 'Periode Khusus', 'Roster Pelajaran', 'Susun Roster'],
+            'Jadwal' => ['Pola Jam', 'Jadwal Jam Pelajaran', 'Periode Khusus', 'Roster Pelajaran', 'Susun Roster', 'Lihat Jadwal'],
             'Data Induk' => ['Guru dan Staf', 'Status Kepegawaian', 'Siswa', 'Wali Murid', 'Tahun Ajaran'],
             'Presensi' => ['Kios Presensi', 'Presensi Harian', 'Laporan Harian', 'Rekap Presensi', 'Kartu Presensi', 'Hari Libur', 'Pengecualian Jam', 'Hari Wajib PTK', 'Pengaturan Presensi'],
             'Pengaturan' => ['Pengaturan Sekolah', 'Kelola Pengguna', 'Peran', 'Log Aktivitas'],

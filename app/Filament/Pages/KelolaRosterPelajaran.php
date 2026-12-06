@@ -40,8 +40,9 @@ use UnitEnum;
  * jam, dan asal salinannya. Buat draf (kosong atau salinan versi terbit
  * terakhir), Terbitkan (dengan pratinjau galat dan peringatan JP),
  * Batalkan versi terjadwal, Hapus draf, dan Lihat isi, semuanya lewat
- * RosterService. Isi draf diisi di 12C; di sini hanya dibaca. Akses
- * mengikuti VersiRosterPolicy; dikecualikan dari izin halaman Shield.
+ * RosterService. Isi draf diisi di halaman Susun Roster (tautan Susun
+ * pada baris draf); di sini hanya dibaca. Akses mengikuti
+ * VersiRosterPolicy; dikecualikan dari izin halaman Shield.
  */
 class KelolaRosterPelajaran extends Page implements HasTable
 {
@@ -189,6 +190,12 @@ class KelolaRosterPelajaran extends Page implements HasTable
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Tutup')
                     ->schema(fn (VersiRoster $record): array => $this->isianIsi($record)),
+                Action::make('susun')
+                    ->label('Susun')
+                    ->icon(Heroicon::OutlinedPencilSquare)
+                    ->authorize('update')
+                    ->visible(fn (VersiRoster $record): bool => $record->draf())
+                    ->url(fn (VersiRoster $record): string => SusunRoster::getUrl(['semester' => $record->semester_id])),
                 Action::make('terbitkan')
                     ->label('Terbitkan')
                     ->icon(Heroicon::OutlinedCheckCircle)

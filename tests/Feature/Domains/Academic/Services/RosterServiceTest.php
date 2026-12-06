@@ -854,6 +854,40 @@ class RosterServiceTest extends TestCase
         $this->assertSame([[$berlaku->id, 2], [$nanti->id, 1], [$draf->id, 0]], $daftar->map(fn (VersiRoster $versi): array => [$versi->id, (int) $versi->getAttribute('entri_count')])->all());
     }
 
+    /**
+     * Pilihan versi untuk Lihat Jadwal: urut daftarVersi, label menyebut
+     * keadaan dan tanggal mulai; bawaannya versi yang berlaku, lalu yang
+     * terjadwal paling awal, lalu draf. Tanggal jadwal jam yang dipakai:
+     * hari ini untuk versi yang berlaku, tanggal mulai untuk versi terbit
+     * lain, tanggal terbit paling awal untuk draf.
+     */
+    public function test_pilihan_versi_dengan_keadaan_bawaan_dan_tanggal_acuannya(): void
+    {
+        $nanti = VersiRoster::factory()->terbit('2026-12-14')->create(['semester_id' => $this->ganjil->id]);
+        $draf = VersiRoster::factory()->create(['semester_id' => $this->ganjil->id]);
+
+        $this->assertSame([$nanti->id => 'Terjadwal · mulai 14 Des 2026', $draf->id => 'Draf'], $this->service()->opsiVersi($this->ganjil));
+        $this->assertSame($nanti->id, $this->service()->versiBawaan($this->ganjil));
+
+        $lama = VersiRoster::factory()->terbit('2026-11-02')->create(['semester_id' => $this->ganjil->id]);
+        $berlaku = VersiRoster::factory()->terbit('2026-11-30')->create(['semester_id' => $this->ganjil->id]);
+
+        $this->assertSame([
+            $lama->id => 'Sudah lewat · mulai 2 Nov 2026',
+            $berlaku->id => 'Berlaku · mulai 30 Nov 2026',
+            $nanti->id => 'Terjadwal · mulai 14 Des 2026',
+            $draf->id => 'Draf',
+        ], $this->service()->opsiVersi($this->ganjil));
+        $this->assertSame($berlaku->id, $this->service()->versiBawaan($this->ganjil));
+        $this->assertSame(['2026-11-02', '2026-12-07', '2026-12-14', '2026-12-07'], [
+            $this->service()->tanggalAcuanVersi($lama),
+            $this->service()->tanggalAcuanVersi($berlaku),
+            $this->service()->tanggalAcuanVersi($nanti),
+            $this->service()->tanggalAcuanVersi($draf),
+        ]);
+        $this->assertNull($this->service()->versiBawaan($this->genap));
+    }
+
     public function test_every_version_of_an_ended_semester_has_passed(): void
     {
         $lalu = $this->tahunAjaran('2025/2026')->semester()->where('jenis', 'genap')->sole();

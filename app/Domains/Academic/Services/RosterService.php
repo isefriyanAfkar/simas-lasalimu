@@ -635,6 +635,70 @@ class RosterService
     }
 
     /**
+     * Versi sebuah semester untuk dipilih di Lihat Jadwal, urut seperti
+     * daftarVersi (tanggal mulai, draf terakhir), dengan keadaannya:
+     * "Berlaku · mulai 30 Nov 2026" atau "Draf".
+     *
+     * @return array<int, string> id versi => label
+     */
+    public function opsiVersi(Semester $semester): array
+    {
+        $status = $this->statusVersi($semester);
+
+        return VersiRoster::query()
+            ->where('semester_id', $semester->getKey())
+            ->orderByRaw('berlaku_mulai IS NULL')
+            ->orderBy('berlaku_mulai')
+            ->orderBy('id')
+            ->get(['id', 'berlaku_mulai'])
+            ->mapWithKeys(fn (VersiRoster $versi): array => [(int) $versi->getKey() => $versi->berlaku_mulai === null
+                ? $status[(int) $versi->getKey()]
+                : $status[(int) $versi->getKey()].' · mulai '.$versi->berlaku_mulai->locale('id')->translatedFormat('j M Y')])
+            ->all();
+    }
+
+    /**
+     * Versi yang ditampilkan lebih dulu di Lihat Jadwal: yang berlaku, lalu
+     * yang terjadwal paling awal, lalu draf, lalu versi terakhir; null kalau
+     * semester itu belum punya versi.
+     */
+    public function versiBawaan(Semester $semester): ?int
+    {
+        $status = $this->statusVersi($semester);
+        $urut = array_keys($this->opsiVersi($semester));
+
+        foreach ([self::STATUS_BERLAKU, self::STATUS_TERJADWAL, self::STATUS_DRAF] as $dicari) {
+            foreach ($urut as $id) {
+                if ($status[$id] === $dicari) {
+                    return $id;
+                }
+            }
+        }
+
+        return $urut === [] ? null : $urut[array_key_last($urut)];
+    }
+
+    /**
+     * Tanggal (Y-m-d) yang jadwal jam mingguannya dipakai untuk menampilkan
+     * sebuah versi: hari ini untuk versi yang berlaku, tanggal terbit paling
+     * awal untuk draf, dan tanggal mulainya untuk versi terbit lain.
+     */
+    public function tanggalAcuanVersi(VersiRoster $versi): string
+    {
+        $semester = $versi->semester;
+
+        if ($versi->draf()) {
+            return $this->tanggalTerbitTerawal($semester);
+        }
+
+        if (($this->statusVersi($semester)[(int) $versi->getKey()] ?? null) === self::STATUS_BERLAKU) {
+            return $this->waktuSekolah->hariIni();
+        }
+
+        return (string) $versi->berlaku_mulai?->toDateString();
+    }
+
+    /**
      * Tanggal paling awal sebuah draf semester itu boleh terbit: tanggal
      * mulai semester atau JamPelajaran::tanggalBerlakuTerawal, mana yang
      * lebih akhir.

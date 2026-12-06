@@ -10,6 +10,7 @@ use App\Filament\Pages\KelolaPengaturanSekolah;
 use App\Filament\Pages\KelolaRosterPelajaran;
 use App\Filament\Pages\KiosPresensi;
 use App\Filament\Pages\LaporanPresensiHarian;
+use App\Filament\Pages\LihatJadwal;
 use App\Filament\Pages\RekapBebanMengajar;
 use App\Filament\Pages\RekapPresensi;
 use App\Filament\Pages\SusunRoster;
@@ -266,6 +267,7 @@ return [
             KelolaJadwalJamPelajaran::class,
             KelolaRosterPelajaran::class,
             SusunRoster::class,
+            LihatJadwal::class,
             KiosPresensi::class,
             LaporanPresensiHarian::class,
             RekapPresensi::class,
