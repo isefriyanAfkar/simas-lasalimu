@@ -12,6 +12,7 @@ use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\VersiRoster;
+use App\Domains\Academic\Services\JadwalPelajaran;
 use App\Domains\Academic\Services\KekuranganJam;
 use App\Domains\Academic\Services\KelompokMapelPilihanService;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
@@ -273,6 +274,66 @@ class SelRosterTest extends TestCase
         $this->service()->hapusDraf($this->operator, $entriLain);
 
         $this->assertPelanggaran('Isi jam ini sudah dihapus atau diubah pengguna lain. Muat ulang kisi.', fn () => $this->service()->hapusEntri($this->operator, $entri));
+    }
+
+    public function test_draf_semester_dibaca_lewat_service(): void
+    {
+        $this->assertNull($this->service()->draf($this->ganjil));
+
+        $draf = $this->draf([]);
+
+        $this->assertTrue($this->service()->draf($this->ganjil)?->is($draf));
+    }
+
+    public function test_kolom_kisi_per_tingkat_dengan_kolom_pilihan_kalau_tingkat_itu_punya_kelompok(): void
+    {
+        app(RombelService::class)->create(['tahun_ajaran_id' => $this->ganjil->tahun_ajaran_id, 'tingkat' => 11, 'penanda' => 'A']);
+        $this->kelompok('PJOK 1', $this->sari);
+
+        $this->assertSame([
+            ['X', ['X-A', 'X-B'], true],
+            ['XI', ['XI-A'], false],
+        ], array_map(fn (array $kolom): array => [
+            $kolom['tingkat']->label(),
+            array_map(fn (Rombel $rombel): string => $rombel->nama, $kolom['rombel']),
+            $kolom['pilihan'],
+        ], $this->service()->kolomKisi($this->ganjil)));
+    }
+
+    /**
+     * Bentrok lama (dari salinan) ditandai pada setiap kolom yang terlibat,
+     * dengan pesan yang sama dengan galat terbit tanpa awalan.
+     */
+    public function test_bentrok_sel_menandai_kolom_yang_terlibat_dengan_alasan(): void
+    {
+        $budi = $this->siswa('Budi', $this->xa);
+        $pjok1 = $this->kelompok('PJOK 1', $this->sari, anggota: [$budi]);
+        $mtkXa = $this->penugasan($this->xa, $this->mtk, $this->hafida);
+        $draf = $this->draf([[Hari::Senin, 3, $mtkXa]]);
+
+        foreach ([[1, $mtkXa], [1, $this->penugasan($this->xb, $this->mtk, $this->hafida)], [2, $pjok1], [2, $this->penugasan($this->xa, $this->eng, $this->darto)]] as [$jamKe, $sumber]) {
+            EntriRoster::query()->create([
+                'versi_roster_id' => $draf->id,
+                'hari' => Hari::Senin,
+                'jam_ke' => $jamKe,
+                'penugasan_mengajar_id' => $sumber instanceof PenugasanMengajar ? $sumber->id : null,
+                'kelompok_mapel_pilihan_id' => $sumber instanceof KelompokMapelPilihan ? $sumber->id : null,
+            ]);
+        }
+
+        $guru = ['Hafida mengajar X-A Matematika dan X-B Matematika sekaligus.'];
+        $siswa = ['1 siswa ada di X-A Bahasa Inggris dan kelompok PJOK 1 sekaligus (Budi).'];
+        $bentrok = $this->service()->bentrokSel(app(JadwalPelajaran::class)->versi($draf));
+        ksort($bentrok);
+        $harapan = [
+            RosterService::kunciSel(Hari::Senin, 1, $this->xa) => $guru,
+            RosterService::kunciSel(Hari::Senin, 1, $this->xb) => $guru,
+            RosterService::kunciSel(Hari::Senin, 2, $this->xa) => $siswa,
+            RosterService::kunciSel(Hari::Senin, 2, Tingkat::X) => $siswa,
+        ];
+        ksort($harapan);
+
+        $this->assertSame($harapan, $bentrok);
     }
 
     /**

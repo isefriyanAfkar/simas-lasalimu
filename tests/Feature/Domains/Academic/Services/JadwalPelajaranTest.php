@@ -288,6 +288,76 @@ class JadwalPelajaranTest extends TestCase
         $this->assertSame($this->jumlahQuery('2026-12-07', '2026-12-27'), $this->jumlahQuery('2026-12-07', '2027-03-31'));
     }
 
+    /**
+     * Kisi penyusun, Lihat Jadwal, dan cetak membaca satu versi apa adanya,
+     * draf maupun terbit, tanpa melihat tanggal. Rombel yang siswanya ada di
+     * kelompok pada jam itu ditandai moving class dengan nama kelompoknya,
+     * juga rombel yang tidak punya pelajaran di jam itu.
+     */
+    public function test_versi_membaca_isi_draf_dan_terbit_per_hari_dan_jam_dengan_moving_class(): void
+    {
+        $terbit = $this->versi('2026-12-28', [[Hari::Senin, 1, $this->mtkXa], [Hari::Rabu, 2, $this->pjok]]);
+        $draf = $this->versi(null, [[Hari::Senin, 1, $this->engXb], [Hari::Senin, 1, $this->mtkXa]]);
+
+        $rosterTerbit = $this->jadwal()->versi($terbit);
+        $rosterDraf = $this->jadwal()->versi($draf);
+
+        $this->assertTrue($rosterTerbit->versi->is($terbit));
+        $this->assertSame(['X-A Matematika'], $this->label($rosterTerbit->di(Hari::Senin, 1)));
+        $this->assertSame(['kelompok PJOK 1'], $this->label($rosterTerbit->kelompokDi(Hari::Rabu, 2, Tingkat::X)));
+        $this->assertSame([], $rosterTerbit->rombelDi(Hari::Rabu, 2, $this->xa->id));
+        $this->assertSame([['PJOK 1'], ['PJOK 1'], []], [
+            $rosterTerbit->movingClass(Hari::Rabu, 2, $this->xa->id),
+            $rosterTerbit->movingClass(Hari::Rabu, 2, $this->xb->id),
+            $rosterTerbit->movingClass(Hari::Senin, 1, $this->xa->id),
+        ]);
+        $this->assertSame(['X-A Matematika', 'X-B Bahasa Inggris'], $this->label($rosterDraf->di(Hari::Senin, 1)));
+        $this->assertSame(['X-B Bahasa Inggris'], $this->label($rosterDraf->rombelDi(Hari::Senin, 1, $this->xb->id)));
+        $this->assertSame([], $rosterDraf->di(Hari::Rabu, 2));
+    }
+
+    public function test_versi_membaca_dengan_jumlah_query_yang_sama_untuk_3_dan_15_rombel(): void
+    {
+        $kecil = $this->versi('2026-12-28', [[Hari::Senin, 1, $this->mtkXa], [Hari::Senin, 2, $this->engXb], [Hari::Rabu, 2, $this->pjok]]);
+        $isi = [[Hari::Rabu, 2, $this->pjok]];
+
+        foreach (['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'] as $nomor => $penanda) {
+            $rombel = app(RombelService::class)->create(['tahun_ajaran_id' => $this->ganjil->tahun_ajaran_id, 'tingkat' => 10, 'penanda' => $penanda]);
+            $siswa = $this->siswa("Siswa {$penanda}", $rombel);
+            app(KelompokMapelPilihanService::class)->tambahAnggota($this->operator, $this->pjok, $siswa);
+            $isi[] = [Hari::Senin, 1 + $nomor % 6, $this->penugasan($rombel, $this->mtk, $this->guru("Guru {$penanda}"))];
+        }
+
+        $besar = $this->versi(null, $isi);
+
+        $this->assertSame(['X-C Matematika', 'X-I Matematika', 'X-O Matematika'], $this->label($this->jadwal()->versi($besar)->di(Hari::Senin, 1)));
+        $this->assertCount(15, array_filter(
+            array_map(fn (Rombel $rombel): array => $this->jadwal()->versi($besar)->movingClass(Hari::Rabu, 2, $rombel->id), Rombel::query()->get()->all()),
+        ));
+        $this->assertSame($this->jumlahQueryVersi($kecil), $this->jumlahQueryVersi($besar));
+    }
+
+    private function jumlahQueryVersi(VersiRoster $versi): int
+    {
+        $jadwal = $this->jadwal();
+        $versi = VersiRoster::query()->findOrFail($versi->id);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $jadwal->versi($versi);
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    }
+
+    /**
+     * @param  list<EntriRoster>  $entri
+     * @return list<string>
+     */
+    private function label(array $entri): array
+    {
+        return array_map(fn (EntriRoster $satu): string => JadwalPelajaran::labelEntri($satu), $entri);
+    }
+
     private function jumlahQuery(string $dari, string $sampai): int
     {
         $jadwal = $this->jadwal();
@@ -317,11 +387,13 @@ class JadwalPelajaranTest extends TestCase
     }
 
     /**
+     * Versi terbit mulai $berlakuMulai, atau draf kalau null.
+     *
      * @param  list<array{Hari, int, PenugasanMengajar|KelompokMapelPilihan}>  $isi
      */
-    private function versi(string $berlakuMulai, array $isi): VersiRoster
+    private function versi(?string $berlakuMulai, array $isi): VersiRoster
     {
-        $versi = VersiRoster::factory()->terbit($berlakuMulai)->create(['semester_id' => $this->ganjil->id]);
+        $versi = ($berlakuMulai === null ? VersiRoster::factory() : VersiRoster::factory()->terbit($berlakuMulai))->create(['semester_id' => $this->ganjil->id]);
 
         foreach ($isi as [$hari, $jamKe, $sumber]) {
             EntriRoster::factory()->create([

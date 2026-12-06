@@ -338,6 +338,114 @@ class RosterService
     }
 
     /**
+     * Draf $semester, atau null kalau belum ada.
+     */
+    public function draf(Semester $semester): ?VersiRoster
+    {
+        return VersiRoster::query()
+            ->where('semester_id', $semester->getKey())
+            ->where('status', StatusVersiRoster::Draf->value)
+            ->first()
+            ?->setRelation('semester', $semester);
+    }
+
+    /**
+     * Kolom kisi penyusun per tingkat: rombel tahun ajaran semester itu
+     * (urutan tampilan), dan apakah tingkat itu punya kelompok mapel
+     * pilihan di semester itu (kolom "Pilihan").
+     *
+     * @return list<array{tingkat: Tingkat, rombel: list<Rombel>, pilihan: bool}>
+     */
+    public function kolomKisi(Semester $semester): array
+    {
+        $tingkatBerkelompok = array_flip(KelompokMapelPilihan::query()
+            ->where('semester_id', $semester->getKey())
+            ->distinct()
+            ->pluck('tingkat')
+            ->map(fn (Tingkat|int $tingkat): int => $tingkat instanceof Tingkat ? $tingkat->value : $tingkat)
+            ->all());
+        $kolom = [];
+
+        foreach (Rombel::query()->where('tahun_ajaran_id', $semester->tahun_ajaran_id)->urutanTampilan()->get() as $rombel) {
+            $kolom[$rombel->tingkat->value] ??= ['tingkat' => $rombel->tingkat, 'rombel' => [], 'pilihan' => isset($tingkatBerkelompok[$rombel->tingkat->value])];
+            $kolom[$rombel->tingkat->value]['rombel'][] = $rombel;
+        }
+
+        return array_values($kolom);
+    }
+
+    /**
+     * Sel kisi yang terlibat bentrok di sebuah versi (misalnya dari
+     * salinan), dengan alasannya: pesan yang sama dengan galat terbit tanpa
+     * awalan hari dan jam ke-. Sebuah kolom (rombel, atau kolom Pilihan
+     * tingkat) terlibat kalau bentrok itu hilang saat isinya di jam itu
+     * diabaikan. Isi versi diterima dari JadwalPelajaran::versi yang sudah
+     * dibaca layar, jadi tidak dibaca ulang.
+     *
+     * @return array<string, list<string>> kunciSel => alasan
+     */
+    public function bentrokSel(RosterMingguan $roster): array
+    {
+        $perJam = [];
+
+        foreach ($roster->semua() as $satu) {
+            $perJam["{$satu->hari->value}-{$satu->jam_ke}"][] = $satu;
+        }
+
+        $galat = $this->galatPerSlot($perJam);
+        $tanpaKolom = [];
+        $kolomSlot = [];
+
+        foreach ($perJam as $kunci => $daftar) {
+            if ($galat[$kunci] === []) {
+                continue;
+            }
+
+            foreach ($daftar as $satu) {
+                $kolomSlot[$kunci][self::kunciKolom($satu)] = $satu;
+            }
+
+            foreach (array_keys($kolomSlot[$kunci]) as $kolom) {
+                $tanpaKolom["{$kunci}|{$kolom}"] = array_values(array_filter($daftar, fn (EntriRoster $satu): bool => self::kunciKolom($satu) !== $kolom));
+            }
+        }
+
+        $galatTanpaKolom = $this->galatPerSlot($tanpaKolom);
+        $hasil = [];
+
+        foreach (array_keys($tanpaKolom) as $varian) {
+            [$kunci, $kolom] = explode('|', $varian);
+            $hilang = array_values(array_diff($galat[$kunci], $galatTanpaKolom[$varian]));
+
+            if ($hilang !== []) {
+                $hasil["{$kunci}-{$kolom}"] = $hilang;
+            }
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Kolom kisi sebuah entri: "r5" untuk pelajaran rombel id 5, "t10" untuk
+     * kelompok tingkat X.
+     */
+    private static function kunciKolom(EntriRoster $entri): string
+    {
+        $penugasan = $entri->penugasanMengajar;
+
+        return $penugasan !== null ? "r{$penugasan->rombel_id}" : 't'.$entri->kelompokMapelPilihan?->tingkat->value;
+    }
+
+    /**
+     * Kunci sel kisi: "1-3-r5" (Senin jam ke-3 rombel id 5) atau "1-3-t10"
+     * (Senin jam ke-3 kolom Pilihan tingkat X).
+     */
+    public static function kunciSel(Hari $hari, int $jamKe, Rombel|Tingkat $kolom): string
+    {
+        return "{$hari->value}-{$jamKe}-".($kolom instanceof Rombel ? "r{$kolom->getKey()}" : "t{$kolom->value}");
+    }
+
+    /**
      * Mengosongkan satu jam draf. Kalau isi jam itu atau drafnya sudah
      * dihapus pengguna lain, ditolak dengan pesan untuk memuat ulang kisi.
      *

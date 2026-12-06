@@ -4,6 +4,7 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\StatusVersiRoster;
 use App\Domains\Academic\Models\EntriRoster;
+use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
@@ -48,7 +49,10 @@ use Illuminate\Support\Collection;
  *
  * Untuk peringatan di Service lain tersedia entriBerlakuDanTerjadwal (versi
  * yang berlaku hari ini dan yang terjadwal) dan jamHilang (jam roster yang
- * tidak punya jam pelajaran dalam suatu rentang).
+ * tidak punya jam pelajaran dalam suatu rentang). Untuk kisi penyusun,
+ * Lihat Jadwal, dan cetak tersedia versi: isi satu versi apa adanya, draf
+ * maupun terbit, per hari dan jam ke-, tanpa tanggal; aturan 1 sampai 5 di
+ * atas tidak berlaku di sana.
  */
 class JadwalPelajaran
 {
@@ -167,6 +171,99 @@ class JadwalPelajaran
             ->orderBy('jam_ke')
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * Isi satu versi apa adanya, draf maupun terbit, tanpa melihat tanggal:
+     * untuk kisi penyusun, Lihat Jadwal, dan cetak. Jumlah query tetap,
+     * berapa pun banyak rombel dan entrinya.
+     */
+    public function versi(VersiRoster $versi): RosterMingguan
+    {
+        $entri = EntriRoster::query()
+            ->with(self::MUATAN)
+            ->where('versi_roster_id', $versi->getKey())
+            ->get()
+            ->sortBy(fn (EntriRoster $satu): array => [$satu->hari->value, $satu->jam_ke, ...self::urutanDalamJam($satu), $satu->getKey()])
+            ->values();
+
+        $perJam = [];
+
+        foreach ($entri as $satu) {
+            $perJam[$satu->hari->value][$satu->jam_ke][] = $satu;
+        }
+
+        return new RosterMingguan($versi, $perJam, $this->movingClass($versi, $entri));
+    }
+
+    /**
+     * Rombel yang siswanya ada di kelompok terjadwal, per hari dan jam:
+     * anggota aktif kelompok dan rombel setingkat di tahun ajaran versi itu
+     * dibaca sekali.
+     *
+     * @param  Collection<int, EntriRoster>  $entri
+     * @return array<int, array<int, array<int, list<string>>>>
+     */
+    private function movingClass(VersiRoster $versi, Collection $entri): array
+    {
+        $kelompok = $entri->map(fn (EntriRoster $satu): ?KelompokMapelPilihan => $satu->kelompokMapelPilihan)->filter();
+
+        if ($kelompok->isEmpty()) {
+            return [];
+        }
+
+        $tahunAjaranId = Semester::query()->whereKey($versi->semester_id)->value('tahun_ajaran_id');
+        $rombel = Rombel::query()
+            ->where('tahun_ajaran_id', $tahunAjaranId)
+            ->whereIn('tingkat', $kelompok->map(fn (KelompokMapelPilihan $satu): int => $satu->tingkat->value)->unique()->values()->all())
+            ->urutanTampilan()
+            ->get(['id', 'tingkat']);
+        $pesertaRombel = $this->rombelSiswa->siswaAktifPerRombel($rombel->map(fn (Rombel $satu): int => (int) $satu->getKey())->all());
+        $pesertaKelompok = $this->penugasanGuru->siswaAktifPerKelompok($kelompok->map(fn (KelompokMapelPilihan $satu): int => (int) $satu->getKey())->unique()->values()->all());
+        $hasil = [];
+
+        foreach ($entri as $satu) {
+            $kelompokIni = $satu->kelompokMapelPilihan;
+
+            if ($kelompokIni === null) {
+                continue;
+            }
+
+            $anggota = array_flip($pesertaKelompok[(int) $kelompokIni->getKey()] ?? []);
+
+            foreach ($rombel as $satuRombel) {
+                if ($satuRombel->tingkat !== $kelompokIni->tingkat) {
+                    continue;
+                }
+
+                foreach ($pesertaRombel[(int) $satuRombel->getKey()] ?? [] as $siswaId) {
+                    if (isset($anggota[$siswaId])) {
+                        $hasil[$satu->hari->value][$satu->jam_ke][(int) $satuRombel->getKey()][] = $kelompokIni->nama;
+
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Urutan entri dalam satu jam: pelajaran rombel (urut tingkat, rombel,
+     * lalu mapel), lalu kelompok (urut nama).
+     *
+     * @return array{int, int, int, string, string}
+     */
+    private static function urutanDalamJam(EntriRoster $entri): array
+    {
+        $penugasan = $entri->penugasanMengajar;
+
+        if ($penugasan !== null) {
+            return [0, $penugasan->rombel->tingkat->value, strlen($penugasan->rombel->penanda), $penugasan->rombel->penanda, $penugasan->mataPelajaran->nama];
+        }
+
+        return [1, 0, 0, '', (string) $entri->kelompokMapelPilihan?->nama];
     }
 
     /**
