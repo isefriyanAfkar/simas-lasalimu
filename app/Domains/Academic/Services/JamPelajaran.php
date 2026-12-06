@@ -121,6 +121,35 @@ class JamPelajaran
         return $hasil;
     }
 
+    /**
+     * Jam pelajaran mingguan selama tujuh hari mulai $tanggal: untuk setiap
+     * hari, slot pola versi mingguan yang berlaku pada tanggal itu,
+     * termasuk upacara, apel, dan istirahat. Hari libur dan periode khusus
+     * diabaikan, karena roster pelajaran bersifat mingguan. Hari tanpa pola
+     * tidak dimuat. Untuk kisi dan cetak roster.
+     *
+     * @return array<int, HariPelajaran> nilai Hari (1..7) => hari, urut Senin sampai Minggu
+     */
+    public function mingguanPada(string $tanggal): array
+    {
+        $awal = CarbonImmutable::parse($tanggal);
+        $versiPerHari = $this->versiMingguanSampai($awal->addDays(6)->toDateString());
+        $hasil = [];
+
+        for ($geser = 0; $geser < 7; $geser++) {
+            $tanggalHari = $awal->addDays($geser)->toDateString();
+            $pola = self::versiBerlakuDari($versiPerHari, $tanggalHari)?->polaJam;
+
+            if ($pola !== null) {
+                $hasil[Hari::dari($tanggalHari)->value] = new HariPelajaran($tanggalHari, SumberJamPelajaran::Mingguan, $pola->nama, $this->slot($tanggalHari, $pola));
+            }
+        }
+
+        ksort($hasil);
+
+        return $hasil;
+    }
+
     private function hariPelajaran(string $tanggal, ?string $libur, ?PeriodeKhusus $periode, ?PolaJamMingguan $versi): HariPelajaran
     {
         if ($libur !== null) {

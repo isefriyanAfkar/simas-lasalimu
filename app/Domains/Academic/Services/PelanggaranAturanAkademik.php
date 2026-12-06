@@ -269,6 +269,11 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self('Isi roster baru saja berubah oleh pengguna lain. Periksa lagi, lalu ulangi.');
     }
 
+    public static function isiJamSudahBerubah(): self
+    {
+        return new self('Isi jam ini sudah dihapus atau diubah pengguna lain. Muat ulang kisi.');
+    }
+
     public static function kelompokDipakaiRoster(string $nama, int $jumlah): self
     {
         return new self("Kelompok {$nama} sudah dipakai oleh {$jumlah} jam di roster dan tidak bisa dihapus.");

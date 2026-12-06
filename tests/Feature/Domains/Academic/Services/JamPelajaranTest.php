@@ -50,6 +50,36 @@ class JamPelajaranTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_mingguan_pada_memuat_hari_berpola_dengan_semua_slotnya_mengabaikan_libur_dan_periode_khusus(): void
+    {
+        $senin = $this->polaSenin();
+        $this->versi(Hari::Senin, '2026-11-02', $senin);
+        $this->versi(Hari::Rabu, '2026-11-02', $this->pola('Rabu lama'));
+        $this->versi(Hari::Rabu, '2026-12-09', $this->pola('Rabu baru'));
+        $this->versi(Hari::Jumat, '2026-12-11', $this->pola('Jumat mulai depan'));
+        $this->versi(Hari::Sabtu, '2026-11-02', null);
+        HariLibur::factory()->create(['nama' => 'Hari Guru', 'tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-07', 'kelompok' => null]);
+        $this->periode('2026-12-01', '2026-12-31', []);
+
+        $mingguan = $this->jamPelajaran()->mingguanPada('2026-12-07');
+
+        $this->assertSame([Hari::Senin->value, Hari::Rabu->value, Hari::Jumat->value], array_keys($mingguan));
+        $this->assertSame(['Senin', 'Rabu baru', 'Jumat mulai depan'], array_map(fn (HariPelajaran $hari): ?string => $hari->nama, array_values($mingguan)));
+        $this->assertSame(['2026-12-07', '2026-12-09', '2026-12-11'], array_map(fn (HariPelajaran $hari): string => $hari->tanggal, array_values($mingguan)));
+        $this->assertSame([
+            [null, '07:00', '08:00', 'upacara'],
+            [1, '08:00', '08:45', 'pelajaran'],
+            [2, '08:45', '09:30', 'pelajaran'],
+            [3, '09:30', '10:15', 'pelajaran'],
+            [null, '10:15', '10:30', 'istirahat'],
+            [4, '10:30', '11:15', 'pelajaran'],
+            [5, '11:15', '12:00', 'pelajaran'],
+            [6, '12:00', '12:45', 'pelajaran'],
+            [7, '12:45', '13:30', 'pelajaran'],
+            [null, '13:30', '13:45', 'apel'],
+        ], $this->ringkas($mingguan[Hari::Senin->value]));
+    }
+
     public function test_a_day_without_a_version_has_no_lessons(): void
     {
         $hari = $this->jamPelajaran()->untuk('2026-12-08');

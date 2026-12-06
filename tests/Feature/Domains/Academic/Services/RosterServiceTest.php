@@ -394,7 +394,7 @@ class RosterServiceTest extends TestCase
 
     public function test_a_teacher_in_two_places_at_once_is_refused(): void
     {
-        $draf = $this->draf($this->ganjil, [
+        $draf = $this->drafBentrok($this->ganjil, [
             [Hari::Selasa, 2, $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 1)],
             [Hari::Selasa, 2, $this->penugasan($this->xb, $this->mtk, $this->hafida, jp: 1)],
         ]);
@@ -404,7 +404,7 @@ class RosterServiceTest extends TestCase
 
     public function test_a_teacher_of_a_group_and_a_rombel_at_once_is_refused(): void
     {
-        $draf = $this->draf($this->ganjil, [
+        $draf = $this->drafBentrok($this->ganjil, [
             [Hari::Selasa, 2, $this->penugasan($this->xa, $this->mtk, $this->sari, jp: 1)],
             [Hari::Selasa, 2, $this->kelompok('PJOK 1', $this->sari, jp: 1)],
         ]);
@@ -414,7 +414,7 @@ class RosterServiceTest extends TestCase
 
     public function test_a_rombel_with_two_subjects_at_once_is_refused(): void
     {
-        $draf = $this->draf($this->ganjil, [
+        $draf = $this->drafBentrok($this->ganjil, [
             [Hari::Rabu, 1, $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 1)],
             [Hari::Rabu, 1, $this->penugasan($this->xa, $this->eng, $this->darto, jp: 1)],
         ]);
@@ -442,7 +442,7 @@ class RosterServiceTest extends TestCase
     public function test_team_teaching_is_named_once_in_a_student_clash(): void
     {
         $andi = $this->siswa('Andi', $this->xa);
-        $draf = $this->draf($this->ganjil, [
+        $draf = $this->drafBentrok($this->ganjil, [
             [Hari::Kamis, 3, $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 1)],
             [Hari::Kamis, 3, $this->penugasan($this->xa, $this->mtk, $this->darto, jp: 1)],
             [Hari::Kamis, 3, $this->kelompok('PJOK 1', $this->sari, jp: 1, anggota: [$andi])],
@@ -457,7 +457,7 @@ class RosterServiceTest extends TestCase
         $budi = $this->siswa('Budi', $this->xa);
         $this->siswa('Citra', $this->xa);
         $kelompok = $this->kelompok('PJOK 1', $this->sari, jp: 1, anggota: [$budi, $andi]);
-        $draf = $this->draf($this->ganjil, [
+        $draf = $this->drafBentrok($this->ganjil, [
             [Hari::Kamis, 3, $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 1)],
             [Hari::Kamis, 3, $kelompok],
         ]);
@@ -469,7 +469,7 @@ class RosterServiceTest extends TestCase
     {
         $andi = $this->siswa('Andi', $this->xa);
         $seni = MataPelajaran::factory()->pilihan()->create(['kode' => 'SBK', 'nama' => 'Seni Budaya']);
-        $draf = $this->draf($this->ganjil, [
+        $draf = $this->drafBentrok($this->ganjil, [
             [Hari::Kamis, 3, $this->kelompok('PJOK 1', $this->sari, jp: 1, anggota: [$andi])],
             [Hari::Kamis, 3, $this->kelompok('SBK 1', $this->darto, jp: 1, anggota: [$andi], mapel: $seni)],
         ]);
@@ -486,7 +486,7 @@ class RosterServiceTest extends TestCase
         $andi = $this->siswa('Andi', $this->xa);
         $dewi = $this->siswa('Dewi', $this->xb);
         $kelompok = $this->kelompok('PJOK 1', $this->sari, jp: 1, anggota: [$andi, $dewi]);
-        $draf = $this->draf($this->ganjil, [
+        $draf = $this->drafBentrok($this->ganjil, [
             [Hari::Jumat, 2, $kelompok],
             [Hari::Jumat, 2, $this->penugasan($this->xb, $this->eng, $this->darto, jp: 1)],
         ]);
@@ -502,7 +502,7 @@ class RosterServiceTest extends TestCase
             $anggota[] = $this->siswa($nama, $this->xa);
         }
 
-        $draf = $this->draf($this->ganjil, [
+        $draf = $this->drafBentrok($this->ganjil, [
             [Hari::Kamis, 3, $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 1)],
             [Hari::Kamis, 3, $this->kelompok('PJOK 1', $this->sari, jp: 1, anggota: $anggota)],
         ]);
@@ -886,7 +886,7 @@ class RosterServiceTest extends TestCase
 
     public function test_the_publish_preview_shows_the_errors_and_warnings_of_a_date(): void
     {
-        $draf = $this->draf($this->ganjil, [
+        $draf = $this->drafBentrok($this->ganjil, [
             [Hari::Selasa, 2, $this->penugasan($this->xa, $this->mtk, $this->hafida, jp: 1)],
             [Hari::Selasa, 2, $this->penugasan($this->xb, $this->mtk, $this->hafida, jp: 2)],
         ]);
@@ -993,6 +993,30 @@ class RosterServiceTest extends TestCase
 
         foreach ($isi as [$hari, $jamKe, $sumber]) {
             $this->service()->aturEntri($this->operator, $draf, $hari, $jamKe, $sumber);
+        }
+
+        return $draf;
+    }
+
+    /**
+     * Draf berisi bentrok, seperti salinan versi lama: entri ditulis langsung
+     * karena aturEntri menolak isian yang menambah bentrok. Pemeriksaan
+     * terbitkan tetap harus menolaknya.
+     *
+     * @param  list<array{Hari, int, PenugasanMengajar|KelompokMapelPilihan}>  $isi
+     */
+    private function drafBentrok(Semester $semester, array $isi): VersiRoster
+    {
+        $draf = $this->service()->buatDraf($this->operator, $semester);
+
+        foreach ($isi as [$hari, $jamKe, $sumber]) {
+            EntriRoster::query()->create([
+                'versi_roster_id' => $draf->id,
+                'hari' => $hari,
+                'jam_ke' => $jamKe,
+                'penugasan_mengajar_id' => $sumber instanceof PenugasanMengajar ? $sumber->id : null,
+                'kelompok_mapel_pilihan_id' => $sumber instanceof KelompokMapelPilihan ? $sumber->id : null,
+            ]);
         }
 
         return $draf;

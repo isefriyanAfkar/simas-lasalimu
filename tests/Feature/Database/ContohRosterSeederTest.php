@@ -174,7 +174,15 @@ class ContohRosterSeederTest extends TestCase
         $this->assertSame(0, VersiRoster::query()->count());
     }
 
-    public function test_the_clash_seeder_makes_a_copied_draft_with_a_teacher_clash(): void
+    /**
+     * Mengisi jam menolak bentrok, jadi bentrok dibuat seperti di sekolah:
+     * kelompok "Contoh Bentrok" dijadwalkan pada jam pelajaran X-A saat masih
+     * kosong, lalu seorang siswa X-A masuk kelompok itu. Andi sudah di
+     * "Contoh 1" (mapel yang sama), jadi yang masuk Citra. Senin jam ke-1 dan
+     * ke-2 dilewati karena guru kelompok (Hafida) sedang mengajar X-A
+     * Matematika.
+     */
+    public function test_the_clash_seeder_makes_a_copied_draft_with_a_student_clash(): void
     {
         $this->jadwalMingguan();
         $this->seedContoh(ContohRosterSeeder::class);
@@ -185,7 +193,7 @@ class ContohRosterSeederTest extends TestCase
         $draf = VersiRoster::query()->whereKeyNot($terbit->id)->sole();
         $this->assertSame($terbit->id, $draf->disalin_dari_id);
         $this->assertSame(
-            ['Senin jam ke-1: Hafida mengajar X-A Matematika dan X-B Bahasa Inggris sekaligus.'],
+            ['Senin jam ke-3: 1 siswa ada di X-A Bahasa Inggris dan kelompok Contoh Bentrok sekaligus (Citra).'],
             app(RosterService::class)->pratinjauTerbit($draf, '2026-12-14')['galat'],
         );
 
@@ -199,6 +207,18 @@ class ContohRosterSeederTest extends TestCase
         $this->jadwalMingguan();
 
         $this->assertGagal('Belum ada roster terbit di semester aktif. Jalankan dulu: php artisan db:seed --class=ContohRosterSeeder', ContohRosterBentrokSeeder::class);
+    }
+
+    public function test_the_clash_seeder_stops_when_its_group_still_has_members(): void
+    {
+        $this->jadwalMingguan();
+        $this->seedContoh(ContohRosterSeeder::class);
+        $this->seedContoh(ContohRosterBentrokSeeder::class);
+        $draf = VersiRoster::query()->where('status', 'draf')->sole();
+        app(RosterService::class)->hapusDraf($this->operator, $draf);
+
+        $this->assertGagal('Kelompok "Contoh Bentrok" dari percobaan sebelumnya masih punya anggota. Keluarkan anggotanya di halaman Kelompok Mapel Pilihan, lalu jalankan lagi.', ContohRosterBentrokSeeder::class);
+        $this->assertSame(0, VersiRoster::query()->where('status', 'draf')->count());
     }
 
     private function jadwalMingguan(): void

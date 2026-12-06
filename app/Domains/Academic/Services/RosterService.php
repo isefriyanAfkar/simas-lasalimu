@@ -4,9 +4,11 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\StatusVersiRoster;
+use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\EntriRoster;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Models\VersiRoster;
@@ -58,9 +60,12 @@ use Illuminate\Validation\ValidationException;
  * Aturan entri: hari 1..7 dan jam ke- 1..20; sumber tepat satu, penugasan
  * mengajar atau kelompok mapel pilihan dari semester yang sama (CHECK
  * entri_roster_tepat_satu_sumber di database); penugasan yang sudah
- * berakhir tidak bisa dipakai; sumber yang sama hanya sekali per jam. Team
- * teaching (dua guru, rombel dan mapel sama, jam sama) adalah satu
- * pertemuan.
+ * berakhir tidak bisa dipakai; sumber yang sama hanya sekali per jam; isian
+ * yang menambah bentrok baru di jam itu (guru, rombel, atau siswa, pesan
+ * yang sama dengan terbitkan) ditolak, sedangkan bentrok lama dari salinan
+ * tidak menghalangi isian lain. Blok jam (aturBlok) semuanya atau tidak
+ * sama sekali. Team teaching (dua guru, rombel dan mapel sama, jam sama)
+ * adalah satu pertemuan.
  *
  * Siswa bentrok dihitung tanpa query per siswa: anggota aktif semua rombel
  * yang dipakai dibaca sekali lewat RombelSiswa::siswaAktifPerRombel, anggota
@@ -87,6 +92,11 @@ class RosterService
     public const string STATUS_BERLAKU = 'Berlaku';
 
     public const string STATUS_LEWAT = 'Sudah lewat';
+
+    /**
+     * Alasan pilihanSel untuk calon yang sudah mengisi jam itu.
+     */
+    public const string SUDAH_ADA = 'Sudah ada di jam ini.';
 
     private const int ATTEMPTS = 3;
 
@@ -170,7 +180,10 @@ class RosterService
     }
 
     /**
-     * Mengisi satu jam draf dengan sebuah penugasan atau kelompok.
+     * Mengisi satu jam draf dengan sebuah penugasan atau kelompok. Ditolak
+     * kalau isian itu menambah bentrok baru di jam itu (guru, rombel, atau
+     * siswa, pesan yang sama dengan penolakan terbitkan). Bentrok lama yang
+     * sudah ada di jam itu, misalnya dari salinan, tidak menghalangi.
      *
      * @throws ValidationException
      * @throws PelanggaranAturanAkademik
@@ -183,66 +196,160 @@ class RosterService
         $validator->validate();
         $jamKe = (int) $jamKe;
 
-        $pesanKembar = 'Jam ini baru saja diisi pengguna lain. Periksa lagi, lalu ulangi.';
-
-        return KeunikanDatabase::jaga([
-            'entri_roster_unik_penugasan' => ['sumber', $pesanKembar],
-            'entri_roster_unik_kelompok' => ['sumber', $pesanKembar],
-        ], fn (): EntriRoster => DB::transaction(function () use ($pelaku, $draf, $hari, $jamKe, $sumber): EntriRoster {
-            $semester = $this->kunciSemester($draf->semester_id);
-            $penugasan = $sumber instanceof PenugasanMengajar ? [(int) $sumber->getKey()] : [];
-            $kelompok = $sumber instanceof KelompokMapelPilihan ? [(int) $sumber->getKey()] : [];
-            [$penugasanTerkunci, $kelompokTerkunci] = $this->kunciSumber($penugasan, $kelompok);
-            $terkunci = $this->kunciDraf($draf, $semester);
-            $sumber = $penugasanTerkunci->first() ?? $kelompokTerkunci->firstOrFail();
-            $label = $this->labelSumber($sumber);
-
-            if ($sumber->semester_id !== $terkunci->semester_id) {
-                throw ValidationException::withMessages(['sumber' => "{$label} bukan dari semester ".AktivitasAkademik::label($semester).'.']);
-            }
-
-            if ($sumber instanceof PenugasanMengajar && $sumber->sudahBerakhir()) {
-                throw ValidationException::withMessages(['sumber' => "Penugasan {$label} sudah berakhir pada {$sumber->tanggal_selesai?->toDateString()}."]);
-            }
-
-            $kolom = $sumber instanceof PenugasanMengajar ? 'penugasan_mengajar_id' : 'kelompok_mapel_pilihan_id';
-            $ada = EntriRoster::query()
-                ->where('versi_roster_id', $terkunci->getKey())
-                ->where('hari', $hari->value)
-                ->where('jam_ke', $jamKe)
-                ->where($kolom, $sumber->getKey())
-                ->sharedLock()
-                ->first(['id']);
-
-            if ($ada !== null) {
-                throw ValidationException::withMessages(['sumber' => "{$hari->label()} jam ke-{$jamKe} sudah berisi {$label}."]);
-            }
-
-            $entri = EntriRoster::create([
-                'versi_roster_id' => (int) $terkunci->getKey(),
-                'hari' => $hari,
-                'jam_ke' => $jamKe,
-                $kolom => (int) $sumber->getKey(),
-            ]);
-
-            $this->catat(AksiAkademik::RosterJamDiisi, $pelaku, $terkunci, ['hari' => $hari->label(), 'jam_ke' => $jamKe, 'isi' => $label]);
-
-            return $entri;
-        }, self::ATTEMPTS));
+        return $this->isiJam($pelaku, $draf, $hari, [$jamKe], $sumber, $jamKe)[0];
     }
 
     /**
-     * Mengosongkan satu jam draf.
+     * Mengisi $jumlah jam berurutan mulai jam ke-$jamMulai dengan $sumber,
+     * semuanya atau tidak sama sekali, dengan aturan yang sama seperti
+     * aturEntri untuk setiap jamnya. Jam ke- dihitung dari jam pelajaran
+     * saja, jadi istirahat di tengah blok dilangkahi; jam terakhir hari itu
+     * dibaca dari jadwal mingguan yang berlaku pada $tanggalAcuan
+     * (JamPelajaran::mingguanPada). Dicatat sekali di log ("3 sampai 5").
+     *
+     * @return list<EntriRoster>
+     *
+     * @throws ValidationException
+     * @throws PelanggaranAturanAkademik
+     */
+    public function aturBlok(User $pelaku, VersiRoster $draf, Hari $hari, mixed $jamMulai, mixed $jumlah, PenugasanMengajar|KelompokMapelPilihan $sumber, string $tanggalAcuan): array
+    {
+        Validator::make(['jam_ke' => $jamMulai, 'jumlah' => $jumlah], [
+            'jam_ke' => ['required', 'integer', 'between:1,20'],
+            'jumlah' => ['required', 'integer', 'between:1,4'],
+        ], [
+            'jam_ke.*' => 'Jam ke- harus bilangan bulat 1 sampai 20.',
+            'jumlah.*' => 'Jumlah jam berurutan harus 1 sampai 4.',
+        ])->validate();
+        $jamMulai = (int) $jamMulai;
+        $jumlah = (int) $jumlah;
+        $jamTerakhir = $jamMulai + $jumlah - 1;
+        $tersedia = ($this->jamPelajaran->mingguanPada($tanggalAcuan)[$hari->value] ?? null)?->jumlahJamPelajaran() ?? 0;
+
+        if ($tersedia === 0) {
+            throw ValidationException::withMessages(['jam_ke' => "{$hari->label()} tidak punya jam pelajaran pada jadwal jam yang dipakai."]);
+        }
+
+        if ($jamTerakhir > $tersedia) {
+            throw ValidationException::withMessages(['jam_ke' => "{$hari->label()} hanya punya {$tersedia} jam pelajaran. Blok {$jumlah} jam mulai jam ke-{$jamMulai} melewatinya."]);
+        }
+
+        return $this->isiJam($pelaku, $draf, $hari, range($jamMulai, $jamTerakhir), $sumber, $jumlah === 1 ? $jamMulai : "{$jamMulai} sampai {$jamTerakhir}");
+    }
+
+    /**
+     * Calon isi satu sel draf: penugasan yang masih berjalan untuk rombel
+     * $kolom, atau kelompok mapel pilihan tingkat $kolom, di semester draf
+     * itu, urut label. Alasan sebuah calon adalah bentrok yang baru muncul
+     * kalau calon itu ditambahkan ke jam itu (pesan yang sama dengan
+     * penolakan terbitkan, tanpa awalan hari dan jam ke-); bentrok yang
+     * sudah ada sebelumnya tidak dihitung. Calon yang sudah ada di jam itu
+     * diberi alasan "Sudah ada di jam ini.". Dibaca tanpa kunci; aturEntri
+     * memeriksanya lagi.
+     *
+     * @return list<PilihanSel>
+     */
+    public function pilihanSel(VersiRoster $draf, Hari $hari, int $jamKe, Rombel|Tingkat $kolom): array
+    {
+        $isi = $this->entriLengkapQuery($draf)->where('hari', $hari->value)->where('jam_ke', $jamKe)->get()->all();
+
+        /** @var list<PenugasanMengajar|KelompokMapelPilihan> $calon */
+        $calon = $kolom instanceof Rombel
+            ? PenugasanMengajar::query()->with(['rombel', 'mataPelajaran', 'ptk.user'])->where('semester_id', $draf->semester_id)->where('rombel_id', $kolom->getKey())->berjalan()->get()->all()
+            : KelompokMapelPilihan::query()->with('ptk.user')->where('semester_id', $draf->semester_id)->where('tingkat', $kolom->value)->get()->all();
+
+        $kolomSumber = $kolom instanceof Rombel ? 'penugasan_mengajar_id' : 'kelompok_mapel_pilihan_id';
+        $terisi = EntriRoster::query()
+            ->where('versi_roster_id', $draf->getKey())
+            ->whereIn($kolomSumber, array_map(fn (PenugasanMengajar|KelompokMapelPilihan $satu): int => (int) $satu->getKey(), $calon))
+            ->pluck($kolomSumber)
+            ->countBy()
+            ->all();
+        $sudahAda = array_flip(array_map(fn (EntriRoster $satu): int => (int) $satu->getAttribute($kolomSumber), $isi));
+
+        $slot = ['awal' => $isi];
+
+        foreach ($calon as $satu) {
+            if (! array_key_exists((int) $satu->getKey(), $sudahAda)) {
+                $slot["c{$satu->getKey()}"] = [...$isi, self::entriSementara($hari, $jamKe, $satu)];
+            }
+        }
+
+        $galat = $this->galatPerSlot($slot);
+        $pilihan = array_map(fn (PenugasanMengajar|KelompokMapelPilihan $satu): PilihanSel => new PilihanSel(
+            $satu,
+            $this->labelSumber($satu),
+            $terisi[$satu->getKey()] ?? 0,
+            (int) $satu->jp,
+            array_key_exists((int) $satu->getKey(), $sudahAda) ? [self::SUDAH_ADA] : array_values(array_diff($galat["c{$satu->getKey()}"], $galat['awal'])),
+        ), $calon);
+
+        usort($pilihan, fn (PilihanSel $a, PilihanSel $b): int => strnatcmp($a->label, $b->label));
+
+        return $pilihan;
+    }
+
+    /**
+     * Penugasan yang masih berjalan dan kelompok di semester versi itu yang
+     * jamnya di versi itu masih kurang dari JP-nya: penugasan dulu (urut
+     * rombel, mapel, lalu guru), lalu kelompok (urut tingkat lalu nama).
+     *
+     * @return list<KekuranganJam>
+     */
+    public function belumTerjadwal(VersiRoster $versi): array
+    {
+        $entri = EntriRoster::query()->where('versi_roster_id', $versi->getKey())->get(['penugasan_mengajar_id', 'kelompok_mapel_pilihan_id']);
+        $jamPenugasan = $entri->whereNotNull('penugasan_mengajar_id')->countBy('penugasan_mengajar_id')->all();
+        $jamKelompok = $entri->whereNotNull('kelompok_mapel_pilihan_id')->countBy('kelompok_mapel_pilihan_id')->all();
+
+        $penugasan = PenugasanMengajar::query()
+            ->with(['rombel', 'mataPelajaran', 'ptk.user'])
+            ->where('semester_id', $versi->semester_id)
+            ->berjalan()
+            ->get()
+            ->sortBy(fn (PenugasanMengajar $satu): array => [$satu->rombel->tingkat->value, strlen($satu->rombel->penanda), $satu->rombel->penanda, $satu->mataPelajaran->nama, $satu->ptk->nama_lengkap]);
+
+        $kelompok = KelompokMapelPilihan::query()
+            ->with('ptk.user')
+            ->where('semester_id', $versi->semester_id)
+            ->orderBy('tingkat')
+            ->orderBy('nama')
+            ->get();
+
+        $kurang = [];
+
+        foreach ($penugasan as $satu) {
+            $jam = $jamPenugasan[$satu->getKey()] ?? 0;
+
+            if ($jam < $satu->jp) {
+                $kurang[] = new KekuranganJam($satu->rombel->nama, $this->labelSumber($satu), $jam, (int) $satu->jp);
+            }
+        }
+
+        foreach ($kelompok as $satu) {
+            $jam = $jamKelompok[$satu->getKey()] ?? 0;
+
+            if ($jam < $satu->jp) {
+                $kurang[] = new KekuranganJam("Pilihan {$satu->tingkat->label()}", $this->labelSumber($satu), $jam, (int) $satu->jp);
+            }
+        }
+
+        return $kurang;
+    }
+
+    /**
+     * Mengosongkan satu jam draf. Kalau isi jam itu atau drafnya sudah
+     * dihapus pengguna lain, ditolak dengan pesan untuk memuat ulang kisi.
      *
      * @throws PelanggaranAturanAkademik
      */
     public function hapusEntri(User $pelaku, EntriRoster $entri): void
     {
         DB::transaction(function () use ($pelaku, $entri): void {
-            $versi = $entri->versiRoster;
+            $versi = VersiRoster::query()->find($entri->versi_roster_id) ?? throw PelanggaranAturanAkademik::isiJamSudahBerubah();
             $semester = $this->kunciSemester($versi->semester_id);
             $terkunci = $this->kunciDraf($versi, $semester);
-            $entriTerkunci = EntriRoster::query()->with(['penugasanMengajar', 'kelompokMapelPilihan'])->whereKey($entri->getKey())->lockForUpdate()->firstOrFail();
+            $entriTerkunci = EntriRoster::query()->with(['penugasanMengajar', 'kelompokMapelPilihan'])->whereKey($entri->getKey())->lockForUpdate()->first() ?? throw PelanggaranAturanAkademik::isiJamSudahBerubah();
             $sumber = $entriTerkunci->penugasanMengajar ?? $entriTerkunci->kelompokMapelPilihan;
 
             $entriTerkunci->delete();
@@ -537,6 +644,101 @@ class RosterService
     }
 
     /**
+     * Inti aturEntri dan aturBlok: mengisi jam-jam $jamKe hari $hari dengan
+     * $sumber dalam satu transaksi, lalu mencatat sekali dengan jam_ke
+     * $jamDicatat. Melempar ValidationException dan PelanggaranAturanAkademik
+     * seperti aturEntri.
+     *
+     * @param  list<int>  $jamKe
+     * @return list<EntriRoster>
+     */
+    private function isiJam(User $pelaku, VersiRoster $draf, Hari $hari, array $jamKe, PenugasanMengajar|KelompokMapelPilihan $sumber, int|string $jamDicatat): array
+    {
+        $pesanKembar = 'Jam ini baru saja diisi pengguna lain. Periksa lagi, lalu ulangi.';
+
+        return KeunikanDatabase::jaga([
+            'entri_roster_unik_penugasan' => ['sumber', $pesanKembar],
+            'entri_roster_unik_kelompok' => ['sumber', $pesanKembar],
+        ], fn (): array => DB::transaction(function () use ($pelaku, $draf, $hari, $jamKe, $sumber, $jamDicatat): array {
+            $semester = $this->kunciSemester($draf->semester_id);
+            $penugasan = $sumber instanceof PenugasanMengajar ? [(int) $sumber->getKey()] : [];
+            $kelompok = $sumber instanceof KelompokMapelPilihan ? [(int) $sumber->getKey()] : [];
+            [$penugasanTerkunci, $kelompokTerkunci] = $this->kunciSumber($penugasan, $kelompok);
+            $terkunci = $this->kunciDraf($draf, $semester);
+            $sumber = $penugasanTerkunci->first() ?? $kelompokTerkunci->firstOrFail();
+            $sumber->loadMissing($sumber instanceof PenugasanMengajar ? ['rombel', 'mataPelajaran', 'ptk.user'] : ['ptk.user']);
+            $label = $this->labelSumber($sumber);
+
+            if ($sumber->semester_id !== $terkunci->semester_id) {
+                throw ValidationException::withMessages(['sumber' => "{$label} bukan dari semester ".AktivitasAkademik::label($semester).'.']);
+            }
+
+            if ($sumber instanceof PenugasanMengajar && $sumber->sudahBerakhir()) {
+                throw ValidationException::withMessages(['sumber' => "Penugasan {$label} sudah berakhir pada {$sumber->tanggal_selesai?->toDateString()}."]);
+            }
+
+            $kolom = $sumber instanceof PenugasanMengajar ? 'penugasan_mengajar_id' : 'kelompok_mapel_pilihan_id';
+            $isi = $this->entriLengkapQuery($terkunci)->where('hari', $hari->value)->whereIn('jam_ke', $jamKe)->sharedLock()->get();
+
+            foreach ($jamKe as $satuJam) {
+                if ($isi->contains(fn (EntriRoster $satu): bool => (int) $satu->jam_ke === $satuJam && (int) $satu->getAttribute($kolom) === (int) $sumber->getKey())) {
+                    throw ValidationException::withMessages(['sumber' => "{$hari->label()} jam ke-{$satuJam} sudah berisi {$label}."]);
+                }
+            }
+
+            $slot = [];
+
+            foreach ($jamKe as $satuJam) {
+                $lama = $isi->where('jam_ke', $satuJam)->values()->all();
+                $slot["a{$satuJam}"] = $lama;
+                $slot["b{$satuJam}"] = [...$lama, self::entriSementara($hari, $satuJam, $sumber)];
+            }
+
+            $galatSlot = $this->galatPerSlot($slot);
+            $galat = [];
+
+            foreach ($jamKe as $satuJam) {
+                foreach (array_diff($galatSlot["b{$satuJam}"], $galatSlot["a{$satuJam}"]) as $pesan) {
+                    $galat[] = "{$hari->label()} jam ke-{$satuJam}: {$pesan}";
+                }
+            }
+
+            if ($galat !== []) {
+                throw ValidationException::withMessages(['sumber' => $galat]);
+            }
+
+            $entri = array_map(fn (int $satuJam): EntriRoster => EntriRoster::create([
+                'versi_roster_id' => (int) $terkunci->getKey(),
+                'hari' => $hari,
+                'jam_ke' => $satuJam,
+                $kolom => (int) $sumber->getKey(),
+            ]), $jamKe);
+
+            $this->catat(AksiAkademik::RosterJamDiisi, $pelaku, $terkunci, ['hari' => $hari->label(), 'jam_ke' => $jamDicatat, 'isi' => $label]);
+
+            return $entri;
+        }, self::ATTEMPTS));
+    }
+
+    /**
+     * Entri yang belum disimpan untuk menguji bentrok sebuah calon isi.
+     */
+    private static function entriSementara(Hari $hari, int $jamKe, PenugasanMengajar|KelompokMapelPilihan $sumber): EntriRoster
+    {
+        $entri = new EntriRoster;
+        $entri->forceFill([
+            'hari' => $hari,
+            'jam_ke' => $jamKe,
+            'penugasan_mengajar_id' => $sumber instanceof PenugasanMengajar ? (int) $sumber->getKey() : null,
+            'kelompok_mapel_pilihan_id' => $sumber instanceof KelompokMapelPilihan ? (int) $sumber->getKey() : null,
+        ]);
+        $entri->setRelation('penugasanMengajar', $sumber instanceof PenugasanMengajar ? $sumber : null);
+        $entri->setRelation('kelompokMapelPilihan', $sumber instanceof KelompokMapelPilihan ? $sumber : null);
+
+        return $entri;
+    }
+
+    /**
      * "X-A Matematika" atau "kelompok PJOK 1", tanpa guru.
      */
     private function labelPertemuan(PenugasanMengajar|KelompokMapelPilihan $sumber): string
@@ -718,13 +920,20 @@ class RosterService
      */
     private function entriLengkap(VersiRoster $versi): EloquentCollection
     {
+        return $this->entriLengkapQuery($versi)->get();
+    }
+
+    /**
+     * @return Builder<EntriRoster>
+     */
+    private function entriLengkapQuery(VersiRoster $versi): Builder
+    {
         return EntriRoster::query()
             ->with(['penugasanMengajar.rombel', 'penugasanMengajar.mataPelajaran', 'penugasanMengajar.ptk.user', 'kelompokMapelPilihan.ptk.user'])
             ->where('versi_roster_id', $versi->getKey())
             ->orderBy('hari')
             ->orderBy('jam_ke')
-            ->orderBy('id')
-            ->get();
+            ->orderBy('id');
     }
 
     /**
@@ -741,30 +950,16 @@ class RosterService
             $jumlahJam[Hari::dari($tanggal)->value] = $jumlah;
         }
 
-        $sumber = $entri->map(fn (EntriRoster $satu): PenugasanMengajar|KelompokMapelPilihan => $satu->penugasanMengajar ?? $satu->kelompokMapelPilihan);
-        $pesertaRombel = $this->rombelSiswa->siswaAktifPerRombel($sumber->whereInstanceOf(PenugasanMengajar::class)->pluck('rombel_id')->unique()->values()->all());
-        $pesertaKelompok = $this->penugasanGuru->siswaAktifPerKelompok($sumber->whereInstanceOf(KelompokMapelPilihan::class)->map(fn (KelompokMapelPilihan $kelompok): int => (int) $kelompok->getKey())->unique()->values()->all());
-
         $perJam = [];
 
         foreach ($entri as $satu) {
             $perJam["{$satu->hari->value}-{$satu->jam_ke}"][] = $satu;
         }
 
-        $bentrok = [];
-
-        foreach ($perJam as $daftar) {
-            foreach (array_keys($this->siswaBentrok($daftar, $pesertaRombel, $pesertaKelompok)) as $siswaId) {
-                $bentrok[$siswaId] = true;
-            }
-        }
-
-        $nama = $bentrok === [] ? [] : Siswa::query()->with('user')->whereKey(array_keys($bentrok))->get()
-            ->mapWithKeys(fn (Siswa $siswa): array => [(int) $siswa->getKey() => $siswa->user->name])->all();
-
+        $bentrok = $this->galatPerSlot($perJam);
         $galat = [];
 
-        foreach ($perJam as $daftar) {
+        foreach ($perJam as $kunci => $daftar) {
             $hari = $daftar[0]->hari;
             $jamKe = $daftar[0]->jam_ke;
             $awalan = "{$hari->label()} jam ke-{$jamKe}";
@@ -777,9 +972,9 @@ class RosterService
                 }
             }
 
-            array_push($galat, ...$this->guruBentrok($awalan, $daftar));
-            array_push($galat, ...$this->rombelBentrok($awalan, $daftar));
-            array_push($galat, ...$this->pesanSiswaBentrok($awalan, $daftar, $pesertaRombel, $pesertaKelompok, $nama));
+            foreach ($bentrok[$kunci] as $pesan) {
+                $galat[] = "{$awalan}: {$pesan}";
+            }
 
             $tersedia = $jumlahJam[$hari->value] ?? 0;
 
@@ -794,10 +989,63 @@ class RosterService
     }
 
     /**
+     * Bentrok guru, rombel, lalu siswa untuk setiap kelompok entri satu jam,
+     * tanpa awalan hari dan jam ke-. Dipakai galatTerbit (satu kelompok per
+     * jam), pilihanSel, dan isiJam (keadaan jam sebelum dan sesudah sebuah
+     * calon ditambahkan). Anggota rombel dan kelompok serta nama siswa yang
+     * bentrok dibaca sekali untuk semua kelompok.
+     *
+     * @template TKunci of array-key
+     *
+     * @param  array<TKunci, list<EntriRoster>>  $slot
+     * @return array<TKunci, list<string>>
+     */
+    private function galatPerSlot(array $slot): array
+    {
+        $rombelId = [];
+        $kelompokId = [];
+
+        foreach ($slot as $daftar) {
+            foreach ($daftar as $satu) {
+                if ($satu->penugasanMengajar !== null) {
+                    $rombelId[(int) $satu->penugasanMengajar->rombel_id] = true;
+                } elseif ($satu->kelompokMapelPilihan !== null) {
+                    $kelompokId[(int) $satu->kelompokMapelPilihan->getKey()] = true;
+                }
+            }
+        }
+
+        $pesertaRombel = $this->rombelSiswa->siswaAktifPerRombel(array_keys($rombelId));
+        $pesertaKelompok = $this->penugasanGuru->siswaAktifPerKelompok(array_keys($kelompokId));
+        $bentrok = [];
+
+        foreach ($slot as $daftar) {
+            foreach (array_keys($this->siswaBentrok($daftar, $pesertaRombel, $pesertaKelompok)) as $siswaId) {
+                $bentrok[$siswaId] = true;
+            }
+        }
+
+        $nama = $bentrok === [] ? [] : Siswa::query()->with('user')->whereKey(array_keys($bentrok))->get()
+            ->mapWithKeys(fn (Siswa $siswa): array => [(int) $siswa->getKey() => $siswa->user->name])->all();
+
+        $galat = [];
+
+        foreach ($slot as $kunci => $daftar) {
+            $galat[$kunci] = [
+                ...$this->guruBentrok($daftar),
+                ...$this->rombelBentrok($daftar),
+                ...$this->pesanSiswaBentrok($daftar, $pesertaRombel, $pesertaKelompok, $nama),
+            ];
+        }
+
+        return $galat;
+    }
+
+    /**
      * @param  list<EntriRoster>  $daftar
      * @return list<string>
      */
-    private function guruBentrok(string $awalan, array $daftar): array
+    private function guruBentrok(array $daftar): array
     {
         $perGuru = [];
 
@@ -813,7 +1061,7 @@ class RosterService
 
         foreach ($perGuru as $sumber) {
             if (count($sumber) > 1) {
-                $galat[] = "{$awalan}: {$sumber[0]->ptk->nama_lengkap} mengajar ".self::gabung(array_map(fn (PenugasanMengajar|KelompokMapelPilihan $satu): string => $this->labelPertemuan($satu), $sumber)).' sekaligus.';
+                $galat[] = "{$sumber[0]->ptk->nama_lengkap} mengajar ".self::gabung(array_map(fn (PenugasanMengajar|KelompokMapelPilihan $satu): string => $this->labelPertemuan($satu), $sumber)).' sekaligus.';
             }
         }
 
@@ -827,7 +1075,7 @@ class RosterService
      * @param  list<EntriRoster>  $daftar
      * @return list<string>
      */
-    private function rombelBentrok(string $awalan, array $daftar): array
+    private function rombelBentrok(array $daftar): array
     {
         $perRombel = [];
 
@@ -847,7 +1095,7 @@ class RosterService
 
             if (count($mapel) > 1) {
                 $jumlah = count($mapel) === 2 ? 'dua' : (string) count($mapel);
-                $galat[] = "{$awalan}: {$rombel['nama']} mendapat {$jumlah} pelajaran sekaligus, ".self::gabung($mapel).'.';
+                $galat[] = "{$rombel['nama']} mendapat {$jumlah} pelajaran sekaligus, ".self::gabung($mapel).'.';
             }
         }
 
@@ -912,7 +1160,7 @@ class RosterService
      * @param  array<int, string>  $nama
      * @return list<string>
      */
-    private function pesanSiswaBentrok(string $awalan, array $daftar, array $pesertaRombel, array $pesertaKelompok, array $nama): array
+    private function pesanSiswaBentrok(array $daftar, array $pesertaRombel, array $pesertaKelompok, array $nama): array
     {
         $pertemuan = $this->pertemuan($daftar, $pesertaRombel, $pesertaKelompok);
         $perGabungan = [];
@@ -933,7 +1181,7 @@ class RosterService
                 $disebut[] = "dan {$sisa} lainnya";
             }
 
-            $galat[] = "{$awalan}: ".count($daftarNama).' siswa ada di '.self::gabung($label).' sekaligus ('.implode(', ', $disebut).').';
+            $galat[] = count($daftarNama).' siswa ada di '.self::gabung($label).' sekaligus ('.implode(', ', $disebut).').';
         }
 
         return $galat;

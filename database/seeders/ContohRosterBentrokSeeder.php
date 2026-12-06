@@ -2,19 +2,29 @@
 
 namespace Database\Seeders;
 
-use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Enums\JenisMapel;
+use App\Domains\Academic\Models\KelompokMapelPilihan;
+use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\Semester;
+use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Academic\Services\AktivitasAkademik;
 use App\Domains\Academic\Services\JamPelajaran;
+use App\Domains\Academic\Services\KelompokMapelPilihanService;
+use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\PenugasanGuru;
 use App\Domains\Academic\Services\PeriodeAkademik;
+use App\Domains\Academic\Services\PilihanSel;
+use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Academic\Services\RosterService;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
+use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
-use Carbon\CarbonImmutable;
+use App\Domains\People\Models\Siswa;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -22,22 +32,40 @@ use RuntimeException;
 
 /**
  * Data uji untuk mencoba galat Terbitkan di halaman Roster Pelajaran: draf
- * salinan roster terbit terakhir semester aktif, ditambah satu guru yang
- * mengajar dua rombel pada jam yang sama. Tidak pernah di production dan
- * tidak dipanggil DatabaseSeeder; jalankan sesudah ContohRosterSeeder:
+ * salinan roster terbit terakhir semester aktif dengan satu siswa bentrok.
+ * Tidak pernah di production dan tidak dipanggil DatabaseSeeder; jalankan
+ * sesudah ContohRosterSeeder:
  *
  *     php artisan db:seed --class=ContohRosterBentrokSeeder
  *
- * Lewat RosterService dalam satu transaksi, sebagai super admin pertama:
- * guru aktif pertama yang punya penugasan berjalan di dua rombel berbeda
- * diberi kedua penugasan itu pada jam ke-1 hari pertama yang punya jam
- * pelajaran (penugasan yang sudah ada di jam itu dibiarkan). Kalau semester
- * aktif sudah punya draf, tidak ada yang dibuat.
+ * Mengisi jam roster menolak bentrok, jadi bentrok dibuat seperti yang bisa
+ * terjadi di sekolah, lewat Service dalam satu transaksi, sebagai super
+ * admin pertama:
+ * - kelompok "Contoh Bentrok" (mapel pilihan aktif pertama, guru aktif
+ *   pertama, 1 JP, tanpa batas) untuk tingkat rombel bersiswa pertama;
+ * - kelompok itu dijadwalkan, selagi masih kosong, pada jam pertama (urut
+ *   hari lalu jam ke-, jadwal mingguan pada tanggal terbit paling awal) yang
+ *   sudah berisi pelajaran salah satu rombel bersiswa tingkat itu dan tempat
+ *   kelompok itu tersedia menurut RosterService::pilihanSel;
+ * - lalu siswa aktif pertama rombel itu yang bisa masuk ditambahkan ke
+ *   kelompok (bentrok roster dikonfirmasi).
+ *
+ * Kalau semester aktif sudah punya draf, tidak ada yang dibuat. Kalau
+ * kelompok "Contoh Bentrok" dari percobaan sebelumnya masih punya anggota,
+ * seeder berhenti dengan pesan.
  */
 class ContohRosterBentrokSeeder extends Seeder
 {
-    public function run(PeriodeAkademik $periode, RosterService $rosterService, PenugasanGuru $penugasanGuru, JamPelajaran $jamPelajaran): void
-    {
+    private const string NAMA_KELOMPOK = 'Contoh Bentrok';
+
+    public function run(
+        PeriodeAkademik $periode,
+        RosterService $rosterService,
+        PenugasanGuru $penugasanGuru,
+        KelompokMapelPilihanService $kelompokService,
+        RombelSiswa $rombelSiswa,
+        JamPelajaran $jamPelajaran,
+    ): void {
         if (app()->isProduction()) {
             throw new RuntimeException('Seeder contoh roster bentrok tidak boleh dijalankan di production.');
         }
@@ -58,64 +86,119 @@ class ContohRosterBentrokSeeder extends Seeder
             return;
         }
 
-        $bentrok = $this->duaPenugasanSatuGuru($penugasanGuru)
-            ?? throw new RuntimeException('Tidak ada guru aktif yang mengajar di dua rombel. Jalankan dulu: php artisan db:seed --class=ContohRosterSeeder');
-        $hari = $this->hariPertama($jamPelajaran, $rosterService->tanggalTerbitTerawal($semester));
+        $mapel = MataPelajaran::query()->where('status_aktif', true)->where('jenis', JenisMapel::Pilihan->value)->urutanTampilan()->first()
+            ?? throw new RuntimeException('Seeder contoh roster bentrok butuh paling sedikit 1 mata pelajaran pilihan aktif.');
+        $guru = Ptk::query()->where('jenis_ptk', JenisPtk::Guru->value)->where('status', StatusPtk::Aktif->value)->orderBy('id')->first()
+            ?? throw new RuntimeException('Seeder contoh roster bentrok butuh paling sedikit 1 guru aktif.');
+        $rombel = $this->rombelSetingkat($semester, $rombelSiswa);
+        $tanggal = $rosterService->tanggalTerbitTerawal($semester);
 
-        DB::transaction(function () use ($pelaku, $semester, $bentrok, $hari, $rosterService): void {
+        $hasil = DB::transaction(function () use ($pelaku, $semester, $mapel, $guru, $rombel, $tanggal, $rosterService, $penugasanGuru, $kelompokService, $rombelSiswa, $jamPelajaran): array {
+            $kelompok = $this->kelompok($pelaku, $semester, $rombel[0], $mapel, $guru, $penugasanGuru, $kelompokService);
             $draf = $rosterService->buatDraf($pelaku, $semester, salin: true);
+            [$hari, $jamKe, $rombelBentrok] = $this->jamBentrok($draf, $kelompok, $rombel, $tanggal, $rosterService, $jamPelajaran);
 
-            foreach ($bentrok as $penugasan) {
-                try {
-                    $rosterService->aturEntri($pelaku, $draf, $hari, 1, $penugasan);
-                } catch (ValidationException) {
-                    continue;
-                }
-            }
+            $rosterService->aturEntri($pelaku, $draf, $hari, $jamKe, $kelompok);
+            $this->tambahSiswa($pelaku, $kelompok, $rombelBentrok, $kelompokService, $rombelSiswa);
+
+            return [$hari, $jamKe];
         });
 
-        $this->command?->info("Draf roster {$label} dengan guru bentrok di {$hari->label()} jam ke-1 dibuat. Coba Terbitkan di halaman Roster Pelajaran.");
+        $this->command?->info("Draf roster {$label} dengan siswa bentrok di {$hasil[0]->label()} jam ke-{$hasil[1]} dibuat. Coba Terbitkan di halaman Roster Pelajaran.");
     }
 
     /**
-     * Dua penugasan berjalan guru aktif pertama yang mengajar di dua rombel
-     * berbeda, atau null.
+     * Rombel bersiswa aktif dari tingkat rombel bersiswa pertama (urutan
+     * tampilan) di tahun ajaran semester itu.
      *
-     * @return array{PenugasanMengajar, PenugasanMengajar}|null
+     * @return non-empty-list<Rombel>
      */
-    private function duaPenugasanSatuGuru(PenugasanGuru $penugasanGuru): ?array
+    private function rombelSetingkat(Semester $semester, RombelSiswa $rombelSiswa): array
     {
-        foreach (Ptk::query()->where('jenis_ptk', JenisPtk::Guru->value)->where('status', StatusPtk::Aktif->value)->orderBy('id')->get() as $guru) {
-            $penugasan = $penugasanGuru->penugasanSemesterAktif($guru);
-            $pertama = $penugasan->first();
-            $lain = $pertama === null ? null : $penugasan->first(fn (PenugasanMengajar $satu): bool => $satu->rombel_id !== $pertama->rombel_id);
+        $semua = Rombel::query()->where('tahun_ajaran_id', $semester->tahun_ajaran_id)->urutanTampilan()->get();
+        $bersiswa = $rombelSiswa->siswaAktifPerRombel($semua->map(fn (Rombel $rombel): int => (int) $rombel->getKey())->all());
+        $rombel = $semua->filter(fn (Rombel $satu): bool => isset($bersiswa[(int) $satu->getKey()]))->values();
+        $pertama = $rombel->first() ?? throw new RuntimeException('Seeder contoh roster bentrok butuh rombel yang punya siswa aktif.');
 
-            if ($pertama !== null && $lain !== null) {
-                return [$pertama, $lain];
-            }
-        }
-
-        return null;
+        return $rombel->filter(fn (Rombel $satu): bool => $satu->tingkat === $pertama->tingkat)->values()->all();
     }
 
     /**
-     * Hari pertama (Senin dulu) yang punya jam pelajaran dalam seminggu
-     * mulai $mulai menurut jadwal mingguan.
+     * Kelompok "Contoh Bentrok" milik $guru, atau kelompok baru. Kelompok
+     * lama yang masih punya anggota tidak bisa dijadwalkan pada jam
+     * rombelnya, jadi seeder berhenti.
      */
-    private function hariPertama(JamPelajaran $jamPelajaran, string $mulai): Hari
+    private function kelompok(User $pelaku, Semester $semester, Rombel $rombel, MataPelajaran $mapel, Ptk $guru, PenugasanGuru $penugasanGuru, KelompokMapelPilihanService $kelompokService): KelompokMapelPilihan
     {
-        $hari = [];
+        $kelompok = $penugasanGuru->kelompokSemesterAktif($guru)
+            ->first(fn (KelompokMapelPilihan $satu): bool => $satu->nama === self::NAMA_KELOMPOK && $satu->mata_pelajaran_id === (int) $mapel->getKey());
 
-        foreach ($jamPelajaran->jumlahPelajaranMingguan($mulai, CarbonImmutable::parse($mulai)->addDays(6)->toDateString()) as $tanggal => $banyak) {
-            if ($banyak > 0) {
-                $hari[] = Hari::dari($tanggal)->value;
+        if ($kelompok !== null && $penugasanGuru->anggotaKelompok($kelompok)->isNotEmpty()) {
+            throw new RuntimeException('Kelompok "'.self::NAMA_KELOMPOK.'" dari percobaan sebelumnya masih punya anggota. Keluarkan anggotanya di halaman Kelompok Mapel Pilihan, lalu jalankan lagi.');
+        }
+
+        return $kelompok ?? $kelompokService->buat($pelaku, [
+            'semester_id' => (int) $semester->getKey(),
+            'tingkat' => $rombel->tingkat->value,
+            'mata_pelajaran_id' => (int) $mapel->getKey(),
+            'nama' => self::NAMA_KELOMPOK,
+            'ptk_id' => (int) $guru->getKey(),
+            'jp' => 1,
+            'kapasitas' => null,
+        ]);
+    }
+
+    /**
+     * Jam pertama yang sudah berisi pelajaran salah satu $rombel dan tempat
+     * $kelompok tersedia.
+     *
+     * @param  non-empty-list<Rombel>  $rombel
+     * @return array{Hari, int, Rombel}
+     */
+    private function jamBentrok(VersiRoster $draf, KelompokMapelPilihan $kelompok, array $rombel, string $tanggal, RosterService $rosterService, JamPelajaran $jamPelajaran): array
+    {
+        foreach ($jamPelajaran->mingguanPada($tanggal) as $nilaiHari => $hariPelajaran) {
+            $hari = Hari::from($nilaiHari);
+
+            for ($jamKe = 1; $jamKe <= $hariPelajaran->jumlahJamPelajaran(); $jamKe++) {
+                $kelompokTersedia = collect($rosterService->pilihanSel($draf, $hari, $jamKe, $rombel[0]->tingkat))
+                    ->contains(fn (PilihanSel $pilihan): bool => $pilihan->sumber->is($kelompok) && $pilihan->tersedia());
+
+                if (! $kelompokTersedia) {
+                    continue;
+                }
+
+                foreach ($rombel as $satu) {
+                    $berisi = collect($rosterService->pilihanSel($draf, $hari, $jamKe, $satu))
+                        ->contains(fn (PilihanSel $pilihan): bool => $pilihan->alasan === [RosterService::SUDAH_ADA]);
+
+                    if ($berisi) {
+                        return [$hari, $jamKe, $satu];
+                    }
+                }
             }
         }
 
-        if ($hari === []) {
-            throw new RuntimeException('Jadwal jam pelajaran mingguan masih kosong. Jalankan dulu: php artisan db:seed --class=ContohPolaJamSeeder');
+        throw new RuntimeException('Tidak ada jam pelajaran rombel di roster contoh tempat kelompok "'.self::NAMA_KELOMPOK.'" bisa dijadwalkan. Jalankan dulu: php artisan db:seed --class=ContohRosterSeeder');
+    }
+
+    /**
+     * Menambahkan siswa aktif pertama $rombel yang bisa masuk ke $kelompok.
+     * Siswa yang ditolak (misalnya sudah di kelompok lain mapel itu)
+     * dilewati.
+     */
+    private function tambahSiswa(User $pelaku, KelompokMapelPilihan $kelompok, Rombel $rombel, KelompokMapelPilihanService $kelompokService, RombelSiswa $rombelSiswa): void
+    {
+        foreach ($rombelSiswa->anggota($rombel)->filter(fn (Siswa $siswa): bool => $siswa->status === StatusSiswa::Aktif) as $siswa) {
+            try {
+                $kelompokService->tambahAnggota($pelaku, $kelompok, $siswa, true);
+
+                return;
+            } catch (PelanggaranAturanAkademik|ValidationException) {
+                continue;
+            }
         }
 
-        return Hari::from(min($hari));
+        throw new RuntimeException("Tidak ada siswa {$rombel->nama} yang bisa masuk kelompok \"".self::NAMA_KELOMPOK.'".');
     }
 }
