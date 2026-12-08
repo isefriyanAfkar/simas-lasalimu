@@ -18,6 +18,19 @@ namespace App\Domains\Academic\Services;
  *   "PJOK 1·7" (kelompok, nomor guru); mc berarti siswa rombel itu di
  *   kelompok mapel pilihan pada jam itu.
  * - mapel: kode => nama; guru: nomor guru (ptk.kode) => nama lengkap.
+ *
+ * Untuk cetak tegak (satu tabel seminggu):
+ * - tingkat: nama tingkat ("X") dan rombelnya, urut kolom; tanpa kolom
+ *   Pilihan.
+ * - minggu: per hari, baris pemisah (label dan pukul) atau jam (nomor
+ *   Romawi, pukul, dan petak PetakRoster). Isi pelajaran "D3" (kode huruf
+ *   cetak dan nomor guru), kelompok "PJOK 1 (7)" (nama kelompok dan nomor
+ *   guru), Kegiatan hanya kode hurufnya.
+ * - kodeMapel: kode huruf cetak => nama mapel.
+ * - keterangan: jenis petak berwarna yang ada (kelompok dan kegiatan) per
+ *   nomor tingkat, untuk keterangan di bawah tabel.
+ *
+ * @phpstan-import-type BarisPetak from PetakRoster
  */
 final readonly class IsiCetakRoster
 {
@@ -28,6 +41,10 @@ final readonly class IsiCetakRoster
      * @param  array<string, string>  $mapel
      * @param  array<string, string>  $guru
      * @param  array{tempat: string, tanggal: string, jabatan: string, nama: string, nip: ?string}  $tandaTangan
+     * @param  list<array{nama: string, rombel: list<string>}>  $tingkat
+     * @param  list<array{nama: string, baris: list<BarisPetak>}>  $minggu
+     * @param  array<string, string>  $kodeMapel
+     * @param  list<array{jenis: 'kelompok'|'kegiatan', tingkat: int}>  $keterangan
      */
     public function __construct(
         public array $kop,
@@ -38,5 +55,9 @@ final readonly class IsiCetakRoster
         public array $mapel,
         public array $guru,
         public array $tandaTangan,
+        public array $tingkat = [],
+        public array $minggu = [],
+        public array $kodeMapel = [],
+        public array $keterangan = [],
     ) {}
 }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Domains\Academic\Services;
 
+use App\Domains\Academic\Enums\JenisMapel;
 use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\EntriRoster;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
@@ -184,6 +185,72 @@ class DokumenRosterTest extends TestCase
         $this->assertSame('DRAF · belum diterbitkan', $isi->subjudul);
     }
 
+    /**
+     * Cetak tegak: setiap mapel dalam versi (pelajaran rombel dan kelompok)
+     * diberi kode huruf berurutan menurut urutan mapel yang diatur sekolah,
+     * yang tanpa urutan di belakang urut nama; sel berisi kode huruf dan
+     * nomor guru. Kelompok ditulis "nama (nomor guru)" di kolom rombel yang
+     * siswanya ikut kelompok. Kolom tanpa Pilihan, jam ke- Romawi, pemisah
+     * dengan label dan pukul terpisah.
+     */
+    public function test_cetak_tegak_kode_huruf_mengikuti_urutan_mapel_lalu_nama(): void
+    {
+        $pai = MataPelajaran::factory()->create(['kode' => 'PAI', 'nama' => 'Pendidikan Agama', 'urutan' => 1]);
+        $bin = MataPelajaran::factory()->create(['kode' => 'BIN', 'nama' => 'Bahasa Indonesia', 'urutan' => 3]);
+        $eng = MataPelajaran::factory()->create(['kode' => 'ENG', 'nama' => 'Bahasa Inggris']);
+        $versi = $this->versi(null, [
+            [Hari::Senin, 1, $this->penugasan($this->xa, $this->mtk, $this->hafida)],
+            [Hari::Senin, 2, $this->penugasan($this->xa, $bin, $this->hafida)],
+            [Hari::Senin, 2, $this->penugasan($this->xb, $pai, $this->sari)],
+            [Hari::Rabu, 1, $this->penugasan($this->xb, $eng, $this->hafida)],
+            [Hari::Selasa, 1, KelompokMapelPilihan::query()->where('nama', 'PJOK 1')->sole()],
+        ]);
+
+        $isi = app(DokumenRoster::class)->untuk($versi);
+
+        $this->assertSame([['nama' => 'X', 'rombel' => ['X-A', 'X-B']]], $isi->tingkat);
+        $this->assertSame(['A' => 'Pendidikan Agama', 'B' => 'Bahasa Indonesia', 'C' => 'Bahasa Inggris', 'D' => 'Matematika', 'E' => 'Pendidikan Jasmani'], $isi->kodeMapel);
+        $this->assertSame(['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'], array_column($isi->minggu, 'nama'));
+        $this->assertSame([
+            ['jenis' => 'pemisah', 'label' => 'Upacara', 'pukul' => '06.30–07.00'],
+            ['jenis' => 'jam', 'jam' => 'I', 'pukul' => '07.00–07.45', 'sel' => [$this->petak(0, ['D3']), $this->petak(1)]],
+            ['jenis' => 'jam', 'jam' => 'II', 'pukul' => '07.45–08.30', 'sel' => [$this->petak(0, ['B3']), $this->petak(1, ['A7'])]],
+            ['jenis' => 'pemisah', 'label' => 'Istirahat', 'pukul' => '08.30–08.45'],
+            ['jenis' => 'jam', 'jam' => 'III', 'pukul' => '08.45–09.30', 'sel' => [$this->petak(0), $this->petak(1)]],
+        ], $isi->minggu[0]['baris'] ?? null);
+        $this->assertSame([$this->petak(0, kelompok: ['PJOK 1 (7)'], mc: true), $this->petak(1)], $isi->minggu[1]['baris'][1]['sel'] ?? null);
+        $this->assertSame([$this->petak(0), $this->petak(1, ['C3'])], $isi->minggu[2]['baris'][1]['sel'] ?? null);
+        $this->assertSame([['jenis' => 'kelompok', 'tingkat' => 0]], $isi->keterangan);
+    }
+
+    /**
+     * Mapel berjenis Kegiatan tercetak sebagai kode hurufnya saja, tanpa
+     * nomor guru, dan sel yang sama di kolom bersebelahan dan jam berurutan
+     * digabung (aturan PetakRoster). Kegiatan yang berbagi sel dengan
+     * pelajaran lain (bentrok) tercetak biasa dengan nomor gurunya.
+     */
+    public function test_cetak_tegak_kegiatan_tanpa_nomor_guru_dan_digabung(): void
+    {
+        $p5 = MataPelajaran::factory()->create(['kode' => 'P5', 'nama' => 'Projek Penguatan Profil Pelajar Pancasila', 'jenis' => JenisMapel::Kegiatan, 'urutan' => 1]);
+        $p5a = $this->penugasan($this->xa, $p5, $this->sari);
+        $p5b = $this->penugasan($this->xb, $p5, $this->hafida);
+        $versi = $this->versi(null, [
+            [Hari::Rabu, 1, $p5a], [Hari::Rabu, 1, $p5b],
+            [Hari::Rabu, 2, $p5a], [Hari::Rabu, 2, $p5b],
+            [Hari::Rabu, 3, $p5a],
+            [Hari::Kamis, 1, $p5a], [Hari::Kamis, 1, $this->penugasan($this->xa, $this->mtk, $this->hafida)],
+        ]);
+
+        $isi = app(DokumenRoster::class)->untuk($versi);
+        $rabu = $isi->minggu[2]['baris'] ?? [];
+
+        $this->assertSame([$this->petak(0, kegiatan: 'A', lebar: 2, tinggi: 2)], $rabu[1]['sel'] ?? null);
+        $this->assertSame([], $rabu[2]['sel'] ?? null);
+        $this->assertSame([$this->petak(0, kegiatan: 'A'), $this->petak(1)], $rabu[4]['sel'] ?? null);
+        $this->assertSame([$this->petak(0, ['B3', 'A7']), $this->petak(1)], $isi->minggu[3]['baris'][1]['sel'] ?? null);
+        $this->assertSame([['jenis' => 'kegiatan', 'tingkat' => 0]], $isi->keterangan);
+    }
+
     public function test_guru_tanpa_kode_membuat_cetak_ditolak_dengan_namanya(): void
     {
         $versi = $this->versi(null, [
@@ -260,7 +327,11 @@ class DokumenRosterTest extends TestCase
 
     private function penugasan(Rombel $rombel, MataPelajaran $mapel, Ptk $ptk): PenugasanMengajar
     {
-        return PenugasanMengajar::factory()->create([
+        $ada = PenugasanMengajar::query()
+            ->where(['semester_id' => $this->ganjil->id, 'rombel_id' => $rombel->id, 'mata_pelajaran_id' => $mapel->id, 'ptk_id' => $ptk->id])
+            ->first();
+
+        return $ada ?? PenugasanMengajar::factory()->create([
             'semester_id' => $this->ganjil->id,
             'tahun_ajaran_id' => $this->ganjil->tahun_ajaran_id,
             'rombel_id' => $rombel->id,
@@ -268,6 +339,18 @@ class DokumenRosterTest extends TestCase
             'ptk_id' => $ptk->id,
             'jp' => 2,
         ]);
+    }
+
+    /**
+     * Petak satu kolom kelas X (tingkat 0).
+     *
+     * @param  list<string>  $pelajaran
+     * @param  list<string>  $kelompok
+     * @return array{kolom: int, lebar: int, tinggi: int, tingkat: int, pelajaran: list<string>, kelompok: list<string>, mc: bool, kegiatan: ?string}
+     */
+    private function petak(int $kolom, array $pelajaran = [], array $kelompok = [], bool $mc = false, ?string $kegiatan = null, int $lebar = 1, int $tinggi = 1): array
+    {
+        return ['kolom' => $kolom, 'lebar' => $lebar, 'tinggi' => $tinggi, 'tingkat' => 0, 'pelajaran' => $pelajaran, 'kelompok' => $kelompok, 'mc' => $mc, 'kegiatan' => $kegiatan];
     }
 
     /**

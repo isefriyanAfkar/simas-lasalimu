@@ -2,8 +2,10 @@
 
 namespace App\Domains\Academic\Services;
 
+use App\Domains\Academic\Enums\JenisMapel;
 use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\EntriRoster;
+use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Foundation\Enums\Hari;
@@ -31,6 +33,14 @@ use Illuminate\Support\Str;
  *   "PJOK 1·7" (nama kelompok dan nomor guru); sel rombel kosong yang
  *   siswanya sedang di kelompok ditandai moving class.
  * - Legenda: mapel dan guru yang dipakai versi itu, urut kode.
+ * - Cetak tegak (satu tabel seminggu): kolom rombel per tingkat tanpa
+ *   kolom Pilihan, jam ke- dalam angka Romawi, pemisah dengan label dan
+ *   pukul terpisah. Khusus cetakan, setiap mapel dalam versi diberi kode
+ *   huruf (A, B, ..., Z, AA) menurut urutan mapel yang diatur sekolah,
+ *   yang tanpa urutan di belakang urut nama; sel pelajaran "D3", kelompok
+ *   "PJOK 1 (7)" di kolom rombel yang siswanya ikut kelompok, Kegiatan
+ *   hanya kode hurufnya. Penempatan kelompok dan gabungan Kegiatan oleh
+ *   PetakRoster.
  * - Tanda tangan: kepala sekolah dari Pengaturan Sekolah (dicek aktif lewat
  *   CalonKepalaSekolah), tanggal hari ini menurut WaktuSekolah.
  *
@@ -47,6 +57,7 @@ class DokumenRoster
         private CalonKepalaSekolah $calonKepalaSekolah,
         private WaktuSekolah $waktuSekolah,
         private PengaturanSekolah $pengaturan,
+        private PetakRoster $petakRoster,
     ) {}
 
     public function untuk(VersiRoster $versi): IsiCetakRoster
@@ -54,22 +65,40 @@ class DokumenRoster
         $versi->loadMissing('semester.tahunAjaran');
         $roster = $this->jadwalPelajaran->versi($versi);
         [$mapel, $guru] = $this->legenda($roster);
+        [$hurufMapel, $kodeMapel] = $this->kodeHuruf($roster);
         $tandaTangan = $this->tandaTangan();
         $kolomKisi = $this->rosterService->kolomKisi($versi->semester);
+        $tingkatKolom = [];
+
+        foreach ($kolomKisi as $nomorTingkat => $satuTingkat) {
+            foreach ($satuTingkat['rombel'] as $rombel) {
+                $tingkatKolom[] = $nomorTingkat;
+            }
+        }
+
         $hari = [];
+        $minggu = [];
 
         foreach ($this->jamPelajaran->mingguanPada($this->rosterService->tanggalAcuanVersi($versi)) as $nilaiHari => $hariPelajaran) {
             $baris = [];
+            $barisTegak = [];
 
             foreach ($hariPelajaran->slot as $slot) {
                 $waktu = str_replace(':', '.', $slot->mulai).'–'.str_replace(':', '.', $slot->selesai);
 
-                $baris[] = $slot->jamKe === null
-                    ? ['jenis' => 'pemisah', 'teks' => "{$slot->jenis->label()} {$waktu}"]
-                    : ['jenis' => 'jam', 'jam' => (string) $slot->jamKe, 'waktu' => $waktu, 'sel' => $this->sel($roster, Hari::from($nilaiHari), $slot->jamKe, $kolomKisi)];
+                if ($slot->jamKe === null) {
+                    $baris[] = ['jenis' => 'pemisah', 'teks' => "{$slot->jenis->label()} {$waktu}"];
+                    $barisTegak[] = ['jenis' => 'pemisah', 'label' => $slot->jenis->label(), 'pukul' => $waktu];
+
+                    continue;
+                }
+
+                $baris[] = ['jenis' => 'jam', 'jam' => (string) $slot->jamKe, 'waktu' => $waktu, 'sel' => $this->sel($roster, Hari::from($nilaiHari), $slot->jamKe, $kolomKisi)];
+                $barisTegak[] = ['jenis' => 'jam', 'jam' => self::romawi($slot->jamKe), 'pukul' => $waktu, ...$this->selTegak($roster, Hari::from($nilaiHari), $slot->jamKe, $kolomKisi, $hurufMapel)];
             }
 
             $hari[] = ['nama' => Hari::from($nilaiHari)->label(), 'baris' => $baris];
+            $minggu[] = ['nama' => Hari::from($nilaiHari)->label(), 'baris' => $this->petakRoster->hari($tingkatKolom, $barisTegak)];
         }
 
         $semester = $versi->semester;
@@ -91,7 +120,151 @@ class DokumenRoster
             mapel: $mapel,
             guru: $guru,
             tandaTangan: $tandaTangan,
+            tingkat: array_map(fn (array $satu): array => [
+                'nama' => $satu['tingkat']->label(),
+                'rombel' => array_map(fn (Rombel $rombel): string => $rombel->nama, $satu['rombel']),
+            ], $kolomKisi),
+            minggu: $minggu,
+            kodeMapel: $kodeMapel,
+            keterangan: $this->keterangan($minggu),
         );
+    }
+
+    /**
+     * Isi satu jam untuk cetak tegak, urut kolom rombel: pelajaran "D3"
+     * (kode huruf dan nomor guru), Kegiatan hanya kode hurufnya kalau sel
+     * itu berisi satu mapel Kegiatan saja, mc kalau siswa rombel itu sedang
+     * di kelompok; lalu kelompok per nomor tingkat, "PJOK 1 (7)".
+     *
+     * @param  list<array{tingkat: Tingkat, rombel: list<Rombel>, pilihan: bool}>  $kolomKisi
+     * @param  array<int, string>  $hurufMapel  id mapel => kode huruf
+     * @return array{sel: list<array{pelajaran: list<string>, kegiatan: ?string, mc: bool}>, kelompok: array<int, list<string>>}
+     */
+    private function selTegak(RosterMingguan $roster, Hari $hari, int $jamKe, array $kolomKisi, array $hurufMapel): array
+    {
+        $sel = [];
+        $kelompok = [];
+
+        foreach ($kolomKisi as $nomorTingkat => $satuTingkat) {
+            foreach ($satuTingkat['rombel'] as $rombel) {
+                $entri = $roster->rombelDi($hari, $jamKe, (int) $rombel->getKey());
+                $mapel = array_values(array_filter(array_map(fn (EntriRoster $satu): ?MataPelajaran => $satu->penugasanMengajar?->mataPelajaran, $entri)));
+                $kegiatan = $mapel !== []
+                    && array_filter($mapel, fn (MataPelajaran $satu): bool => $satu->jenis !== JenisMapel::Kegiatan) === []
+                    && count(array_unique(array_map(fn (MataPelajaran $satu): int => (int) $satu->getKey(), $mapel))) === 1;
+
+                $sel[] = [
+                    'pelajaran' => $kegiatan ? [] : array_map(
+                        fn (EntriRoster $satu): string => ($hurufMapel[(int) $satu->penugasanMengajar?->mata_pelajaran_id] ?? '').$satu->penugasanMengajar?->ptk->kode,
+                        $entri,
+                    ),
+                    'kegiatan' => $kegiatan ? ($hurufMapel[(int) $mapel[0]->getKey()] ?? null) : null,
+                    'mc' => $roster->movingClass($hari, $jamKe, (int) $rombel->getKey()) !== [],
+                ];
+            }
+
+            $daftar = array_map(
+                fn (EntriRoster $satu): string => "{$satu->kelompokMapelPilihan?->nama} ({$satu->kelompokMapelPilihan?->ptk->kode})",
+                $roster->kelompokDi($hari, $jamKe, $satuTingkat['tingkat']),
+            );
+
+            if ($daftar !== []) {
+                $kelompok[$nomorTingkat] = $daftar;
+            }
+        }
+
+        return ['sel' => $sel, 'kelompok' => $kelompok];
+    }
+
+    /**
+     * Kode huruf cetak setiap mapel dalam versi itu (pelajaran rombel dan
+     * kelompok): A, B, ..., Z, AA, menurut urutan mapel yang diatur
+     * sekolah; mapel tanpa urutan di belakang, urut nama. Stabil dalam satu
+     * versi selama urutan mapel tidak diubah.
+     *
+     * @return array{0: array<int, string>, 1: array<string, string>} id mapel => huruf, dan huruf => nama
+     */
+    private function kodeHuruf(RosterMingguan $roster): array
+    {
+        $mapel = [];
+
+        foreach ($roster->semua() as $entri) {
+            $satu = ($entri->penugasanMengajar ?? $entri->kelompokMapelPilihan)?->mataPelajaran;
+
+            if ($satu !== null) {
+                $mapel[(int) $satu->getKey()] = $satu;
+            }
+        }
+
+        usort($mapel, fn (MataPelajaran $a, MataPelajaran $b): int => [$a->urutan === null, $a->urutan ?? 0, mb_strtolower($a->nama)] <=> [$b->urutan === null, $b->urutan ?? 0, mb_strtolower($b->nama)]);
+
+        $huruf = [];
+        $kode = [];
+
+        foreach ($mapel as $nomor => $satu) {
+            $huruf[(int) $satu->getKey()] = PetakRoster::huruf($nomor + 1);
+            $kode[PetakRoster::huruf($nomor + 1)] = $satu->nama;
+        }
+
+        return [$huruf, $kode];
+    }
+
+    /**
+     * Jenis petak berwarna yang ada, per nomor tingkat: kelompok (sel
+     * kelompok atau moving class) lebih dulu, lalu kegiatan.
+     *
+     * @param  list<array{nama: string, baris: list<array<string, mixed>>}>  $minggu
+     * @return list<array{jenis: 'kelompok'|'kegiatan', tingkat: int}>
+     */
+    private function keterangan(array $minggu): array
+    {
+        $ada = ['kelompok' => [], 'kegiatan' => []];
+
+        foreach ($minggu as $hari) {
+            foreach ($hari['baris'] as $baris) {
+                /** @var list<array{tingkat: int, kelompok: list<string>, mc: bool, kegiatan: ?string}> $sel */
+                $sel = $baris['sel'] ?? [];
+
+                foreach ($sel as $satu) {
+                    if ($satu['kelompok'] !== [] || $satu['mc']) {
+                        $ada['kelompok'][$satu['tingkat']] = true;
+                    }
+
+                    if ($satu['kegiatan'] !== null) {
+                        $ada['kegiatan'][$satu['tingkat']] = true;
+                    }
+                }
+            }
+        }
+
+        $keterangan = [];
+
+        foreach ($ada as $jenis => $tingkat) {
+            ksort($tingkat);
+
+            foreach (array_keys($tingkat) as $nomor) {
+                $keterangan[] = ['jenis' => $jenis, 'tingkat' => $nomor];
+            }
+        }
+
+        return $keterangan;
+    }
+
+    /**
+     * Nomor jam ke- dalam angka Romawi, seperti roster kertas sekolah.
+     */
+    private static function romawi(int $angka): string
+    {
+        $hasil = '';
+
+        foreach (['M' => 1000, 'CM' => 900, 'D' => 500, 'CD' => 400, 'C' => 100, 'XC' => 90, 'L' => 50, 'XL' => 40, 'X' => 10, 'IX' => 9, 'V' => 5, 'IV' => 4, 'I' => 1] as $lambang => $nilai) {
+            while ($angka >= $nilai) {
+                $hasil .= $lambang;
+                $angka -= $nilai;
+            }
+        }
+
+        return $hasil;
     }
 
     /**
