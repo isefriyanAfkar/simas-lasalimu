@@ -7,13 +7,27 @@ use App\Domains\Foundation\Enums\ZonaWaktu;
 use Spatie\LaravelSettings\Settings;
 
 /**
- * School identity. Written only through PengaturanSekolahService.
- * Every property but zona_waktu is null until the settings are saved for
- * the first time; zona_waktu starts as WITA and is applied as the
- * application's time zone at boot (PengaturanSekolahService::terapkanZonaWaktu).
+ * Identitas sekolah dan pengaturan cetak. Hanya ditulis lewat
+ * PengaturanSekolahService.
  *
- * A property docblock would stop spatie/laravel-settings from casting by the
- * property type (it reads only the docblock's @var), so notes go here.
+ * - zona_waktu bawaannya WITA dan diterapkan sebagai zona waktu aplikasi
+ *   saat boot (PengaturanSekolahService::terapkanZonaWaktu).
+ * - Isian lain null sampai pengaturan disimpan pertama kali; kop_instansi
+ *   bawaannya daftar kosong.
+ * - logo dan logo_instansi: path di disk public, masing-masing di
+ *   foldernya sendiri (PengaturanSekolahService::LOGO_DIRECTORY dan
+ *   LOGO_INSTANSI_DIRECTORY). Logo instansi tampil di kiri kop cetak.
+ * - kepala_sekolah_ptk_id: PTK aktif yang menandatangani dokumen cetak;
+ *   nama bergelar dan NIP dibaca lewat Ptk. Ini sementara: kelak diganti
+ *   riwayat jabatan di langkah verifikasi dokumen.
+ * - tempat_tanda_tangan: kota di atas tanda tangan ("Lasalimu, 7 Desember
+ *   2026").
+ * - kop_instansi: baris kop di atas nama sekolah, urut dari atas
+ *   ("PEMERINTAH PROVINSI ...", "DINAS PENDIDIKAN ...").
+ *
+ * Docblock pada properti akan membuat spatie/laravel-settings berhenti
+ * meng-cast menurut tipe properti (yang dibaca hanya @var di docblock),
+ * jadi catatan ditulis di sini.
  */
 class PengaturanSekolah extends Settings
 {
@@ -31,10 +45,15 @@ class PengaturanSekolah extends Settings
 
     public ?string $email;
 
-    /**
-     * Path of the logo on the public disk.
-     */
     public ?string $logo;
+
+    public ?int $kepala_sekolah_ptk_id;
+
+    public ?string $tempat_tanda_tangan;
+
+    public array $kop_instansi;
+
+    public ?string $logo_instansi;
 
     public static function group(): string
     {

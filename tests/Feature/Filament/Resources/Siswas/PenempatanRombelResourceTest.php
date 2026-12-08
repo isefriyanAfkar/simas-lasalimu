@@ -16,6 +16,7 @@ use App\Filament\Resources\Rombels\Pages\EditRombel;
 use App\Filament\Resources\Rombels\Pages\ListRombels;
 use App\Filament\Resources\Rombels\RelationManagers\AnggotaRelationManager;
 use App\Filament\Resources\Siswas\Pages\ListSiswas;
+use App\Filament\Support\PesanPilihan;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -167,6 +168,33 @@ class PenempatanRombelResourceTest extends TestCase
             ->assertNotified('Penempatan Budi di X-1 dihapus');
 
         $this->assertSame(0, PenempatanRombel::query()->count());
+    }
+
+    /**
+     * penempatan_id milik siswa lain dikirim lewat state form yang
+     * dimanipulasi: Select Penempatan menolaknya lebih dulu dengan pesan
+     * bawaan (PesanPilihan::BAWAAN), tanpa notifikasi apa pun, dan
+     * penempatan siswa lain tetap ada. Pemeriksaan kepemilikan di
+     * PenempatanRombelService::hapusDariSiswa diuji di tingkat Service.
+     */
+    public function test_penempatan_siswa_lain_lewat_state_form_yang_dimanipulasi_ditolak(): void
+    {
+        $x1 = $this->rombel(Tingkat::X, 1);
+        $budi = $this->siswa('Budi');
+        $ani = $this->siswa('Ani');
+        PenempatanRombel::factory()->for($budi)->for($x1)->create();
+        $milikAni = PenempatanRombel::factory()->for($ani)->for($x1)->create();
+
+        $halaman = Livewire::test(ListSiswas::class)
+            ->mountAction(TestAction::make('hapusPenempatan')->table($budi))
+            ->set('mountedActions.0.data.penempatan_id', $milikAni->id)
+            ->callMountedAction()
+            ->assertNotNotified();
+
+        $this->assertSame([PesanPilihan::BAWAAN], $halaman->errors()->get('mountedActions.0.data.penempatan_id'));
+
+        $this->assertTrue(PenempatanRombel::query()->whereKey($milikAni->id)->exists());
+        $this->assertSame(2, PenempatanRombel::query()->count());
     }
 
     public function test_a_student_who_left_has_no_placement_actions(): void

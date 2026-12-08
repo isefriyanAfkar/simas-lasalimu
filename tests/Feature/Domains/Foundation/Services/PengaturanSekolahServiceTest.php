@@ -6,6 +6,8 @@ use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
+use App\Domains\People\Enums\StatusPtk;
+use App\Domains\People\Models\Ptk;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -246,6 +248,99 @@ class PengaturanSekolahServiceTest extends TestCase
         $this->assertNull($this->freshSettings()->logo);
     }
 
+    /**
+     * Pengaturan cetak: kepala sekolah (PTK aktif), tempat tanda tangan,
+     * baris kop (baris kosong dibuang, spasi tepi dipangkas), dan logo
+     * instansi, disimpan dan dicatat seperti isian lain.
+     */
+    public function test_pengaturan_cetak_tersimpan_dan_dicatat(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('logo-instansi/pemda.png', 'pemda');
+        $superAdmin = User::factory()->superAdmin()->create();
+        $kepala = $this->ptk('Hafida', StatusPtk::Aktif);
+
+        $this->service()->simpan($superAdmin, [
+            ...$this->validData(),
+            'kepala_sekolah_ptk_id' => $kepala->id,
+            'tempat_tanda_tangan' => 'Lasalimu',
+            'kop_instansi' => ['  PEMERINTAH PROVINSI SULAWESI TENGGARA ', '', 'DINAS PENDIDIKAN DAN KEBUDAYAAN'],
+            'logo_instansi' => 'logo-instansi/pemda.png',
+        ]);
+
+        $settings = $this->freshSettings();
+        $this->assertSame($kepala->id, $settings->kepala_sekolah_ptk_id);
+        $this->assertSame('Lasalimu', $settings->tempat_tanda_tangan);
+        $this->assertSame(['PEMERINTAH PROVINSI SULAWESI TENGGARA', 'DINAS PENDIDIKAN DAN KEBUDAYAAN'], $settings->kop_instansi);
+        $this->assertSame('logo-instansi/pemda.png', $settings->logo_instansi);
+        $perubahan = Activity::query()->where('event', 'pengaturan_sekolah_diubah')->sole()->attribute_changes['attributes'];
+        $this->assertSame([$kepala->id, 'Lasalimu', ['PEMERINTAH PROVINSI SULAWESI TENGGARA', 'DINAS PENDIDIKAN DAN KEBUDAYAAN'], 'logo-instansi/pemda.png'], [
+            $perubahan['kepala_sekolah_ptk_id'], $perubahan['tempat_tanda_tangan'], $perubahan['kop_instansi'], $perubahan['logo_instansi'],
+        ]);
+    }
+
+    public function test_kepala_sekolah_harus_ptk_aktif(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $pensiun = $this->ptk('Darto', StatusPtk::Pensiun);
+
+        foreach ([$pensiun->id, 999999, 'abc'] as $id) {
+            try {
+                $this->service()->simpan($superAdmin, [...$this->validData(), 'kepala_sekolah_ptk_id' => $id]);
+                $this->fail("Kepala sekolah {$id} diterima.");
+            } catch (ValidationException $exception) {
+                $this->assertSame(['Kepala sekolah harus guru atau staf yang berstatus aktif.'], $exception->errors()['kepala_sekolah_ptk_id']);
+            }
+        }
+
+        $this->assertNull($this->freshSettings()->kepala_sekolah_ptk_id);
+    }
+
+    public function test_kop_paling_banyak_lima_baris_masing_masing_150_huruf(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+
+        $this->assertValidationError('kop_instansi', fn () => $this->service()->simpan($superAdmin, [...$this->validData(), 'kop_instansi' => ['A', 'B', 'C', 'D', 'E', 'F']]));
+        $this->assertValidationError('kop_instansi.0', fn () => $this->service()->simpan($superAdmin, [...$this->validData(), 'kop_instansi' => [str_repeat('A', 151)]]));
+        $this->assertValidationError('kop_instansi', fn () => $this->service()->simpan($superAdmin, [...$this->validData(), 'kop_instansi' => 'bukan daftar']));
+        $this->assertSame([], $this->freshSettings()->kop_instansi);
+    }
+
+    /**
+     * Logo instansi mengikuti aturan logo sekolah, di foldernya sendiri:
+     * path harus di logo-instansi dan ada di disk; logo lama dihapus sesudah
+     * commit, dan hanya kalau ada di folder itu.
+     */
+    public function test_logo_instansi_divalidasi_dan_yang_lama_dihapus_dari_foldernya_saja(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('logo-instansi/lama.png', 'lama');
+        Storage::disk('public')->put('logo-instansi/baru.png', 'baru');
+        Storage::disk('public')->put('logo-sekolah/sekolah.png', 'sekolah');
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'logo_instansi' => 'logo-instansi/lama.png']);
+
+        foreach (['logo-sekolah/sekolah.png', 'logo-instansi/tidak-ada.png', 'logo-instansi/../logo-sekolah/sekolah.png'] as $path) {
+            $this->assertValidationError('logo_instansi', fn () => $this->service()->simpan($superAdmin, [...$this->validData(), 'logo_instansi' => $path]));
+        }
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'logo_instansi' => 'logo-instansi/baru.png']);
+
+        Storage::disk('public')->assertMissing('logo-instansi/lama.png');
+        Storage::disk('public')->assertExists('logo-instansi/baru.png');
+        Storage::disk('public')->assertExists('logo-sekolah/sekolah.png');
+        $this->assertSame('logo-instansi/baru.png', $this->freshSettings()->logo_instansi);
+    }
+
+    public function test_pilihan_kepala_sekolah_hanya_ptk_aktif_urut_nama_bergelar(): void
+    {
+        $sari = $this->ptk('Sari', StatusPtk::Aktif);
+        $hafida = $this->ptk('Hafida', StatusPtk::Aktif, ['gelar_depan' => 'Dra.', 'gelar_belakang' => 'S.Pd.']);
+        $this->ptk('Darto', StatusPtk::Pensiun);
+
+        $this->assertSame([$hafida->id => 'Dra. Hafida, S.Pd.', $sari->id => 'Sari'], $this->service()->opsiKepalaSekolah());
+    }
+
     public function test_panel_name_is_null_before_the_settings_are_first_saved(): void
     {
         $this->assertNull($this->service()->namaPanel());
@@ -310,6 +405,20 @@ class PengaturanSekolahServiceTest extends TestCase
     /**
      * @return array<string, string>
      */
+    /**
+     * @param  array<string, mixed>  $atribut
+     */
+    private function ptk(string $nama, StatusPtk $status, array $atribut = []): Ptk
+    {
+        return Ptk::factory()->for(User::factory()->state(['name' => $nama]))->create([
+            'status' => $status,
+            'tanggal_keluar' => $status === StatusPtk::Aktif ? null : '2026-11-02',
+            'gelar_depan' => null,
+            'gelar_belakang' => null,
+            ...$atribut,
+        ]);
+    }
+
     private function validData(): array
     {
         return [

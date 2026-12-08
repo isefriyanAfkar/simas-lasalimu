@@ -10,10 +10,12 @@ use App\Domains\Foundation\Settings\PengaturanSekolah;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\SettingsPage;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Facades\FilamentView;
@@ -22,10 +24,12 @@ use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
 /**
- * School settings, super_admin only. Saving goes through
- * PengaturanSekolahService instead of the plugin's direct fill()->save().
- * Excluded from Shield in config/filament-shield.php, so no grantable
- * permission is generated for it.
+ * Pengaturan sekolah dan pengaturan cetak (kepala sekolah, tempat tanda
+ * tangan, baris kop, logo instansi), hanya super_admin. Simpan lewat
+ * PengaturanSekolahService, bukan fill()->save() bawaan plugin; pilihan
+ * kepala sekolah lewat PengaturanSekolahService::opsiKepalaSekolah.
+ * Dikecualikan dari Shield di config/filament-shield.php, jadi tidak ada
+ * izin yang bisa diberikan untuknya.
  */
 class KelolaPengaturanSekolah extends SettingsPage
 {
@@ -93,6 +97,37 @@ class KelolaPengaturanSekolah extends SettingsPage
                     ->directory(PengaturanSekolahService::LOGO_DIRECTORY)
                     ->visibility('public')
                     ->helperText('PNG, JPG, atau WebP, maksimal 1 MB.'),
+                Section::make('Cetak')
+                    ->description('Dipakai pada dokumen cetak seperti roster: kop, tempat, dan tanda tangan kepala sekolah.')
+                    ->columnSpanFull()
+                    ->columns(2)
+                    ->schema([
+                        Select::make('kepala_sekolah_ptk_id')
+                            ->label('Kepala sekolah')
+                            ->options(fn (): array => app(PengaturanSekolahService::class)->opsiKepalaSekolah())
+                            ->searchable()
+                            ->helperText('Nama bergelar dan NIP diambil dari data guru dan staf.'),
+                        TextInput::make('tempat_tanda_tangan')
+                            ->label('Tempat tanda tangan')
+                            ->placeholder('Lasalimu')
+                            ->maxLength(100),
+                        Repeater::make('kop_instansi')
+                            ->label('Baris kop instansi')
+                            ->simple(TextInput::make('baris')->maxLength(150)->required())
+                            ->defaultItems(0)
+                            ->maxItems(PengaturanSekolahService::BARIS_KOP_MAKS)
+                            ->addActionLabel('Tambah baris')
+                            ->helperText('Di atas nama sekolah, urut dari atas. Contoh: PEMERINTAH PROVINSI ..., DINAS PENDIDIKAN ....'),
+                        FileUpload::make('logo_instansi')
+                            ->label('Logo instansi')
+                            ->image()
+                            ->acceptedFileTypes(['image/png', 'image/jpeg', 'image/webp'])
+                            ->maxSize(1024)
+                            ->disk(PengaturanSekolahService::LOGO_DISK)
+                            ->directory(PengaturanSekolahService::LOGO_INSTANSI_DIRECTORY)
+                            ->visibility('public')
+                            ->helperText('Opsional, tampil di kiri kop; logo sekolah di kanan. PNG, JPG, atau WebP, maksimal 1 MB.'),
+                    ]),
             ]);
     }
 

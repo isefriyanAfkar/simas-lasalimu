@@ -7,6 +7,8 @@ use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Enums\ZonaWaktu;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
+use App\Domains\People\Enums\StatusPtk;
+use App\Domains\People\Models\Ptk;
 use BackedEnum;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -19,27 +21,33 @@ use Illuminate\Validation\ValidationException;
 use Spatie\LaravelSettings\Exceptions\MissingSettings;
 
 /**
- * The only place that writes the school settings.
+ * Satu-satunya penulis pengaturan sekolah (identitas dan pengaturan cetak).
  *
- * Rules:
- * - only a super_admin may save them
- * - nama_sekolah is required when saving; npsn, when filled, is exactly 8 digits
- * - zona_waktu is WIB, WITA or WIT (ZonaWaktu); a save without it keeps the
- *   stored zone. After the commit the zone becomes the application's time
- *   zone (terapkanZonaWaktu), as it does at every boot. Times stored earlier
- *   as TIMESTAMP or DATETIME are not converted: after a zone change they
- *   show as they were written
- * - every change is logged (log "pengaturan") with old and new values, in the
- *   same transaction as the save
- * - a logo path is accepted only if it is the current one, or lies inside
- *   LOGO_DIRECTORY and exists on the disk
- * - a replaced or removed logo file is deleted, but only after the transaction
- *   commits, so a failed save never loses the current logo; only files inside
- *   LOGO_DIRECTORY are ever deleted
+ * Aturan:
+ * - hanya super_admin yang boleh menyimpan;
+ * - nama_sekolah wajib; npsn, kalau diisi, tepat 8 digit;
+ * - zona_waktu WIB, WITA, atau WIT (ZonaWaktu); simpan tanpa zona_waktu
+ *   mempertahankan zona tersimpan. Sesudah commit zona itu menjadi zona
+ *   waktu aplikasi (terapkanZonaWaktu), seperti saat boot. Waktu yang sudah
+ *   tersimpan sebagai TIMESTAMP atau DATETIME tidak dikonversi;
+ * - kepala_sekolah_ptk_id, kalau diisi, harus PTK berstatus aktif
+ *   (pilihannya lewat opsiKepalaSekolah). Ini sementara sampai ada riwayat
+ *   jabatan di langkah verifikasi dokumen;
+ * - tempat_tanda_tangan paling banyak 100 huruf;
+ * - kop_instansi daftar baris: spasi tepi dipangkas, baris kosong dibuang,
+ *   lalu paling banyak 5 baris dan 150 huruf per baris;
+ * - setiap perubahan dicatat (log "pengaturan") dengan nilai lama dan baru,
+ *   di transaksi yang sama;
+ * - path logo dan logo_instansi diterima hanya kalau sama dengan yang
+ *   tersimpan, atau berada di folder masing-masing (LOGO_DIRECTORY,
+ *   LOGO_INSTANSI_DIRECTORY) dan filenya ada di disk;
+ * - logo yang diganti atau dihapus dibuang filenya sesudah transaksi
+ *   commit, jadi simpan yang gagal tidak menghilangkan logo; yang dihapus
+ *   hanya file di folder logo itu sendiri.
  *
- * Reading for the panel (namaPanel, urlLogo) never throws: before the settings
- * table exists, for example during the first `php artisan migrate` on a new
- * server, they return null and the panel falls back to APP_NAME and no logo.
+ * Pembacaan untuk panel (namaPanel, urlLogo) tidak pernah melempar: sebelum
+ * tabel pengaturan ada, misalnya saat `php artisan migrate` pertama di
+ * server baru, hasilnya null dan panel memakai APP_NAME tanpa logo.
  */
 class PengaturanSekolahService
 {
@@ -47,12 +55,26 @@ class PengaturanSekolahService
 
     public const string LOGO_DIRECTORY = 'logo-sekolah';
 
+    public const string LOGO_INSTANSI_DIRECTORY = 'logo-instansi';
+
+    public const int BARIS_KOP_MAKS = 5;
+
     private const string LOG_NAME = 'pengaturan';
 
     /**
      * @var list<string>
      */
-    private const array FIELDS = ['nama_sekolah', 'npsn', 'jenjang', 'alamat', 'telepon', 'email', 'logo', 'zona_waktu'];
+    private const array FIELDS = [
+        'nama_sekolah', 'npsn', 'jenjang', 'alamat', 'telepon', 'email', 'logo', 'zona_waktu',
+        'kepala_sekolah_ptk_id', 'tempat_tanda_tangan', 'kop_instansi', 'logo_instansi',
+    ];
+
+    /**
+     * Folder milik setiap isian logo.
+     *
+     * @var array<string, string>
+     */
+    private const array FOLDER_LOGO = ['logo' => self::LOGO_DIRECTORY, 'logo_instansi' => self::LOGO_INSTANSI_DIRECTORY];
 
     /**
      * @param  array<string, mixed>  $data
@@ -66,7 +88,7 @@ class PengaturanSekolahService
             throw new AuthorizationException('Hanya super admin yang boleh mengubah pengaturan sekolah.');
         }
 
-        $validated = $this->validate($data, $this->settings()->logo);
+        $validated = $this->validate($data, $this->settings());
 
         return DB::transaction(function () use ($pelaku, $validated): PengaturanSekolah {
             $settings = $this->settings();
@@ -91,14 +113,33 @@ class PengaturanSekolahService
                     ->log(AksiPengaturan::SekolahDiubah->label());
             }
 
-            $oldLogo = $before['logo'];
+            foreach (self::FOLDER_LOGO as $field => $folder) {
+                $oldLogo = $before[$field];
 
-            if ($oldLogo !== null && $oldLogo !== $after['logo'] && $this->isInLogoDirectory((string) $oldLogo)) {
-                DB::afterCommit(fn () => Storage::disk(self::LOGO_DISK)->delete($oldLogo));
+                if (is_string($oldLogo) && $oldLogo !== $after[$field] && $this->isInLogoDirectory($oldLogo, $folder)) {
+                    DB::afterCommit(fn () => Storage::disk(self::LOGO_DISK)->delete($oldLogo));
+                }
             }
 
             return $settings;
         });
+    }
+
+    /**
+     * Kepala sekolah yang boleh dipilih: guru dan staf berstatus aktif, urut
+     * nama, sebagai id => nama lengkap bergelar.
+     *
+     * @return array<int, string>
+     */
+    public function opsiKepalaSekolah(): array
+    {
+        return Ptk::query()
+            ->with('user')
+            ->where('status', StatusPtk::Aktif->value)
+            ->get()
+            ->sortBy(fn (Ptk $ptk): string => $ptk->user->name)
+            ->mapWithKeys(fn (Ptk $ptk): array => [(int) $ptk->getKey() => $ptk->nama_lengkap])
+            ->all();
     }
 
     /**
@@ -136,14 +177,24 @@ class PengaturanSekolahService
     }
 
     /**
+     * Memeriksa isian; kop_instansi dipangkas dan baris kosongnya dibuang
+     * sebelum diperiksa.
+     *
      * @param  array<string, mixed>  $data
-     * @return array{nama_sekolah: string, npsn: ?string, jenjang: ?string, alamat: ?string, telepon: ?string, email: ?string, logo: ?string, zona_waktu: ?string}
+     * @return array{nama_sekolah: string, npsn: ?string, jenjang: ?string, alamat: ?string, telepon: ?string, email: ?string, logo: ?string, zona_waktu: ?string, kepala_sekolah_ptk_id: ?int, tempat_tanda_tangan: ?string, kop_instansi: list<string>, logo_instansi: ?string}
      */
-    private function validate(array $data, ?string $currentLogo): array
+    private function validate(array $data, PengaturanSekolah $current): array
     {
         $data = array_intersect_key($data, array_flip(self::FIELDS));
 
-        /** @var array{nama_sekolah: string, npsn?: ?string, jenjang?: ?string, alamat?: ?string, telepon?: ?string, email?: ?string, logo?: ?string, zona_waktu?: string} $validated */
+        if (is_array($data['kop_instansi'] ?? null)) {
+            $data['kop_instansi'] = array_values(array_filter(
+                array_map(fn (mixed $baris): mixed => is_string($baris) ? trim($baris) : $baris, $data['kop_instansi']),
+                fn (mixed $baris): bool => $baris !== '' && $baris !== null,
+            ));
+        }
+
+        /** @var array{nama_sekolah: string, npsn?: ?string, jenjang?: ?string, alamat?: ?string, telepon?: ?string, email?: ?string, logo?: ?string, zona_waktu?: string, kepala_sekolah_ptk_id?: mixed, tempat_tanda_tangan?: ?string, kop_instansi?: ?list<string>, logo_instansi?: ?string} $validated */
         $validated = Validator::make($data, [
             'zona_waktu' => ['sometimes', 'required', 'string', Rule::enum(ZonaWaktu::class)],
             'nama_sekolah' => ['required', 'string', 'max:255'],
@@ -152,16 +203,30 @@ class PengaturanSekolahService
             'alamat' => ['nullable', 'string', 'max:1000'],
             'telepon' => ['nullable', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:255'],
-            'logo' => ['nullable', 'string', 'max:255', function (string $attribute, mixed $value, Closure $fail) use ($currentLogo): void {
-                if ($value !== $currentLogo && ! $this->isStoredLogo((string) $value)) {
-                    $fail('Logo tidak valid.');
+            'logo' => ['nullable', 'string', 'max:255', $this->aturanLogo($current->logo, self::LOGO_DIRECTORY, 'Logo tidak valid.')],
+            'logo_instansi' => ['nullable', 'string', 'max:255', $this->aturanLogo($current->logo_instansi, self::LOGO_INSTANSI_DIRECTORY, 'Logo instansi tidak valid.')],
+            'kepala_sekolah_ptk_id' => ['nullable', function (string $attribute, mixed $value, Closure $fail): void {
+                $aktif = (is_int($value) || (is_string($value) && ctype_digit($value)))
+                    && Ptk::query()->whereKey((int) $value)->where('status', StatusPtk::Aktif->value)->exists();
+
+                if (! $aktif) {
+                    $fail('Kepala sekolah harus guru atau staf yang berstatus aktif.');
                 }
             }],
+            'tempat_tanda_tangan' => ['nullable', 'string', 'max:100'],
+            'kop_instansi' => ['nullable', 'array', 'list', 'max:'.self::BARIS_KOP_MAKS],
+            'kop_instansi.*' => ['string', 'max:150'],
         ], [
             'npsn.regex' => 'NPSN harus terdiri dari tepat 8 digit angka.',
+            'kop_instansi.array' => 'Kop harus berupa daftar baris.',
+            'kop_instansi.list' => 'Kop harus berupa daftar baris.',
+            'kop_instansi.max' => 'Kop paling banyak '.self::BARIS_KOP_MAKS.' baris.',
+            'kop_instansi.*.string' => 'Setiap baris kop harus berupa teks.',
+            'kop_instansi.*.max' => 'Setiap baris kop paling banyak 150 huruf.',
         ], [
             'nama_sekolah' => 'nama sekolah',
             'npsn' => 'NPSN',
+            'tempat_tanda_tangan' => 'tempat tanda tangan',
         ])->validate();
 
         return [
@@ -173,22 +238,30 @@ class PengaturanSekolahService
             'email' => $validated['email'] ?? null,
             'logo' => $validated['logo'] ?? null,
             'zona_waktu' => $validated['zona_waktu'] ?? null,
+            'kepala_sekolah_ptk_id' => isset($validated['kepala_sekolah_ptk_id']) ? (int) $validated['kepala_sekolah_ptk_id'] : null,
+            'tempat_tanda_tangan' => $validated['tempat_tanda_tangan'] ?? null,
+            'kop_instansi' => $validated['kop_instansi'] ?? [],
+            'logo_instansi' => $validated['logo_instansi'] ?? null,
         ];
     }
 
     /**
-     * A logo path from the form is trusted only if it points into this
-     * service's own folder and the file exists. Livewire state can be
-     * tampered with, so the form's FileUpload is not proof of an upload.
+     * Aturan path logo: sama dengan yang tersimpan, atau ada di $folder dan
+     * filenya ada di disk. State Livewire bisa dimanipulasi, jadi FileUpload
+     * di form bukan bukti unggahan.
      */
-    private function isStoredLogo(string $path): bool
+    private function aturanLogo(?string $tersimpan, string $folder, string $pesan): Closure
     {
-        return $this->isInLogoDirectory($path) && Storage::disk(self::LOGO_DISK)->exists($path);
+        return function (string $attribute, mixed $value, Closure $fail) use ($tersimpan, $folder, $pesan): void {
+            if ($value !== $tersimpan && ! ($this->isInLogoDirectory((string) $value, $folder) && Storage::disk(self::LOGO_DISK)->exists((string) $value))) {
+                $fail($pesan);
+            }
+        };
     }
 
-    private function isInLogoDirectory(string $path): bool
+    private function isInLogoDirectory(string $path, string $folder): bool
     {
-        return str_starts_with($path, self::LOGO_DIRECTORY.'/')
+        return str_starts_with($path, $folder.'/')
             && ! str_contains($path, '..')
             && ! str_contains($path, '\\');
     }
@@ -196,7 +269,7 @@ class PengaturanSekolahService
     /**
      * Plain values (enums as their value) for comparing and logging.
      *
-     * @return array<string, scalar|null>
+     * @return array<string, scalar|list<string>|null>
      */
     private function snapshot(PengaturanSekolah $settings): array
     {

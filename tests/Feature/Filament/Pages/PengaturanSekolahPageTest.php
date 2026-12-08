@@ -5,9 +5,12 @@ namespace Tests\Feature\Filament\Pages;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
+use App\Domains\People\Enums\StatusPtk;
+use App\Domains\People\Models\Ptk;
 use App\Filament\Pages\KelolaPengaturanSekolah;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -129,6 +132,45 @@ class PengaturanSekolahPageTest extends TestCase
         app()->forgetInstance(PengaturanSekolah::class);
         $this->assertNull(app(PengaturanSekolah::class)->logo);
         Storage::disk('public')->assertExists('lain/rahasia.pdf');
+    }
+
+    public function test_form_menyimpan_pengaturan_cetak_dengan_pilihan_kepala_sekolah_dari_service(): void
+    {
+        $this->actingAs(User::factory()->superAdmin()->create());
+        $hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create(['gelar_depan' => null, 'gelar_belakang' => null]);
+        Ptk::factory()->for(User::factory()->state(['name' => 'Darto']))->create(['status' => StatusPtk::Pensiun, 'tanggal_keluar' => '2026-11-02']);
+
+        Livewire::test(KelolaPengaturanSekolah::class)
+            ->assertFormFieldExists('kepala_sekolah_ptk_id', fn (Select $field): bool => $field->getOptions() === [$hafida->id => 'Hafida'])
+            ->fillForm([
+                'nama_sekolah' => 'SMA Negeri 1 Lasalimu',
+                'kepala_sekolah_ptk_id' => $hafida->id,
+                'tempat_tanda_tangan' => 'Lasalimu',
+                'kop_instansi' => [['baris' => 'PEMERINTAH PROVINSI SULAWESI TENGGARA'], ['baris' => 'DINAS PENDIDIKAN DAN KEBUDAYAAN']],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        app()->forgetInstance(PengaturanSekolah::class);
+        $pengaturan = app(PengaturanSekolah::class);
+        $this->assertSame([$hafida->id, 'Lasalimu', ['PEMERINTAH PROVINSI SULAWESI TENGGARA', 'DINAS PENDIDIKAN DAN KEBUDAYAAN']], [
+            $pengaturan->kepala_sekolah_ptk_id, $pengaturan->tempat_tanda_tangan, $pengaturan->kop_instansi,
+        ]);
+    }
+
+    public function test_kepala_sekolah_yang_tidak_aktif_lewat_state_form_ditolak(): void
+    {
+        $this->actingAs(User::factory()->superAdmin()->create());
+        $darto = Ptk::factory()->for(User::factory()->state(['name' => 'Darto']))->create(['status' => StatusPtk::Pensiun, 'tanggal_keluar' => '2026-11-02']);
+
+        Livewire::test(KelolaPengaturanSekolah::class)
+            ->set('data.nama_sekolah', 'SMA Negeri 1 Lasalimu')
+            ->set('data.kepala_sekolah_ptk_id', $darto->id)
+            ->call('save')
+            ->assertHasFormErrors(['kepala_sekolah_ptk_id']);
+
+        app()->forgetInstance(PengaturanSekolah::class);
+        $this->assertNull(app(PengaturanSekolah::class)->kepala_sekolah_ptk_id);
     }
 
     public function test_saving_the_form_stores_the_settings_and_logs_the_change(): void
