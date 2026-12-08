@@ -69,6 +69,23 @@ class PenugasanMengajarServiceTest extends TestCase
         $this->hafida = $this->guru('Hafida');
     }
 
+    /**
+     * Rombel yang boleh dipilih: rombel tahun ajaran semester itu, urut
+     * tampilan; semester yang tidak ada memberi daftar kosong.
+     */
+    public function test_opsi_rombel_hanya_rombel_tahun_ajaran_semester_itu(): void
+    {
+        $xb = app(RombelService::class)->create(['tahun_ajaran_id' => $this->ganjil->tahun_ajaran_id, 'tingkat' => 10, 'penanda' => 'B']);
+        $xia = app(RombelService::class)->create(['tahun_ajaran_id' => $this->ganjil->tahun_ajaran_id, 'tingkat' => 11, 'penanda' => 'A']);
+        $lain = $this->tahunAjaran('2027/2028');
+        app(RombelService::class)->create(['tahun_ajaran_id' => $lain->id, 'tingkat' => 10, 'penanda' => 'C']);
+
+        $this->assertSame([$this->xa->id => 'X-A', $xb->id => 'X-B', $xia->id => 'XI-A'], $this->service()->opsiRombel($this->genap->id));
+        $this->assertSame([], $this->service()->opsiRombel(null));
+        $this->assertSame([], $this->service()->opsiRombel('bukan angka'));
+        $this->assertSame([], $this->service()->opsiRombel(999999));
+    }
+
     public function test_opsi_mapel_hanya_mapel_aktif_yang_bukan_pilihan(): void
     {
         MataPelajaran::factory()->create(['kode' => 'BIN', 'nama' => 'Bahasa Indonesia']);

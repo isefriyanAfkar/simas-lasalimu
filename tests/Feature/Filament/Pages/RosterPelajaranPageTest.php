@@ -9,6 +9,7 @@ use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\VersiRoster;
+use App\Domains\Academic\Services\PdfRoster;
 use App\Domains\Academic\Services\PolaJamService;
 use App\Domains\Academic\Services\RombelService;
 use App\Domains\Academic\Services\TahunAjaranService;
@@ -289,6 +290,22 @@ class RosterPelajaranPageTest extends TestCase
             ->assertFileDownloaded('roster-ganjil-2026-2027-mulai-2026-11-30.pdf')
             ->callAction(TestAction::make('cetakPdf')->table($draf), data: ['kertas' => 'f4'])
             ->assertFileDownloaded('roster-ganjil-2026-2027-draf.pdf');
+    }
+
+    /**
+     * Galat saat dompdf menggambar (waktu atau memori habis) menjadi
+     * notifikasi, bukan halaman galat.
+     */
+    public function test_galat_membuat_pdf_menjadi_notifikasi(): void
+    {
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $this->app->instance(PdfRoster::class, new PdfRoster(batasDetik: 0.0));
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4'])
+            ->assertNotified('Waktu membuat PDF roster habis. Coba lagi beberapa saat lagi; kalau tetap gagal, hubungi admin.')
+            ->assertNoFileDownloaded();
     }
 
     public function test_cetak_pdf_ditolak_dengan_pesan_kalau_guru_belum_punya_kode(): void

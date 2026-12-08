@@ -228,6 +228,22 @@ class RombelServiceTest extends TestCase
         $this->assertSame(2, Rombel::query()->count());
     }
 
+    /**
+     * Pilihan tahun ajaran di form rombel: semua tahun ajaran, terbaru
+     * dulu, karena Service menerima tahun ajaran apa pun yang ada.
+     */
+    public function test_opsi_tahun_ajaran_semua_tahun_ajaran_terbaru_dulu(): void
+    {
+        $lama = app(TahunAjaranService::class)->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27']);
+        $baru = app(TahunAjaranService::class)->create(['nama' => '2027/2028', 'tanggal_mulai' => '2027-07-12', 'tanggal_selesai' => '2028-06-24']);
+
+        $this->assertSame([
+            $baru->id => '2027/2028',
+            $this->tahunAjaran->id => '2026/2027',
+            $lama->id => '2025/2026',
+        ], $this->service()->opsiTahunAjaran());
+    }
+
     public function test_a_rombel_may_be_created_for_a_school_year_that_is_not_active(): void
     {
         $this->assertFalse($this->tahunAjaran->fresh()->status_aktif);

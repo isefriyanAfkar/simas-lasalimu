@@ -5,6 +5,8 @@ namespace Tests\Feature\Domains\Academic\Services;
 use App\Domains\Academic\Enums\KertasCetak;
 use App\Domains\Academic\Services\IsiCetakRoster;
 use App\Domains\Academic\Services\PdfRoster;
+use App\Domains\Academic\Services\PelanggaranAturanAkademik;
+use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -42,17 +44,18 @@ class PdfRosterTest extends TestCase
 
     /**
      * Panjang daftar guru yang menaruh blok akhir di sekitar batas halaman
-     * (diukur dengan templat sekarang: di F4 legenda dan tanda tangan yang
-     * dipisah mulai terpotong pada 255 guru, di A4 pada 525), ditambah
-     * panjang biasa 45.
+     * (diukur dengan templat sekarang, huruf kisi 8,5 pt di F4 dan 7,5 pt
+     * di A4: legenda dan tanda tangan yang dipisah mulai terpotong pada
+     * 135 guru di kedua kertas), ditambah panjang biasa 45. Ukur ulang
+     * kalau templat berubah banyak.
      *
      * @return array<string, array{KertasCetak, list<int>}>
      */
     public static function batasHalaman(): array
     {
         return [
-            'F4' => [KertasCetak::F4, [45, 225, 255, 285]],
-            'A4' => [KertasCetak::A4, [45, 495, 525, 555]],
+            'F4' => [KertasCetak::F4, [45, 105, 135, 165]],
+            'A4' => [KertasCetak::A4, [45, 105, 135, 165]],
         ];
     }
 
@@ -97,13 +100,130 @@ class PdfRosterTest extends TestCase
         }
     }
 
-    private function rosterPanjang(int $jumlahGuru = 45): IsiCetakRoster
+    /**
+     * Ukuran huruf kisi sebesar mungkin selama isi sel terpanjang muat di
+     * lebar kolomnya, antara 6 dan 11 pt: 9 rombel (12 kolom) lebih besar
+     * dari 15 rombel (18 kolom). Hari tetap utuh dalam satu halaman.
+     */
+    #[DataProvider('jenisKertas')]
+    public function test_huruf_kisi_menyesuaikan_jumlah_kolom_rombel(KertasCetak $kertas): void
+    {
+        $sembilan = app(PdfRoster::class)->buat($this->rosterPanjang(rombelPerTingkat: 3), $kertas);
+        $limaBelas = app(PdfRoster::class)->buat($this->rosterPanjang(rombelPerTingkat: 5), $kertas);
+
+        $this->assertGreaterThan($limaBelas->ukuranHuruf, $sembilan->ukuranHuruf);
+
+        foreach ([$sembilan, $limaBelas] as $hasil) {
+            $this->assertGreaterThanOrEqual(PdfRoster::UKURAN_HURUF_MIN, $hasil->ukuranHuruf);
+            $this->assertLessThanOrEqual(PdfRoster::UKURAN_HURUF_MAKS, $hasil->ukuranHuruf);
+
+            foreach (['hari-0', 'hari-1', 'hari-2', 'hari-3', 'hari-4'] as $penanda) {
+                $this->assertCount(1, $hasil->halaman[$penanda] ?? [], "{$penanda} tersebar di halaman ".implode(', ', $hasil->halaman[$penanda] ?? []));
+            }
+        }
+
+        $this->assertSame([6.0, 11.0], [PdfRoster::UKURAN_HURUF_MIN, PdfRoster::UKURAN_HURUF_MAKS]);
+    }
+
+    /**
+     * Logo PNG bertransparansi dan JPG sungguhan tercetak sebagai gambar,
+     * di kiri (instansi) maupun kanan (sekolah), transparansi PNG tetap ada,
+     * dan ukurannya dibatasi templat (paling lebar 20 mm, paling tinggi
+     * 18 mm), juga untuk gambar yang sangat lebar atau sangat tinggi.
+     */
+    public function test_logo_png_transparan_dan_jpg_tercetak_dengan_ukuran_terbatas(): void
+    {
+        $folder = $this->folderSementara();
+        $png = $this->gambarPng("{$folder}/instansi.png", 1200, 300);
+        $jpg = $this->gambarJpg("{$folder}/sekolah.jpg", 400, 900);
+
+        foreach ([[$png, $jpg], [$jpg, $png]] as [$kiri, $kanan]) {
+            $hasil = app(PdfRoster::class)->buat($this->rosterPanjang(logoKiri: $kiri, logoKanan: $kanan), KertasCetak::F4);
+
+            $this->assertStringContainsString('/SMask', $hasil->isi);
+            $this->assertStringContainsString('/DCTDecode', $hasil->isi);
+
+            foreach (['logo-kiri', 'logo-kanan'] as $penanda) {
+                $this->assertArrayHasKey($penanda, $hasil->ukuran);
+                $this->assertGreaterThan(5.0, $hasil->ukuran[$penanda]['lebar'], $penanda);
+                $this->assertLessThanOrEqual(56.7 + 0.5, $hasil->ukuran[$penanda]['lebar'], $penanda);
+                $this->assertLessThanOrEqual(51.0 + 0.5, $hasil->ukuran[$penanda]['tinggi'], $penanda);
+            }
+        }
+    }
+
+    public function test_waktu_habis_membuat_cetak_ditolak_dengan_pesan(): void
+    {
+        $this->expectException(PelanggaranAturanAkademik::class);
+        $this->expectExceptionMessage('Waktu membuat PDF roster habis. Coba lagi beberapa saat lagi; kalau tetap gagal, hubungi admin.');
+
+        (new PdfRoster(batasDetik: 0.0))->buat($this->rosterPanjang(), KertasCetak::F4);
+    }
+
+    public function test_memori_tidak_cukup_membuat_cetak_ditolak_dengan_pesan(): void
+    {
+        $this->expectException(PelanggaranAturanAkademik::class);
+        $this->expectExceptionMessage('Memori server tidak cukup untuk membuat PDF roster. Hubungi admin.');
+
+        (new PdfRoster(batasMemori: 1))->buat($this->rosterPanjang(), KertasCetak::F4);
+    }
+
+    /**
+     * Folder font dan cache font dompdf di storage/, bukan vendor/: cache
+     * Helvetica ditulis di sana sebagai JSON utuh.
+     */
+    public function test_folder_dan_cache_font_di_storage(): void
+    {
+        $opsi = app(PdfRoster::class)->opsi();
+        $this->assertSame(storage_path('app/dompdf-font'), $opsi->getFontDir());
+        $this->assertSame(storage_path('app/dompdf-font'), $opsi->getFontCache());
+
+        $folder = $this->folderSementara();
+        (new PdfRoster(folderFont: $folder))->buat($this->rosterPanjang(), KertasCetak::A4);
+
+        foreach (['Helvetica', 'Helvetica-Bold'] as $font) {
+            $this->assertFileExists("{$folder}/{$font}.afm.json");
+            $this->assertIsArray(json_decode((string) file_get_contents("{$folder}/{$font}.afm.json"), true));
+        }
+    }
+
+    private function folderSementara(): string
+    {
+        $folder = sys_get_temp_dir().'/pdf-roster-'.bin2hex(random_bytes(6));
+        mkdir($folder);
+        $this->beforeApplicationDestroyed(fn (): bool => File::deleteDirectory($folder));
+
+        return $folder;
+    }
+
+    private function gambarPng(string $path, int $lebar, int $tinggi): string
+    {
+        $gambar = imagecreatetruecolor($lebar, $tinggi);
+        imagesavealpha($gambar, true);
+        imagefill($gambar, 0, 0, imagecolorallocatealpha($gambar, 0, 0, 0, 127));
+        imagefilledellipse($gambar, intdiv($lebar, 2), intdiv($tinggi, 2), intdiv($lebar, 2), intdiv($tinggi, 2), imagecolorallocatealpha($gambar, 20, 90, 160, 0));
+        imagepng($gambar, $path);
+
+        return $path;
+    }
+
+    private function gambarJpg(string $path, int $lebar, int $tinggi): string
+    {
+        $gambar = imagecreatetruecolor($lebar, $tinggi);
+        imagefill($gambar, 0, 0, imagecolorallocate($gambar, 200, 30, 30));
+        imagejpeg($gambar, $path, 85);
+
+        return $path;
+    }
+
+    private function rosterPanjang(int $jumlahGuru = 45, int $rombelPerTingkat = 5, ?string $logoKiri = null, ?string $logoKanan = null): IsiCetakRoster
     {
         $mapel = ['MTK', 'BIN', 'ENG', 'FIS', 'KIM', 'BIO', 'EKO', 'GEO', 'SOS', 'SEJ', 'PPKN', 'PAI', 'PJOK', 'SBD', 'PKWU', 'INF', 'BK', 'BJP', 'MTKL', 'SEJI'];
+        $penandaRombel = array_slice(['A', 'B', 'C', 'D', 'E'], 0, $rombelPerTingkat);
         $kolom = [];
 
         foreach (['X', 'XI', 'XII'] as $tingkat) {
-            $kolom[] = ['tingkat' => "Kelas {$tingkat}", 'kolom' => [...array_map(fn (string $penanda): string => "{$tingkat}-{$penanda}", ['A', 'B', 'C', 'D', 'E']), "Pilihan {$tingkat}"]];
+            $kolom[] = ['tingkat' => "Kelas {$tingkat}", 'kolom' => [...array_map(fn (string $penanda): string => "{$tingkat}-{$penanda}", $penandaRombel), "Pilihan {$tingkat}"]];
         }
 
         $hari = [];
@@ -119,7 +239,7 @@ class PdfRosterTest extends TestCase
                 $sel = [];
 
                 foreach ([0, 1, 2] as $t) {
-                    foreach ([0, 1, 2, 3, 4] as $r) {
+                    foreach (array_keys($penandaRombel) as $r) {
                         $nomor = $h * 100 + $jam * 10 + $t * 5 + $r;
                         $sel[] = $nomor % 9 === 0 ? ['isi' => [], 'mc' => true] : ['isi' => [$mapel[$nomor % 20].' '.($nomor % 45 + 1)], 'mc' => false];
                     }
@@ -141,8 +261,8 @@ class PdfRosterTest extends TestCase
 
         return new IsiCetakRoster(
             kop: [
-                'logo_kiri' => null,
-                'logo_kanan' => null,
+                'logo_kiri' => $logoKiri,
+                'logo_kanan' => $logoKanan,
                 'baris' => ['PEMERINTAH PROVINSI SULAWESI TENGGARA', 'DINAS PENDIDIKAN DAN KEBUDAYAAN'],
                 'nama_sekolah' => 'SMA Negeri 1 Lasalimu',
                 'keterangan' => 'Jl. Pendidikan No. 1 · NPSN 40201234',

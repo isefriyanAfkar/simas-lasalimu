@@ -96,6 +96,18 @@ class RombelService
     }
 
     /**
+     * Tahun ajaran yang boleh dipilih untuk rombel: semua tahun ajaran,
+     * terbaru dulu, sebagai id => nama. Validasi di sini menerima tahun
+     * ajaran apa pun yang ada (juga yang tidak aktif).
+     *
+     * @return array<int, string>
+     */
+    public function opsiTahunAjaran(): array
+    {
+        return TahunAjaran::query()->orderByDesc('tanggal_mulai')->pluck('nama', 'id')->all();
+    }
+
+    /**
      * Refuses a rombel that holds placements, students who left included
      * (their placement is history). Every table that later references rombel
      * (schedules, journals) uses restrictOnDelete and is counted here the

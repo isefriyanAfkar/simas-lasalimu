@@ -82,6 +82,19 @@ class KelompokMapelPilihanServiceTest extends TestCase
         $this->hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create();
     }
 
+    /**
+     * Rombel untuk menyaring calon anggota: rombel setingkat kelompok di
+     * tahun ajaran semesternya, urut tampilan.
+     */
+    public function test_opsi_rombel_hanya_rombel_setingkat_di_tahun_ajaran_kelompok(): void
+    {
+        $kelompok = $this->service()->buat($this->operator, $this->data(['nama' => 'BIO 1']));
+        $lain = $this->tahunAjaran('2027/2028');
+        app(RombelService::class)->create(['tahun_ajaran_id' => $lain->id, 'tingkat' => 11, 'penanda' => 'C']);
+
+        $this->assertSame([$this->xia->id => 'XI-A', $this->xib->id => 'XI-B'], $this->service()->opsiRombel($kelompok));
+    }
+
     public function test_opsi_mapel_hanya_mapel_pilihan_yang_aktif(): void
     {
         MataPelajaran::factory()->create(['kode' => 'MTK', 'nama' => 'Matematika']);

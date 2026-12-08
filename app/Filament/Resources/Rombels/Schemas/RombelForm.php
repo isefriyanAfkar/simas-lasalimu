@@ -4,7 +4,6 @@ namespace App\Filament\Resources\Rombels\Schemas;
 
 use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\Rombel;
-use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\Academic\Services\RombelService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
@@ -24,7 +23,7 @@ class RombelForm
             ->components([
                 Select::make('tahun_ajaran_id')
                     ->label('Tahun ajaran')
-                    ->options(fn (): array => TahunAjaran::query()->orderByDesc('tanggal_mulai')->pluck('nama', 'id')->all())
+                    ->options(fn (): array => app(RombelService::class)->opsiTahunAjaran())
                     ->default(fn (): ?int => app(PeriodeAkademik::class)->tahunAjaranAktif()?->id)
                     ->required(),
                 Select::make('tingkat')

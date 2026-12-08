@@ -171,6 +171,7 @@ class SusunRoster extends Page
             'kolom' => $this->kolomKisi($semester),
             'bentrok' => app(RosterService::class)->bentrokSel($roster),
             'belum' => $belum,
+            'bolehMengisi' => $this->bolehMengisi(),
         ];
     }
 
@@ -207,7 +208,7 @@ class SusunRoster extends Page
                 }
 
                 try {
-                    app(RosterService::class)->aturBlok($this->pelaku(), $draf, $sel['hari'], $sel['jam'], $data['jumlah'] ?? null, $pilihan->sumber, $this->tanggalAcuan());
+                    $entri = app(RosterService::class)->aturBlok($this->pelaku(), $draf, $sel['hari'], $sel['jam'], $data['jumlah'] ?? null, $pilihan->sumber, $this->tanggalAcuan());
                 } catch (ValidationException $exception) {
                     $galat = $exception->errors();
 
@@ -224,8 +225,10 @@ class SusunRoster extends Page
                     return;
                 }
 
+                $jamKe = array_map(fn (EntriRoster $satu): int => $satu->jam_ke, $entri);
+                $rentang = min($jamKe) === max($jamKe) ? (string) min($jamKe) : min($jamKe).' sampai '.max($jamKe);
                 $this->muatUlang();
-                Notification::make()->success()->title("{$sel['hari']->label()} jam ke-{$sel['jam']} diisi")->send();
+                Notification::make()->success()->title("{$sel['hari']->label()} jam ke-{$rentang} diisi")->send();
             });
     }
 
@@ -269,12 +272,23 @@ class SusunRoster extends Page
         $penugasan = $entri->penugasanMengajar;
 
         if ($penugasan !== null) {
-            return $penugasan->mataPelajaran->kode.' '.($penugasan->ptk->kode ?? '–');
+            return $penugasan->mataPelajaran->kode.' '.self::nomorGuru($penugasan->ptk->kode);
         }
 
         $kelompok = $entri->kelompokMapelPilihan;
 
-        return $kelompok === null ? '' : $kelompok->nama.'·'.($kelompok->ptk->kode ?? '–');
+        return $kelompok === null ? '' : $kelompok->nama.'·'.self::nomorGuru($kelompok->ptk->kode);
+    }
+
+    /**
+     * Kode guru, atau "–" kalau kosong (null, "", atau hanya spasi), sama
+     * dengan aturan DokumenRoster.
+     */
+    private static function nomorGuru(?string $kode): string
+    {
+        $kode = trim((string) $kode);
+
+        return $kode === '' ? '–' : $kode;
     }
 
     /**

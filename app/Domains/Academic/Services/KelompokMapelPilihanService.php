@@ -427,6 +427,24 @@ class KelompokMapelPilihanService
     }
 
     /**
+     * Rombel untuk menyaring calon anggota $kelompok: rombel setingkat
+     * kelompok di tahun ajaran semesternya, urut tampilan, sebagai
+     * id => nama.
+     *
+     * @return array<int, string>
+     */
+    public function opsiRombel(KelompokMapelPilihan $kelompok): array
+    {
+        return Rombel::query()
+            ->where('tahun_ajaran_id', $kelompok->semester->tahun_ajaran_id)
+            ->where('tingkat', $kelompok->tingkat->value)
+            ->urutanTampilan()
+            ->get()
+            ->mapWithKeys(fn (Rombel $rombel): array => [(int) $rombel->getKey() => $rombel->nama])
+            ->all();
+    }
+
+    /**
      * Mata pelajaran yang boleh dibuat kelompoknya: aktif dan berjenis
      * pilihan, dalam urutan tampilan, sebagai id => "BIO Biologi".
      *

@@ -21,7 +21,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * Pelajaran (versi baris itu) dan di Lihat Jadwal (versi yang sedang
  * dilihat). Pengguna memilih kertas; isi disusun DokumenRoster, digambar
  * PdfRoster, lalu diunduh sebagai stream. Cetak yang ditolak (guru tanpa
- * kode, kepala sekolah belum diatur atau tidak aktif) menjadi notifikasi.
+ * kode, pengaturan tanda tangan belum lengkap, atau waktu dan memori
+ * membuat PDF habis) menjadi notifikasi.
  * Akses mengikuti VersiRosterPolicy (view).
  */
 final class AksiCetakRoster
@@ -61,14 +62,12 @@ final class AksiCetakRoster
                 }
 
                 try {
-                    $isi = app(DokumenRoster::class)->untuk($dicetak);
+                    $hasil = app(PdfRoster::class)->buat(app(DokumenRoster::class)->untuk($dicetak), KertasCetak::from($data['kertas']));
                 } catch (PelanggaranAturanAkademik $exception) {
                     Notification::make()->danger()->title($exception->getMessage())->send();
 
                     return null;
                 }
-
-                $hasil = app(PdfRoster::class)->buat($isi, KertasCetak::from($data['kertas']));
 
                 return response()->streamDownload(function () use ($hasil): void {
                     echo $hasil->isi;

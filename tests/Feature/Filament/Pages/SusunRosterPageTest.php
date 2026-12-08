@@ -228,6 +228,52 @@ class SusunRosterPageTest extends TestCase
             ->map(fn (EntriRoster $entri): array => [$entri->jam_ke, $entri->penugasan_mengajar_id])->all());
     }
 
+    /**
+     * Notifikasi menyebut rentang jam yang diisi, seperti log aktivitas.
+     */
+    public function test_notifikasi_mengisi_menyebut_rentang_jam(): void
+    {
+        $engXa = $this->penugasan($this->xa, $this->eng, $this->darto);
+        $mtkXb = $this->penugasan($this->xb, $this->mtk, $this->hafida);
+        $this->draf([]);
+
+        $this->halaman()
+            ->callAction($this->isiSel(Hari::Senin, 3, "r{$this->xa->id}"), ['sumber' => "p{$engXa->id}", 'jumlah' => 3])
+            ->assertNotified('Senin jam ke-3 sampai 5 diisi')
+            ->callAction($this->isiSel(Hari::Selasa, 1, "r{$this->xb->id}"), ['sumber' => "p{$mtkXb->id}", 'jumlah' => 1])
+            ->assertNotified('Selasa jam ke-1 diisi');
+    }
+
+    /**
+     * Pengguna yang hanya boleh melihat roster tidak melihat tombol isi dan
+     * kosongkan.
+     */
+    public function test_tombol_isi_dan_kosongkan_tidak_tampil_bagi_yang_hanya_boleh_melihat(): void
+    {
+        $this->draf([[Hari::Senin, 1, $this->penugasan($this->xa, $this->mtk, $this->hafida)]]);
+        $pengamat = User::factory()->create();
+        $pengamat->givePermissionTo('ViewAny:VersiRoster', 'View:VersiRoster');
+
+        $this->halaman()->assertSeeHtml("mountAction('isiSel'")->assertSeeHtml("mountAction('kosongkanSel'");
+
+        $this->actingAs($pengamat);
+        Livewire::test(SusunRoster::class)
+            ->assertSeeText('MTK 3')
+            ->assertDontSeeHtml("mountAction('isiSel'")
+            ->assertDontSeeHtml("mountAction('kosongkanSel'");
+    }
+
+    /**
+     * Kode guru kosong ("" atau spasi) diperlakukan sama dengan tanpa kode.
+     */
+    public function test_kode_guru_kosong_tampil_sebagai_tanpa_kode(): void
+    {
+        $this->hafida->forceFill(['kode' => ''])->save();
+        $this->draf([[Hari::Senin, 1, $this->penugasan($this->xa, $this->mtk, $this->hafida)]]);
+
+        $this->halaman()->assertSeeText('MTK –');
+    }
+
     public function test_pilihan_yang_bentrok_atau_blok_yang_kepanjangan_ditolak_di_isiannya(): void
     {
         $mtkXa = $this->penugasan($this->xa, $this->mtk, $this->hafida);

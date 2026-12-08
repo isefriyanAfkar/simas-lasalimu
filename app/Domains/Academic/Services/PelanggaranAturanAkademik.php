@@ -319,6 +319,16 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self('Tempat tanda tangan belum diatur. Isi tempat tanda tangan di Pengaturan Sekolah.');
     }
 
+    public static function waktuCetakHabis(): self
+    {
+        return new self('Waktu membuat PDF roster habis. Coba lagi beberapa saat lagi; kalau tetap gagal, hubungi admin.');
+    }
+
+    public static function memoriCetakTidakCukup(): self
+    {
+        return new self('Memori server tidak cukup untuk membuat PDF roster. Hubungi admin.');
+    }
+
     public static function kepalaSekolahTidakAktif(): self
     {
         return new self('Kepala sekolah yang tersimpan sudah tidak aktif. Pilih kepala sekolah baru di Pengaturan Sekolah.');

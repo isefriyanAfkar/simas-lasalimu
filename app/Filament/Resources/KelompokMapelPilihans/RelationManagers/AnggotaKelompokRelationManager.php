@@ -4,7 +4,6 @@ namespace App\Filament\Resources\KelompokMapelPilihans\RelationManagers;
 
 use App\Domains\Academic\Models\AnggotaKelompokMapelPilihan;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
-use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Services\KelompokMapelPilihanService;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\RombelSiswa;
@@ -126,7 +125,7 @@ class AnggotaKelompokRelationManager extends RelationManager
                     ->schema([
                         Select::make('rombel_id')
                             ->label('Rombel')
-                            ->options(fn (): array => $this->opsiRombel())
+                            ->options(fn (): array => app(KelompokMapelPilihanService::class)->opsiRombel($this->kelompok()))
                             ->placeholder('Semua rombel tingkat ini')
                             ->live(),
                         CheckboxList::make('siswa_id')
@@ -220,24 +219,6 @@ class AnggotaKelompokRelationManager extends RelationManager
         $jumlah = app(KelompokMapelPilihanService::class)->jumlahAnggotaAktif($kelompok);
 
         return $kelompok->kapasitas === null ? "Anggota ({$jumlah}, tanpa batas)" : "Anggota ({$jumlah} dari {$kelompok->kapasitas})";
-    }
-
-    /**
-     * The rombel of the group's tingkat in its semester's school year.
-     *
-     * @return array<int, string>
-     */
-    private function opsiRombel(): array
-    {
-        $kelompok = $this->kelompok();
-
-        return Rombel::query()
-            ->where('tahun_ajaran_id', $kelompok->semester->tahun_ajaran_id)
-            ->where('tingkat', $kelompok->tingkat->value)
-            ->urutanTampilan()
-            ->get()
-            ->mapWithKeys(fn (Rombel $rombel): array => [(int) $rombel->getKey() => $rombel->nama])
-            ->all();
     }
 
     /**

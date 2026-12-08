@@ -290,6 +290,29 @@ class PenugasanMengajarService
     }
 
     /**
+     * Rombel yang boleh dipilih untuk penugasan di semester $semesterId:
+     * rombel tahun ajaran semester itu, urut tampilan, sebagai id => nama.
+     * Kosong kalau semester tidak ada.
+     *
+     * @return array<int, string>
+     */
+    public function opsiRombel(mixed $semesterId): array
+    {
+        $semester = is_numeric($semesterId) ? Semester::query()->find((int) $semesterId) : null;
+
+        if ($semester === null) {
+            return [];
+        }
+
+        return Rombel::query()
+            ->where('tahun_ajaran_id', $semester->tahun_ajaran_id)
+            ->urutanTampilan()
+            ->get()
+            ->mapWithKeys(fn (Rombel $rombel): array => [(int) $rombel->getKey() => $rombel->nama])
+            ->all();
+    }
+
+    /**
      * Mata pelajaran yang boleh ditugaskan per rombel: aktif dan bukan mapel
      * pilihan, dalam urutan tampilan, sebagai id => "MTK Matematika".
      *

@@ -2,8 +2,6 @@
 
 namespace App\Filament\Resources\PenugasanMengajars\Schemas;
 
-use App\Domains\Academic\Models\Rombel;
-use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Filament\Support\PesanPilihan;
@@ -43,7 +41,7 @@ class PenugasanMengajarForm
                     ->required(),
                 Select::make('rombel_id')
                     ->label('Rombel')
-                    ->options(fn (Get $get): array => self::opsiRombel($get('semester_id')))
+                    ->options(fn (Get $get): array => app(PenugasanMengajarService::class)->opsiRombel($get('semester_id')))
                     ->required(),
                 Repeater::make('baris')
                     ->label('Mata pelajaran')
@@ -109,26 +107,5 @@ class PenugasanMengajarForm
 
             return $simpanan[serialize($data)] ??= app(PenugasanMengajarService::class)->peringatanTambah($data);
         };
-    }
-
-    /**
-     * The rombel of the chosen semester's school year, in display order.
-     *
-     * @return array<int, string>
-     */
-    public static function opsiRombel(mixed $semesterId): array
-    {
-        $semester = is_numeric($semesterId) ? Semester::query()->find((int) $semesterId) : null;
-
-        if ($semester === null) {
-            return [];
-        }
-
-        return Rombel::query()
-            ->where('tahun_ajaran_id', $semester->tahun_ajaran_id)
-            ->urutanTampilan()
-            ->get()
-            ->mapWithKeys(fn (Rombel $rombel): array => [(int) $rombel->getKey() => $rombel->nama])
-            ->all();
     }
 }
