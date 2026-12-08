@@ -10,6 +10,7 @@ use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\VersiRoster;
+use App\Domains\Academic\Services\DokumenRoster;
 use App\Domains\Academic\Services\HasilPdf;
 use App\Domains\Academic\Services\IsiCetakRoster;
 use App\Domains\Academic\Services\PdfRoster;
@@ -31,11 +32,14 @@ use Dompdf\Exception as DompdfException;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Text;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Livewire\Livewire;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -335,6 +339,99 @@ class RosterPelajaranPageTest extends TestCase
             ->callMountedAction()
             ->assertHasFormErrors(['kertas' => ['in']])
             ->assertNoFileDownloaded();
+    }
+
+    /**
+     * Kalau tidak ada kertas yang muat, modal mengatakannya; kalau ada yang
+     * muat, pesan itu tidak tampil.
+     */
+    public function test_modal_mengatakan_kalau_tidak_ada_kertas_yang_muat(): void
+    {
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $pesan = 'Tidak ada kertas yang muat untuk roster ini. Lihat alasannya di setiap pilihan kertas.';
+        $keterangan = fn (Select $kertas): array => array_map(
+            fn (Component $satu): string => $satu instanceof Text ? (string) $satu->getContent() : '',
+            $kertas->getChildSchema(Select::BELOW_CONTENT_SCHEMA_KEY)?->getComponents() ?? [],
+        );
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('cetakPdf')->table($berlaku))
+            ->assertFormFieldExists('kertas', 'mountedActionSchema0', fn (Select $kertas): bool => ! in_array($pesan, $keterangan($kertas), true));
+
+        $this->app->instance(PdfRoster::class, new class extends PdfRoster
+        {
+            public function alasanTidakMuat(IsiCetakRoster $isi): array
+            {
+                $alasan = [];
+
+                foreach (KertasCetak::cases() as $kertas) {
+                    $alasan[$kertas->value] = "{$kertas->nama()}: terlalu lebar untuk 40 rombel";
+                }
+
+                return $alasan;
+            }
+        });
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('cetakPdf')->table($berlaku))
+            ->assertFormFieldExists('kertas', 'mountedActionSchema0', fn (Select $kertas): bool => $keterangan($kertas) === [$pesan]);
+    }
+
+    /**
+     * Galat lain saat menghitung kertas yang muat (misalnya cache font tidak
+     * bisa ditulis) dicatat ke log galat; modal tetap terbuka dengan semua
+     * kertas aktif.
+     */
+    public function test_galat_menghitung_kertas_dicatat_dan_semua_kertas_aktif(): void
+    {
+        Exceptions::fake();
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $this->app->instance(PdfRoster::class, new class extends PdfRoster
+        {
+            public function alasanTidakMuat(IsiCetakRoster $isi): array
+            {
+                throw new DompdfException('Font cache tidak bisa ditulis');
+            }
+        });
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('cetakPdf')->table($berlaku))
+            ->assertSchemaStateSet(['kertas' => 'f4-tegak'])
+            ->assertFormFieldExists('kertas', 'mountedActionSchema0', fn (Select $kertas): bool => ! $kertas->isOptionDisabled('f4-tegak', 'F4 tegak (215 × 330 mm)'));
+
+        Exceptions::assertReported(fn (DompdfException $galat): bool => $galat->getMessage() === 'Font cache tidak bisa ditulis');
+    }
+
+    /**
+     * Isi cetak (DokumenRoster::untuk) disusun sekali per permintaan: sekali
+     * saat modal dibuka, sekali saat mengunduh, walaupun formulir dan aksi
+     * sama-sama memakainya.
+     */
+    public function test_isi_cetak_disusun_sekali_per_permintaan(): void
+    {
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $asli = app(DokumenRoster::class);
+        $susun = 0;
+        $tiruan = Mockery::mock(DokumenRoster::class);
+        $tiruan->shouldReceive('untuk')->andReturnUsing(function (VersiRoster $versi) use ($asli, &$susun): IsiCetakRoster {
+            $susun++;
+
+            return $asli->untuk($versi);
+        });
+        $tiruan->shouldReceive('namaFile')->andReturnUsing(fn (VersiRoster $versi): string => $asli->namaFile($versi));
+        $this->app->instance(DokumenRoster::class, $tiruan);
+
+        $halaman = Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('cetakPdf')->table($berlaku));
+        $this->assertSame(1, $susun, 'membuka modal');
+
+        $susun = 0;
+        $halaman->callMountedAction()
+            ->assertFileDownloaded('roster-ganjil-2026-2027-mulai-2026-11-30.pdf');
+        $this->assertSame(1, $susun, 'mengunduh');
     }
 
     /**

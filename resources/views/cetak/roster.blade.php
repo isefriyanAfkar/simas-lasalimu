@@ -133,6 +133,7 @@
                                 @else
                                     <td @if ($sel['mc'] || $sel['kelompok'] !== []) style="background: {{ $warnaKelompok[$sel['tingkat'] % 3] }}" @endif>
                                         {!! implode('<br>', [
+                                            ...($sel['kegiatan'] !== null ? [e($sel['kegiatan'])] : []),
                                             ...array_map('e', $sel['pelajaran']),
                                             ...array_map($label, $sel['kelompok']),
                                             ...($sel['mc'] && $sel['pelajaran'] === [] && $sel['kelompok'] === [] ? ['MC'] : []),

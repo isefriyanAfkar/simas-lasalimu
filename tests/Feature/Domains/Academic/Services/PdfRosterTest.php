@@ -8,6 +8,7 @@ use App\Domains\Academic\Services\PdfRoster;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\PetakRoster;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\View;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -142,6 +143,76 @@ class PdfRosterTest extends TestCase
     }
 
     /**
+     * Penyebab kertas tidak muat yang sebenarnya disebut: label kelompok
+     * terpanjang yang tidak muat di kolom rombel, bukan jumlah rombel.
+     */
+    public function test_alasan_menyebut_label_yang_terlalu_panjang(): void
+    {
+        $label = 'BAHASA DAN SASTRA INGGRIS LANJUTAN (2)';
+
+        $this->assertSame([
+            'f4-tegak' => 'F4 tegak: label "BAHASA DAN SASTRA INGGRIS LANJUTAN (2)" terlalu panjang untuk kolom rombel',
+            'a4-tegak' => 'A4 tegak: label "BAHASA DAN SASTRA INGGRIS LANJUTAN (2)" terlalu panjang untuk kolom rombel',
+            'f4-mendatar' => 'F4 mendatar: label "BAHASA DAN SASTRA INGGRIS LANJUTAN (2)" terlalu panjang untuk kolom rombel',
+            'a4-mendatar' => 'A4 mendatar: label "BAHASA DAN SASTRA INGGRIS LANJUTAN (2)" terlalu panjang untuk kolom rombel',
+        ], app(PdfRoster::class)->alasanTidakMuat($this->rosterSekolah(kelompokPanjang: $label)));
+    }
+
+    /**
+     * Kalau ukuran huruf terbesar yang muat lebar sudah 6 pt dan hasilnya
+     * lebih dari satu halaman, roster langsung dipecah per hari: gambar 6 pt
+     * tidak diulang (dua kali menggambar, bukan tiga).
+     */
+    public function test_gambar_enam_pt_tidak_diulang(): void
+    {
+        $gambar = 0;
+        View::composer('cetak.roster', function () use (&$gambar): void {
+            $gambar++;
+        });
+
+        $hasil = app(PdfRoster::class)->buat($this->rosterSekolah(ulangBaris: 2, kelompokPanjang: 'WWWWWWA (2)'), KertasCetak::F4Tegak);
+
+        $this->assertTrue($hasil->dipecah);
+        $this->assertSame(6.0, $hasil->ukuranHuruf);
+        $this->assertSame(2, $gambar);
+    }
+
+    /**
+     * Sel Kegiatan yang juga memuat kelompok (semua kolom tingkatnya
+     * Kegiatan) tetap mencetak kode Kegiatan-nya, di atas kelompok.
+     */
+    public function test_sel_kegiatan_yang_memuat_kelompok_tetap_mencetak_kodenya(): void
+    {
+        $p5 = ['pelajaran' => [], 'kegiatan' => 'P5', 'mc' => false];
+        $isi = $this->rosterSekolah();
+        $isi = new IsiCetakRoster(
+            kop: $isi->kop,
+            judul: $isi->judul,
+            subjudul: $isi->subjudul,
+            guru: $isi->guru,
+            tandaTangan: $isi->tandaTangan,
+            tingkat: [['nama' => 'X', 'rombel' => ['X-A', 'X-B', 'X-C']]],
+            minggu: [['nama' => 'Senin', 'baris' => app(PetakRoster::class)->hari([0, 0, 0], [
+                ['jenis' => 'jam', 'jam' => 'I', 'pukul' => '07.00–07.45', 'sel' => [$p5, $p5, $p5], 'kelompok' => [0 => ['BIO 1 (25)']]],
+            ])]],
+            kodeMapel: ['P5' => 'Projek Penguatan Profil Pelajar Pancasila'],
+            keterangan: [['jenis' => 'kelompok', 'tingkat' => 0], ['jenis' => 'kegiatan', 'tingkat' => 0]],
+        );
+
+        $html = view('cetak.roster', [
+            'isi' => $isi,
+            'logoKiri' => null,
+            'logoKanan' => null,
+            'ukuranHuruf' => 8.0,
+            'lebar' => ['hari' => 12.0, 'jam' => 12.0, 'pukul' => 40.0, 'kelas' => 60.0, 'kanan' => 127.56],
+            'duaBaris' => false,
+            'pecah' => false,
+        ])->render();
+
+        $this->assertMatchesRegularExpression('/<td[^>]*>\s*P5<br>BIO 1 \(25\)\s*<\/td>/', $html);
+    }
+
+    /**
      * Logo PNG bertransparansi dan JPG sungguhan tercetak sebagai gambar,
      * di kiri (instansi) maupun kanan (sekolah), transparansi PNG tetap ada,
      * dan ukurannya dibatasi templat (paling lebar 20 mm, paling tinggi
@@ -235,12 +306,13 @@ class PdfRosterTest extends TestCase
     /**
      * Tiruan roster kertas sekolah. $ulangBaris menggandakan baris setiap
      * hari (roster yang tidak muat satu halaman); $ulangKolom menggandakan
-     * rombel setiap tingkat (roster yang terlalu lebar).
+     * rombel setiap tingkat (roster yang terlalu lebar); $kelompokPanjang
+     * mengganti label kelompok pertama XI (JER 1 (2)).
      */
-    private function rosterSekolah(int $ulangBaris = 1, int $ulangKolom = 1, int $jumlahGuru = 25, ?string $logoKiri = null, ?string $logoKanan = null): IsiCetakRoster
+    private function rosterSekolah(int $ulangBaris = 1, int $ulangKolom = 1, int $jumlahGuru = 25, ?string $logoKiri = null, ?string $logoKanan = null, string $kelompokPanjang = 'JER 1 (2)'): IsiCetakRoster
     {
         $mc = fn (string ...$label): array => $label;
-        $xiA = $mc('JER 1 (2)', 'BIO 2 (25)', 'FIS (14)');
+        $xiA = $mc($kelompokPanjang, 'BIO 2 (25)', 'FIS (14)');
         $xiiA = $mc('GEO 1 (13)', 'EKO 2 (6)', 'BIO 3 (17)');
         $xiB = $mc('BIO 1 (25)', 'JER 2 (2)', 'INDO (9)');
         $xiiB = $mc('FIS 1 (14)', 'KIM (18)', 'SOS (23)');

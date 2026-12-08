@@ -148,7 +148,7 @@ class DokumenRosterTest extends TestCase
         ], $isi->minggu[0]['baris']);
         $this->assertSame([$this->petak(0, kelompok: ['PJOK 1 (7)'], mc: true), $this->petak(1)], $isi->minggu[1]['baris'][1]['sel'] ?? null);
 
-        $this->assertSame(['A' => 'Matematika', 'B' => 'Pendidikan Jasmani'], $isi->kodeMapel);
+        $this->assertSame(['A' => 'Matematika'], $isi->kodeMapel);
         $this->assertSame(['3' => 'Dra. Hafida, S.Pd.', '7' => 'Sari'], $isi->guru);
         $this->assertSame([
             'tempat' => 'Lasalimu',
@@ -207,7 +207,7 @@ class DokumenRosterTest extends TestCase
         $isi = app(DokumenRoster::class)->untuk($versi);
 
         $this->assertSame([['nama' => 'X', 'rombel' => ['X-A', 'X-B']]], $isi->tingkat);
-        $this->assertSame(['A' => 'Pendidikan Agama', 'B' => 'Bahasa Indonesia', 'C' => 'Bahasa Inggris', 'D' => 'Matematika', 'E' => 'Pendidikan Jasmani'], $isi->kodeMapel);
+        $this->assertSame(['A' => 'Pendidikan Agama', 'B' => 'Bahasa Indonesia', 'C' => 'Bahasa Inggris', 'D' => 'Matematika'], $isi->kodeMapel);
         $this->assertSame(['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'], array_column($isi->minggu, 'nama'));
         $this->assertSame([
             ['jenis' => 'pemisah', 'label' => 'Upacara', 'pukul' => '06.30–07.00'],
@@ -250,6 +250,25 @@ class DokumenRosterTest extends TestCase
         $this->assertSame([$this->petak(0, ['A3', 'P5 7']), $this->petak(1)], $isi->minggu[3]['baris'][1]['sel'] ?? null);
         $this->assertSame(['A' => 'Matematika', 'P5' => 'Projek Penguatan Profil Pelajar Pancasila'], $isi->kodeMapel);
         $this->assertSame([['jenis' => 'kegiatan', 'tingkat' => 0]], $isi->keterangan);
+    }
+
+    /**
+     * Huruf pelajaran melewati huruf yang sudah dipakai kode Kegiatan:
+     * Kegiatan berkode "A" membuat pelajaran pertama berhuruf "B", supaya
+     * legenda tidak bertabrakan.
+     */
+    public function test_huruf_pelajaran_melewati_kode_kegiatan(): void
+    {
+        $kegiatan = MataPelajaran::factory()->create(['kode' => 'A', 'nama' => 'Apel Literasi', 'jenis' => JenisMapel::Kegiatan]);
+        $versi = $this->versi(null, [
+            [Hari::Senin, 1, $this->penugasan($this->xa, $kegiatan, $this->sari)],
+            [Hari::Senin, 1, $this->penugasan($this->xb, $this->mtk, $this->hafida)],
+        ]);
+
+        $isi = app(DokumenRoster::class)->untuk($versi);
+
+        $this->assertSame([$this->petak(0, kegiatan: 'A'), $this->petak(1, ['B3'])], $isi->minggu[0]['baris'][1]['sel'] ?? null);
+        $this->assertSame(['B' => 'Matematika', 'A' => 'Apel Literasi'], $isi->kodeMapel);
     }
 
     public function test_guru_tanpa_kode_membuat_cetak_ditolak_dengan_namanya(): void

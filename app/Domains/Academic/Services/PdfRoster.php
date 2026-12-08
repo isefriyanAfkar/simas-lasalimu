@@ -23,8 +23,9 @@ use Illuminate\Support\Facades\File;
  *   terpanjang harus muat di kolomnya. Label kelompok dipecah dua baris
  *   (sebelum "(") hanya kalau tanpa itu kolomnya tidak muat.
  * - Kertas yang kolom rombelnya tidak muat bahkan di UKURAN_HURUF_MIN
- *   dengan label dua baris disebut alasanTidakMuat, dan cetak di kertas itu
- *   ditolak.
+ *   dengan label dua baris disebut alasanTidakMuat dengan penyebabnya
+ *   (rombel terlalu banyak, atau label yang terlalu panjang), dan cetak di
+ *   kertas itu ditolak.
  * - Ukuran huruf: yang terbesar (kelipatan 0,25 pt, sampai
  *   UKURAN_HURUF_MAKS) yang muat lebar dan membuat seminggu muat satu
  *   halaman, dicari dengan menggambar (pencarian biner). Kalau di
@@ -101,8 +102,9 @@ class PdfRoster
 
     /**
      * Kertas yang kolom rombelnya tidak muat bahkan di UKURAN_HURUF_MIN,
-     * dengan alasannya, misalnya "F4 tegak: terlalu lebar untuk 27 rombel".
-     * Dihitung dari metrik, tanpa menggambar.
+     * dengan alasannya, misalnya "F4 tegak: terlalu lebar untuk 27 rombel"
+     * atau "F4 tegak: label "BIOLOGI LANJUTAN (25)" terlalu panjang untuk
+     * kolom rombel". Dihitung dari metrik, tanpa menggambar.
      *
      * @return array<string, string> nilai kertas => alasan
      */
@@ -116,7 +118,7 @@ class PdfRoster
 
             foreach (KertasCetak::cases() as $kertas) {
                 if ($this->lebar($isi, $kertas, self::UKURAN_HURUF_MIN, true, true, $metrik) === null) {
-                    $alasan[$kertas->value] = $this->alasan($isi, $kertas);
+                    $alasan[$kertas->value] = $this->alasan($isi, $kertas, $metrik);
                 }
             }
 
@@ -142,7 +144,7 @@ class PdfRoster
         $terbesar = $this->terbesarMuatLebar($isi, $kertas, true, $metrik);
 
         if ($terbesar === null) {
-            throw PelanggaranAturanAkademik::kertasTerlaluSempit($this->alasan($isi, $kertas));
+            throw PelanggaranAturanAkademik::kertasTerlaluSempit($this->alasan($isi, $kertas, $metrik));
         }
 
         $gambar = fn (float $ukuran, bool $pecah): HasilPdf => $this->gambar($isi, $kertas, $options, $metrik, $mulai, $ukuran, $satuBaris === null || $ukuran > $satuBaris, $pecah);
@@ -153,7 +155,7 @@ class PdfRoster
             return $hasil;
         }
 
-        $muat = $gambar(self::UKURAN_HURUF_MIN, false);
+        $muat = $terbesar === self::UKURAN_HURUF_MIN ? $hasil : $gambar(self::UKURAN_HURUF_MIN, false);
 
         if ($muat->jumlahHalaman > 1) {
             return $gambar(self::UKURAN_HURUF_MIN, true);
@@ -257,23 +259,38 @@ class PdfRoster
      */
     private function lebar(IsiCetakRoster $isi, KertasCetak $kertas, float $ukuran, bool $duaBaris, bool $kolomKanan, FontMetrics $metrik, bool $paksa = false): ?array
     {
+        $hasil = $this->ukurKolom($isi, $kertas, $ukuran, $duaBaris, $kolomKanan, $metrik);
+
+        return $hasil['penyebab'] !== null && ! $paksa ? null : $hasil['lebar'];
+    }
+
+    /**
+     * Lebar kolom untuk ukuran huruf itu, dan penyebab kolom rombel tidak
+     * muat: null kalau muat; '' kalau isi biasa (nama rombel, "MC", sel
+     * pelajaran) pun tidak muat, artinya rombelnya terlalu banyak; selain
+     * itu label kelompok atau kode Kegiatan terpanjang yang tidak muat.
+     *
+     * @return array{lebar: array{hari: float, jam: float, pukul: float, kelas: float, kanan: float}, penyebab: ?string}
+     */
+    private function ukurKolom(IsiCetakRoster $isi, KertasCetak $kertas, float $ukuran, bool $duaBaris, bool $kolomKanan, FontMetrics $metrik): array
+    {
         $biasa = $metrik->getFont('helvetica', 'normal');
         $tebal = $metrik->getFont('helvetica', 'bold');
         $ukur = fn (string $teks, ?string $font, float $huruf = 0.0): float => $teks === '' ? 0.0 : $metrik->getTextWidth($teks, $font, $huruf > 0 ? $huruf : $ukuran);
 
         $jumlahRombel = 0;
-        $isiTerpanjang = $ukur('MC', $biasa);
+        $isiBiasa = $ukur('MC', $biasa);
 
         foreach ($isi->tingkat as $tingkat) {
             foreach ($tingkat['rombel'] as $rombel) {
                 $jumlahRombel++;
-                $isiTerpanjang = max($isiTerpanjang, $ukur($rombel, $tebal));
+                $isiBiasa = max($isiBiasa, $ukur($rombel, $tebal));
             }
         }
 
         $jam = $ukur('Jam', $tebal);
         $pukul = $ukur('Pukul', $tebal);
-        $kegiatan = [];
+        $label = [];
 
         foreach ($isi->minggu as $hari) {
             foreach ($hari['baris'] as $baris) {
@@ -287,17 +304,16 @@ class PdfRoster
 
                 foreach ($baris['sel'] as $sel) {
                     foreach ($sel['pelajaran'] as $teks) {
-                        $isiTerpanjang = max($isiTerpanjang, $ukur($teks, $biasa));
+                        $isiBiasa = max($isiBiasa, $ukur($teks, $biasa));
                     }
 
                     foreach ($sel['kelompok'] as $teks) {
-                        foreach ($duaBaris ? explode(' (', $teks) : [$teks] as $bagian) {
-                            $isiTerpanjang = max($isiTerpanjang, $ukur($bagian, $biasa));
-                        }
+                        $bagian = $duaBaris ? explode(' (', $teks) : [$teks];
+                        $label[] = [$teks, max(array_map(fn (string $satu): float => $ukur($satu, $biasa), $bagian)), 1];
                     }
 
                     if ($sel['kegiatan'] !== null) {
-                        $kegiatan[] = [$ukur($sel['kegiatan'], $tebal, $ukuran + 1), $sel['lebar']];
+                        $label[] = [$sel['kegiatan'], $ukur($sel['kegiatan'], $tebal, $ukuran + 1), $sel['lebar']];
                     }
                 }
             }
@@ -310,21 +326,36 @@ class PdfRoster
         $lebarKanan = $kolomKanan ? self::LEBAR_KANAN : 0.0;
         $ruang = $kertas->ukuran()[2] - 2 * self::MARGIN - ($jumlahRombel + 3 + ($kolomKanan ? 1 : 0)) * self::TAMBAHAN_KOLOM - $lebarHari - $lebarJam - $lebarPukul - $lebarKanan;
         $lebarKelas = $ruang / $jumlahRombel;
-        $muat = $isiTerpanjang + self::LONGGAR <= $lebarKelas;
+        $penyebab = $isiBiasa + self::LONGGAR <= $lebarKelas ? null : '';
+        $lebihTerjauh = 0.0;
 
-        foreach ($kegiatan as [$lebarTeks, $kolom]) {
-            $muat = $muat && $lebarTeks + self::LONGGAR <= $kolom * $lebarKelas + ($kolom - 1) * self::TAMBAHAN_KOLOM;
+        foreach ($label as [$teks, $lebarTeks, $kolom]) {
+            $lebih = $lebarTeks + self::LONGGAR - ($kolom * $lebarKelas + ($kolom - 1) * self::TAMBAHAN_KOLOM);
+
+            if ($penyebab !== '' && $lebih > $lebihTerjauh) {
+                $penyebab = $teks;
+                $lebihTerjauh = $lebih;
+            }
         }
 
-        if (! $muat && ! $paksa) {
-            return null;
-        }
-
-        return ['hari' => $lebarHari, 'jam' => $lebarJam, 'pukul' => $lebarPukul, 'kelas' => max(0.0, $lebarKelas), 'kanan' => $lebarKanan];
+        return [
+            'lebar' => ['hari' => $lebarHari, 'jam' => $lebarJam, 'pukul' => $lebarPukul, 'kelas' => max(0.0, $lebarKelas), 'kanan' => $lebarKanan],
+            'penyebab' => $penyebab,
+        ];
     }
 
-    private function alasan(IsiCetakRoster $isi, KertasCetak $kertas): string
+    /**
+     * Alasan kertas tidak muat bahkan di UKURAN_HURUF_MIN dengan label dua
+     * baris: rombelnya terlalu banyak, atau label yang terlalu panjang.
+     */
+    private function alasan(IsiCetakRoster $isi, KertasCetak $kertas, FontMetrics $metrik): string
     {
+        $penyebab = $this->ukurKolom($isi, $kertas, self::UKURAN_HURUF_MIN, true, true, $metrik)['penyebab'];
+
+        if ($penyebab !== null && $penyebab !== '') {
+            return "{$kertas->nama()}: label \"{$penyebab}\" terlalu panjang untuk kolom rombel";
+        }
+
         $jumlahRombel = array_sum(array_map(fn (array $tingkat): int => count($tingkat['rombel']), $isi->tingkat));
 
         return "{$kertas->nama()}: terlalu lebar untuk {$jumlahRombel} rombel";

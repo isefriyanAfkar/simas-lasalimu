@@ -11,7 +11,9 @@ namespace App\Domains\Academic\Services;
  *   kelompok (mc), dari kiri ke kanan; kalau kelompok lebih banyak dari
  *   kolomnya, dibagi bergiliran sehingga satu sel memuat beberapa
  *   kelompok. Tanpa kolom mc, semua kolom tingkat itu dipakai. Rombel yang
- *   punya pelajaran sendiri menampilkan keduanya.
+ *   punya pelajaran sendiri menampilkan keduanya. Kolom Kegiatan tidak
+ *   dipakai, kecuali semua kolom tingkat itu Kegiatan; sel seperti itu
+ *   membawa kode Kegiatan dan kelompok, dan tidak digabung.
  * - Sel Kegiatan (sel yang isinya hanya satu mapel berjenis Kegiatan, tanpa
  *   kelompok) digabung: lebih dulu mendatar, kolom bersebelahan dalam satu
  *   tingkat dengan kode yang sama; lalu menurun, jam berurutan yang rentang
@@ -114,6 +116,12 @@ final class PetakRoster
 
         foreach ($kelompok as $tingkat => $daftar) {
             $kolomTingkat = array_keys(array_filter($tingkatKolom, fn (int $nomor): bool => $nomor === $tingkat));
+            $kolomBukanKegiatan = array_values(array_filter($kolomTingkat, fn (int $kolom): bool => $petak[$kolom]['kegiatan'] === null));
+
+            if ($kolomBukanKegiatan !== []) {
+                $kolomTingkat = $kolomBukanKegiatan;
+            }
+
             $kolomMc = array_values(array_filter($kolomTingkat, fn (int $kolom): bool => $petak[$kolom]['mc']));
             $tujuan = $kolomMc === [] ? $kolomTingkat : $kolomMc;
 

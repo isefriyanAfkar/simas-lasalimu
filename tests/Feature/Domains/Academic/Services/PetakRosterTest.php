@@ -92,6 +92,40 @@ class PetakRosterTest extends TestCase
     }
 
     /**
+     * Kelompok tidak ditempatkan di kolom Kegiatan, supaya blok Kegiatan
+     * tetap utuh dan kodenya tercetak.
+     */
+    public function test_kelompok_tidak_ditempatkan_di_kolom_kegiatan(): void
+    {
+        $hasil = app(PetakRoster::class)->hari(self::TINGKAT_KOLOM, [
+            $this->jam('I', [$this->sel(), $this->sel(), $this->sel(), $this->sel(kegiatan: 'P5'), $this->sel(), $this->sel(['B5'])], [1 => ['K1 (1)', 'K2 (2)']]),
+        ]);
+
+        $this->assertSame([
+            $this->petak(3, 1, kegiatan: 'P5'),
+            $this->petak(4, 1, kelompok: ['K1 (1)']),
+            $this->petak(5, 1, ['B5'], ['K2 (2)']),
+        ], array_slice($hasil[0]['sel'] ?? [], 3));
+    }
+
+    /**
+     * Kalau semua kolom tingkat itu Kegiatan, kelompok tetap ditempatkan;
+     * selnya membawa kode Kegiatan dan kelompok, dan tidak digabung.
+     */
+    public function test_kelompok_di_tingkat_yang_semua_kolomnya_kegiatan_tetap_tampil_bersama_kodenya(): void
+    {
+        $p5 = $this->sel(kegiatan: 'P5');
+        $hasil = app(PetakRoster::class)->hari(self::TINGKAT_KOLOM, [
+            $this->jam('I', [$this->sel(), $this->sel(), $this->sel(), $p5, $p5, $p5], [1 => ['K1 (1)']]),
+        ]);
+
+        $this->assertSame([
+            $this->petak(3, 1, kelompok: ['K1 (1)'], kegiatan: 'P5'),
+            $this->petak(4, 1, kegiatan: 'P5', lebar: 2),
+        ], array_slice($hasil[0]['sel'] ?? [], 3));
+    }
+
+    /**
      * Kolom moving class yang tidak kebagian kelompok tetap ditandai mc.
      */
     public function test_kolom_moving_class_tanpa_kelompok_tetap_ditandai(): void

@@ -30,11 +30,12 @@ use Illuminate\Support\Str;
  *   dan pukul terpisah.
  * - Kolom dari RosterService::kolomKisi: rombel per tingkat, tanpa kolom
  *   Pilihan.
- * - Kode cetak mapel: khusus cetakan, setiap mapel dalam versi selain
- *   Kegiatan diberi kode huruf (A, B, ..., Z, AA) menurut urutan mapel
- *   yang diatur sekolah, yang tanpa urutan di belakang urut nama.
- *   Kegiatan memakai kode mapel SIMAS-nya ("P5") dan di legenda tercantum
- *   sesudah huruf pelajaran.
+ * - Kode cetak mapel: khusus cetakan, setiap mapel di sel pelajaran rombel
+ *   selain Kegiatan diberi kode huruf (A, B, ..., Z, AA) menurut urutan
+ *   mapel yang diatur sekolah, yang tanpa urutan di belakang urut nama,
+ *   melewati huruf yang sudah dipakai kode Kegiatan. Kegiatan memakai kode
+ *   mapel SIMAS-nya ("P5") dan di legenda tercantum sesudah huruf
+ *   pelajaran.
  * - Sel: pelajaran "D3" (kode huruf dan nomor guru, yaitu ptk.kode),
  *   kelompok "PJOK 1 (7)" di kolom rombel yang siswanya ikut kelompok,
  *   Kegiatan tanpa nomor guru. Penempatan kelompok dan gabungan Kegiatan
@@ -164,12 +165,14 @@ class DokumenRoster
     }
 
     /**
-     * Kode cetak setiap mapel dalam versi itu (pelajaran rombel dan
-     * kelompok): huruf A, B, ..., Z, AA menurut urutan mapel yang diatur
-     * sekolah, mapel tanpa urutan di belakang urut nama; Kegiatan tidak
-     * mendapat huruf, memakai kode SIMAS-nya, dan di legenda tercantum
-     * sesudah huruf pelajaran. Stabil dalam satu versi selama urutan mapel
-     * tidak diubah.
+     * Kode cetak setiap mapel yang tampil di sel pelajaran rombel versi itu
+     * (mapel yang hanya diajarkan lewat kelompok tidak, karena sel kelompok
+     * memakai nama kelompok): huruf A, B, ..., Z, AA menurut urutan mapel
+     * yang diatur sekolah, mapel tanpa urutan di belakang urut nama.
+     * Kegiatan tidak mendapat huruf, memakai kode SIMAS-nya, dan di legenda
+     * tercantum sesudah huruf pelajaran; huruf yang sama dengan kode
+     * Kegiatan dilewati (Kegiatan berkode "A" membuat pelajaran pertama
+     * "B"). Stabil dalam satu versi selama urutan mapel tidak diubah.
      *
      * @return array{0: array<int, string>, 1: array<string, string>} id mapel => kode cetak, dan kode cetak => nama
      */
@@ -178,7 +181,7 @@ class DokumenRoster
         $mapel = [];
 
         foreach ($roster->semua() as $entri) {
-            $satu = ($entri->penugasanMengajar ?? $entri->kelompokMapelPilihan)?->mataPelajaran;
+            $satu = $entri->penugasanMengajar?->mataPelajaran;
 
             if ($satu !== null) {
                 $mapel[(int) $satu->getKey()] = $satu;
@@ -188,24 +191,32 @@ class DokumenRoster
         usort($mapel, fn (MataPelajaran $a, MataPelajaran $b): int => [$a->urutan === null, $a->urutan ?? 0, mb_strtolower($a->nama)] <=> [$b->urutan === null, $b->urutan ?? 0, mb_strtolower($b->nama)]);
 
         $huruf = [];
-        $legenda = [];
-        $nomor = 0;
-
-        foreach ($mapel as $satu) {
-            if ($satu->jenis !== JenisMapel::Kegiatan) {
-                $huruf[(int) $satu->getKey()] = PetakRoster::huruf(++$nomor);
-                $legenda[PetakRoster::huruf($nomor)] = $satu->nama;
-            }
-        }
+        $kodeKegiatan = [];
 
         foreach ($mapel as $satu) {
             if ($satu->jenis === JenisMapel::Kegiatan) {
                 $huruf[(int) $satu->getKey()] = $satu->kode;
-                $legenda[$satu->kode] = $satu->nama;
+                $kodeKegiatan[$satu->kode] = $satu->nama;
             }
         }
 
-        return [$huruf, $legenda];
+        $legenda = [];
+        $nomor = 0;
+
+        foreach ($mapel as $satu) {
+            if ($satu->jenis === JenisMapel::Kegiatan) {
+                continue;
+            }
+
+            do {
+                $kode = PetakRoster::huruf(++$nomor);
+            } while (isset($kodeKegiatan[$kode]));
+
+            $huruf[(int) $satu->getKey()] = $kode;
+            $legenda[$kode] = $satu->nama;
+        }
+
+        return [$huruf, $legenda + $kodeKegiatan];
     }
 
     /**
