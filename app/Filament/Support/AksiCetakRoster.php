@@ -15,6 +15,7 @@ use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * Aksi "Cetak PDF" sebuah versi roster, dipakai di daftar versi Roster
@@ -22,11 +23,19 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * dilihat). Pengguna memilih kertas; isi disusun DokumenRoster, digambar
  * PdfRoster, lalu diunduh sebagai stream. Cetak yang ditolak (guru tanpa
  * kode, pengaturan tanda tangan belum lengkap, atau waktu dan memori
- * membuat PDF habis) menjadi notifikasi.
+ * membuat PDF habis) menjadi notifikasi. Galat lain saat PdfRoster
+ * membuat PDF dicatat ke log galat dan menjadi notifikasi PESAN_GAGAL,
+ * tanpa unduhan.
  * Akses mengikuti VersiRosterPolicy (view).
  */
 final class AksiCetakRoster
 {
+    /**
+     * Pesan untuk galat lain saat PdfRoster membuat PDF; galatnya sendiri
+     * dicatat ke log galat.
+     */
+    public const string PESAN_GAGAL = 'Roster belum bisa dicetak karena PDF gagal dibuat. Coba lagi; kalau tetap gagal, hubungi admin.';
+
     /**
      * @param  (Closure(): ?VersiRoster)|null  $versiHalaman  versi untuk aksi halaman; null untuk aksi baris tabel
      */
@@ -62,9 +71,22 @@ final class AksiCetakRoster
                 }
 
                 try {
-                    $hasil = app(PdfRoster::class)->buat(app(DokumenRoster::class)->untuk($dicetak), KertasCetak::from($data['kertas']));
+                    $isi = app(DokumenRoster::class)->untuk($dicetak);
                 } catch (PelanggaranAturanAkademik $exception) {
                     Notification::make()->danger()->title($exception->getMessage())->send();
+
+                    return null;
+                }
+
+                try {
+                    $hasil = app(PdfRoster::class)->buat($isi, KertasCetak::from($data['kertas']));
+                } catch (PelanggaranAturanAkademik $exception) {
+                    Notification::make()->danger()->title($exception->getMessage())->send();
+
+                    return null;
+                } catch (Throwable $exception) {
+                    report($exception);
+                    Notification::make()->danger()->title(self::PESAN_GAGAL)->send();
 
                     return null;
                 }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Filament\Pages;
 
+use App\Domains\Academic\Enums\KertasCetak;
 use App\Domains\Academic\Enums\StatusVersiRoster;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
@@ -9,6 +10,8 @@ use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\VersiRoster;
+use App\Domains\Academic\Services\HasilPdf;
+use App\Domains\Academic\Services\IsiCetakRoster;
 use App\Domains\Academic\Services\PdfRoster;
 use App\Domains\Academic\Services\PolaJamService;
 use App\Domains\Academic\Services\RombelService;
@@ -24,11 +27,13 @@ use App\Filament\Pages\KelolaRosterPelajaran;
 use App\Filament\Pages\SusunRoster;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
+use Dompdf\Exception as DompdfException;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -306,6 +311,31 @@ class RosterPelajaranPageTest extends TestCase
             ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4'])
             ->assertNotified('Waktu membuat PDF roster habis. Coba lagi beberapa saat lagi; kalau tetap gagal, hubungi admin.')
             ->assertNoFileDownloaded();
+    }
+
+    /**
+     * Galat dompdf lain (bukan waktu atau memori) menjadi notifikasi umum,
+     * dicatat ke log galat, tanpa unduhan.
+     */
+    public function test_galat_lain_saat_membuat_pdf_menjadi_notifikasi_dan_dicatat(): void
+    {
+        Exceptions::fake();
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $this->app->instance(PdfRoster::class, new class extends PdfRoster
+        {
+            public function buat(IsiCetakRoster $isi, KertasCetak $kertas): HasilPdf
+            {
+                throw new DompdfException('Frame not found in cellmap');
+            }
+        });
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4'])
+            ->assertNotified('Roster belum bisa dicetak karena PDF gagal dibuat. Coba lagi; kalau tetap gagal, hubungi admin.')
+            ->assertNoFileDownloaded();
+
+        Exceptions::assertReported(fn (DompdfException $galat): bool => $galat->getMessage() === 'Frame not found in cellmap');
     }
 
     public function test_cetak_pdf_ditolak_dengan_pesan_kalau_guru_belum_punya_kode(): void
