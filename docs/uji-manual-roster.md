@@ -8,6 +8,23 @@ tidak muat, dan tanda tangan yang tidak terpisah dari legenda. Yang tidak
 bisa diperiksa PHPUnit adalah tampilannya. Jalankan daftar ini setiap kali
 templat itu diubah, dan sebelum roster pertama dicetak untuk ditempel.
 
+## Pratinjau cepat tanpa data
+
+Untuk melihat tata letak tanpa menyiapkan data, jalankan di komputer lokal
+(ditolak di production, tidak menyentuh database):
+
+```
+php artisan simas:contoh-cetak-roster --kertas=f4-tegak
+```
+
+Perintah ini menggambar tiruan roster kertas sekolah (9 rombel, 6 hari,
+moving class XI dan XII, P5 hari Sabtu, 25 guru bernama rekaan, 21 mapel)
+dengan templat dan PdfRoster yang sungguhan, lalu mencetak path PDF-nya
+(`storage/app/private/contoh/roster-contoh-f4-tegak.pdf`), ukuran huruf,
+dan jumlah halaman. Pilihan `--kertas`: `f4-tegak`, `a4-tegak`,
+`f4-mendatar`, `a4-mendatar`. Pratinjau ini tidak menggantikan daftar uji
+di bawah, yang memakai roster sungguhan.
+
 ## Persiapan
 
 1. Masuk sebagai **super admin** (hanya super admin yang boleh membuka

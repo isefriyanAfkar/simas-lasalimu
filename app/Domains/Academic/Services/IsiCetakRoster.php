@@ -17,7 +17,7 @@ namespace App\Domains\Academic\Services;
  *   cetak dan nomor guru), kelompok "BIO 2 (25)" (kode mapel, nomor
  *   kelompok, dan nomor guru), Kegiatan hanya kode mapel SIMAS-nya ("P5").
  * - kodeMapel: kode cetak => nama mapel; guru: nomor guru (ptk.kode) =>
- *   nama lengkap.
+ *   nama lengkap (nomor berupa angka menjadi kunci int di PHP).
  * - keterangan: jenis petak berwarna yang ada (kelompok dan kegiatan) per
  *   nomor tingkat, untuk keterangan di bawah tabel.
  *
@@ -27,7 +27,7 @@ final readonly class IsiCetakRoster
 {
     /**
      * @param  array{logo_kiri: ?string, logo_kanan: ?string, baris: list<string>, nama_sekolah: string, keterangan: string}  $kop
-     * @param  array<string, string>  $guru
+     * @param  array<int|string, string>  $guru
      * @param  array{tempat: string, tanggal: string, jabatan: string, nama: string, nip: ?string}  $tandaTangan
      * @param  list<array{nama: string, rombel: list<string>}>  $tingkat
      * @param  list<array{nama: string, baris: list<BarisPetak>}>  $minggu
