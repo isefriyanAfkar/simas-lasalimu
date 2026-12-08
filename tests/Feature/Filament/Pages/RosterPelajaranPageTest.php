@@ -30,6 +30,7 @@ use Database\Seeders\PeranDanIzinSeeder;
 use Dompdf\Exception as DompdfException;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -290,11 +291,67 @@ class RosterPelajaranPageTest extends TestCase
         $draf = $this->versi($this->ganjil, null, [[Hari::Senin, 1, $this->penugasan($this->xb, jp: 1)]]);
 
         Livewire::test(KelolaRosterPelajaran::class)
-            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'a4'])
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'a4-tegak'])
             ->assertHasNoFormErrors()
             ->assertFileDownloaded('roster-ganjil-2026-2027-mulai-2026-11-30.pdf')
-            ->callAction(TestAction::make('cetakPdf')->table($draf), data: ['kertas' => 'f4'])
+            ->callAction(TestAction::make('cetakPdf')->table($draf), data: ['kertas' => 'f4-tegak'])
             ->assertFileDownloaded('roster-ganjil-2026-2027-draf.pdf');
+    }
+
+    /**
+     * Kertas yang tidak muat (menurut PdfRoster::alasanTidakMuat) tampil
+     * nonaktif dengan alasannya, dan bawaannya kertas pertama yang muat
+     * dalam urutan F4 tegak, A4 tegak, F4 mendatar, A4 mendatar.
+     */
+    public function test_kertas_yang_tidak_muat_nonaktif_dengan_alasan_dan_bawaannya_yang_pertama_muat(): void
+    {
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $this->app->instance(PdfRoster::class, new class extends PdfRoster
+        {
+            public function alasanTidakMuat(IsiCetakRoster $isi): array
+            {
+                return [
+                    'f4-tegak' => 'F4 tegak: terlalu lebar untuk 15 rombel',
+                    'a4-tegak' => 'A4 tegak: terlalu lebar untuk 15 rombel',
+                ];
+            }
+        });
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('cetakPdf')->table($berlaku))
+            ->assertSchemaStateSet(['kertas' => 'f4-mendatar'])
+            ->assertFormFieldExists('kertas', 'mountedActionSchema0', function (Select $kertas): bool {
+                return $kertas->getOptions() === [
+                    'f4-tegak' => 'F4 tegak: terlalu lebar untuk 15 rombel',
+                    'a4-tegak' => 'A4 tegak: terlalu lebar untuk 15 rombel',
+                    'f4-mendatar' => 'F4 mendatar (330 × 215 mm)',
+                    'a4-mendatar' => 'A4 mendatar (297 × 210 mm)',
+                ] && $kertas->isOptionDisabled('f4-tegak', 'F4 tegak: terlalu lebar untuk 15 rombel')
+                    && $kertas->isOptionDisabled('a4-tegak', 'A4 tegak: terlalu lebar untuk 15 rombel')
+                    && ! $kertas->isOptionDisabled('f4-mendatar', 'F4 mendatar (330 × 215 mm)');
+            })
+            ->setActionData(['kertas' => 'f4-tegak'])
+            ->callMountedAction()
+            ->assertHasFormErrors(['kertas' => ['in']])
+            ->assertNoFileDownloaded();
+    }
+
+    /**
+     * Kalau isi cetak belum bisa disusun (misalnya guru tanpa kode), modal
+     * tetap terbuka dengan semua kertas aktif; penolakannya muncul saat
+     * mengunduh.
+     */
+    public function test_semua_kertas_aktif_kalau_isi_cetak_belum_bisa_disusun(): void
+    {
+        $this->aturCetak();
+        $this->hafida->update(['kode' => null]);
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->mountAction(TestAction::make('cetakPdf')->table($berlaku))
+            ->assertSchemaStateSet(['kertas' => 'f4-tegak'])
+            ->assertFormFieldExists('kertas', 'mountedActionSchema0', fn (Select $kertas): bool => ! $kertas->isOptionDisabled('f4-tegak', 'F4 tegak (215 × 330 mm)'));
     }
 
     /**
@@ -308,7 +365,7 @@ class RosterPelajaranPageTest extends TestCase
         $this->app->instance(PdfRoster::class, new PdfRoster(batasDetik: 0.0));
 
         Livewire::test(KelolaRosterPelajaran::class)
-            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4'])
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4-tegak'])
             ->assertNotified('Waktu membuat PDF roster habis. Coba lagi beberapa saat lagi; kalau tetap gagal, hubungi admin.')
             ->assertNoFileDownloaded();
     }
@@ -331,7 +388,7 @@ class RosterPelajaranPageTest extends TestCase
         });
 
         Livewire::test(KelolaRosterPelajaran::class)
-            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4'])
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4-tegak'])
             ->assertNotified('Roster belum bisa dicetak karena PDF gagal dibuat. Coba lagi; kalau tetap gagal, hubungi admin.')
             ->assertNoFileDownloaded();
 
@@ -345,7 +402,7 @@ class RosterPelajaranPageTest extends TestCase
         $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
 
         Livewire::test(KelolaRosterPelajaran::class)
-            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4'])
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4-tegak'])
             ->assertNotified('Guru berikut belum punya kode (nomor guru): Hafida. Isi kodenya di halaman Guru dan Staf.')
             ->assertNoFileDownloaded();
     }

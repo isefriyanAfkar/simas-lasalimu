@@ -184,7 +184,7 @@ class LihatJadwalPageTest extends TestCase
 
         $this->halaman()
             ->set('versi', (string) $this->draf->id)
-            ->callAction('cetakPdf', data: ['kertas' => 'f4'])
+            ->callAction('cetakPdf', data: ['kertas' => 'f4-tegak'])
             ->assertHasNoFormErrors()
             ->assertFileDownloaded('roster-ganjil-2026-2027-draf.pdf');
     }

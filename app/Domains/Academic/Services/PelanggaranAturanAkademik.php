@@ -329,6 +329,14 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self('Memori server tidak cukup untuk membuat PDF roster. Hubungi admin.');
     }
 
+    /**
+     * @param  string  $alasan  misalnya "F4 tegak: terlalu lebar untuk 27 rombel"
+     */
+    public static function kertasTerlaluSempit(string $alasan): self
+    {
+        return new self("{$alasan}. Pilih kertas lain.");
+    }
+
     public static function kepalaSekolahTidakAktif(): self
     {
         return new self('Kepala sekolah yang tersimpan sudah tidak aktif. Pilih kepala sekolah baru di Pengaturan Sekolah.');

@@ -14,18 +14,30 @@ use Illuminate\Support\Facades\File;
 
 /**
  * Menggambar IsiCetakRoster menjadi PDF dengan templat cetak.roster lewat
- * dompdf, di kertas F4 atau A4 mendatar, huruf Helvetica bawaan PDF.
+ * dompdf, mengikuti roster kertas sekolah: seminggu satu tabel, huruf
+ * Helvetica bawaan PDF.
  *
+ * - Lebar kolom dihitung dari metrik Helvetica dompdf, tanpa menggambar:
+ *   kolom hari, jam, pukul, dan kanan (kode mapel, kode guru, tanda
+ *   tangan) sesuai isinya, sisanya dibagi rata ke kolom rombel. Isi sel
+ *   terpanjang harus muat di kolomnya. Label kelompok dipecah dua baris
+ *   (sebelum "(") hanya kalau tanpa itu kolomnya tidak muat.
+ * - Kertas yang kolom rombelnya tidak muat bahkan di UKURAN_HURUF_MIN
+ *   dengan label dua baris disebut alasanTidakMuat, dan cetak di kertas itu
+ *   ditolak.
+ * - Ukuran huruf: yang terbesar (kelipatan 0,25 pt, sampai
+ *   UKURAN_HURUF_MAKS) yang muat lebar dan membuat seminggu muat satu
+ *   halaman, dicari dengan menggambar (pencarian biner). Kalau di
+ *   UKURAN_HURUF_MIN tetap lebih dari satu halaman, roster dipecah per hari
+ *   utuh: setiap hari satu tabel dengan judul kolomnya, lalu kode mapel,
+ *   kode guru, tanda tangan, dan keterangan bersama di bawah.
  * - Sumber jarak jauh, PHP, dan JavaScript dimatikan; logo disisipkan
  *   sebagai data URI dari path yang disiapkan DokumenRoster.
- * - Ukuran huruf kisi sebesar mungkin, antara UKURAN_HURUF_MIN dan
- *   UKURAN_HURUF_MAKS, selama isi sel terpanjang (diukur dengan metrik
- *   Helvetica dompdf) muat di lebar kolomnya. Di bawah batas bawah, teks
- *   pindah baris, tidak dikecilkan lagi.
  * - Folder font dan cache font di storage/app/dompdf-font, bukan vendor/.
  *   Selama cache Helvetica belum lengkap, pembuatan PDF memegang kunci
  *   berkas, supaya dua proses tidak menulis cache yang sama bersamaan.
- * - Waktu dan memori diperiksa setiap kali sebuah bagian selesai digambar;
+ * - Waktu (dihitung sejak buat dipanggil, untuk semua percobaan gambar)
+ *   dan memori diperiksa setiap kali sebuah bagian selesai digambar;
  *   melewati batas (bawaannya 25 detik, dan 85% memory_limit) menolak
  *   cetak dengan PelanggaranAturanAkademik, sebelum PHP berhenti dengan
  *   galat fatal.
@@ -38,15 +50,28 @@ class PdfRoster
 
     public const float UKURAN_HURUF_MAKS = 11.0;
 
-    /**
-     * Margin halaman di templat (8 mm), dalam point.
-     */
-    private const float MARGIN = 22.68;
+    private const float LANGKAH = 0.25;
 
     /**
-     * Padding kiri-kanan, garis sel, dan sedikit kelonggaran, dalam point.
+     * Margin halaman di templat (7 mm), dalam point.
      */
-    private const float TEPI_SEL = 5.0;
+    private const float MARGIN = 19.84;
+
+    /**
+     * Lebar kolom kanan (45 mm), dalam point.
+     */
+    private const float LEBAR_KANAN = 127.56;
+
+    /**
+     * Padding kiri-kanan (2 × 0,3 mm) dan garis setiap kolom, yang
+     * ditambahkan dompdf di luar lebar kolom, dalam point.
+     */
+    private const float TAMBAHAN_KOLOM = 2.2;
+
+    /**
+     * Kelonggaran isi sel, dalam point.
+     */
+    private const float LONGGAR = 1.5;
 
     /**
      * Varian Helvetica yang dipakai templat.
@@ -75,18 +100,85 @@ class PdfRoster
     }
 
     /**
+     * Kertas yang kolom rombelnya tidak muat bahkan di UKURAN_HURUF_MIN,
+     * dengan alasannya, misalnya "F4 tegak: terlalu lebar untuk 27 rombel".
+     * Dihitung dari metrik, tanpa menggambar.
+     *
+     * @return array<string, string> nilai kertas => alasan
+     */
+    public function alasanTidakMuat(IsiCetakRoster $isi): array
+    {
+        $options = $this->opsi();
+
+        return $this->denganCacheFont($options->getFontCache(), function () use ($isi, $options): array {
+            $metrik = (new Dompdf($options))->getFontMetrics();
+            $alasan = [];
+
+            foreach (KertasCetak::cases() as $kertas) {
+                if ($this->lebar($isi, $kertas, self::UKURAN_HURUF_MIN, true, true, $metrik) === null) {
+                    $alasan[$kertas->value] = $this->alasan($isi, $kertas);
+                }
+            }
+
+            return $alasan;
+        });
+    }
+
+    /**
      * @throws PelanggaranAturanAkademik
      */
     public function buat(IsiCetakRoster $isi, KertasCetak $kertas): HasilPdf
     {
         $options = $this->opsi();
 
-        return $this->denganCacheFont($options->getFontCache(), fn (): HasilPdf => $this->gambar($isi, $kertas, $options));
+        return $this->denganCacheFont($options->getFontCache(), fn (): HasilPdf => $this->cari($isi, $kertas, $options));
     }
 
-    private function gambar(IsiCetakRoster $isi, KertasCetak $kertas, Options $options): HasilPdf
+    private function cari(IsiCetakRoster $isi, KertasCetak $kertas, Options $options): HasilPdf
     {
         $mulai = microtime(true);
+        $metrik = (new Dompdf($options))->getFontMetrics();
+        $satuBaris = $this->terbesarMuatLebar($isi, $kertas, false, $metrik);
+        $terbesar = $this->terbesarMuatLebar($isi, $kertas, true, $metrik);
+
+        if ($terbesar === null) {
+            throw PelanggaranAturanAkademik::kertasTerlaluSempit($this->alasan($isi, $kertas));
+        }
+
+        $gambar = fn (float $ukuran, bool $pecah): HasilPdf => $this->gambar($isi, $kertas, $options, $metrik, $mulai, $ukuran, $satuBaris === null || $ukuran > $satuBaris, $pecah);
+
+        $hasil = $gambar($terbesar, false);
+
+        if ($hasil->jumlahHalaman === 1) {
+            return $hasil;
+        }
+
+        $muat = $gambar(self::UKURAN_HURUF_MIN, false);
+
+        if ($muat->jumlahHalaman > 1) {
+            return $gambar(self::UKURAN_HURUF_MIN, true);
+        }
+
+        $bawah = 0;
+        $atas = (int) round(($terbesar - self::UKURAN_HURUF_MIN) / self::LANGKAH);
+
+        while ($atas - $bawah > 1) {
+            $tengah = intdiv($bawah + $atas, 2);
+            $coba = $gambar(self::UKURAN_HURUF_MIN + $tengah * self::LANGKAH, false);
+
+            if ($coba->jumlahHalaman === 1) {
+                $bawah = $tengah;
+                $muat = $coba;
+            } else {
+                $atas = $tengah;
+            }
+        }
+
+        return $muat;
+    }
+
+    private function gambar(IsiCetakRoster $isi, KertasCetak $kertas, Options $options, FontMetrics $metrik, float $mulai, float $ukuranHuruf, bool $duaBaris, bool $pecah): HasilPdf
+    {
         $batasMemori = $this->batasMemori ?? self::batasMemoriBawaan();
         $halaman = [];
         $ukuran = [];
@@ -116,15 +208,15 @@ class PdfRoster
             ];
         }]]);
 
-        [$ukuranHuruf, $lebarJam] = $this->ukuranHuruf($isi, $kertas, $dompdf->getFontMetrics());
-
         $dompdf->setPaper($kertas->ukuran());
         $dompdf->loadHtml(view('cetak.roster', [
             'isi' => $isi,
             'logoKiri' => $this->dataUri($isi->kop['logo_kiri']),
             'logoKanan' => $this->dataUri($isi->kop['logo_kanan']),
             'ukuranHuruf' => $ukuranHuruf,
-            'lebarJam' => $lebarJam,
+            'lebar' => $this->lebar($isi, $kertas, $ukuranHuruf, $duaBaris, ! $pecah, $metrik) ?? $this->lebar($isi, $kertas, $ukuranHuruf, true, ! $pecah, $metrik, true),
+            'duaBaris' => $duaBaris,
+            'pecah' => $pecah,
         ])->render());
         $dompdf->render();
 
@@ -137,88 +229,135 @@ class PdfRoster
             $perPenanda[$penanda] = $nomor;
         }
 
-        return new HasilPdf($isiPdf, $dompdf->getCanvas()->get_page_count(), $perPenanda, $ukuranHuruf, $ukuran);
+        return new HasilPdf($isiPdf, $dompdf->getCanvas()->get_page_count(), $perPenanda, $ukuranHuruf, $ukuran, $pecah);
     }
 
     /**
-     * Ukuran huruf kisi terbesar (kelipatan 0,25 pt) yang membuat isi sel
-     * dan kepala kolom terpanjang muat di lebar kolom, dan lebar kolom jam
-     * untuk ukuran itu, dalam point.
-     *
-     * @return array{0: float, 1: float}
+     * Ukuran huruf terbesar (kelipatan LANGKAH) yang membuat kolom rombel
+     * muat di kertas itu dengan kolom kanan, atau null kalau tidak muat
+     * bahkan di UKURAN_HURUF_MIN.
      */
-    private function ukuranHuruf(IsiCetakRoster $isi, KertasCetak $kertas, FontMetrics $metrik): array
+    private function terbesarMuatLebar(IsiCetakRoster $isi, KertasCetak $kertas, bool $duaBaris, FontMetrics $metrik): ?float
     {
-        $biasa = $metrik->getFont('helvetica', 'normal');
-        $tebal = $metrik->getFont('helvetica', 'bold');
-        $lebar = fn (string $teks, ?string $font): float => $teks === '' ? 0.0 : $metrik->getTextWidth($teks, $font, 1.0);
-
-        $isiTerpanjang = $lebar('MC', $biasa);
-        $jamTerpanjang = $lebar('Jam', $tebal);
-        $jumlahKolom = 0;
-
-        foreach ($isi->kolom as $tingkat) {
-            foreach ($tingkat['kolom'] as $nama) {
-                $isiTerpanjang = max($isiTerpanjang, $lebar($nama, $tebal));
-                $jumlahKolom++;
+        for ($ukuran = self::UKURAN_HURUF_MAKS; $ukuran >= self::UKURAN_HURUF_MIN; $ukuran -= self::LANGKAH) {
+            if ($this->lebar($isi, $kertas, $ukuran, $duaBaris, true, $metrik) !== null) {
+                return $ukuran;
             }
         }
 
-        foreach ($isi->hari as $hari) {
+        return null;
+    }
+
+    /**
+     * Lebar kolom hari, jam, pukul, kelas (setiap rombel), dan kanan dalam
+     * point untuk ukuran huruf itu, atau null kalau isi sel terpanjang
+     * tidak muat di kolom rombel (kecuali $paksa).
+     *
+     * @return array{hari: float, jam: float, pukul: float, kelas: float, kanan: float}|null
+     */
+    private function lebar(IsiCetakRoster $isi, KertasCetak $kertas, float $ukuran, bool $duaBaris, bool $kolomKanan, FontMetrics $metrik, bool $paksa = false): ?array
+    {
+        $biasa = $metrik->getFont('helvetica', 'normal');
+        $tebal = $metrik->getFont('helvetica', 'bold');
+        $ukur = fn (string $teks, ?string $font, float $huruf = 0.0): float => $teks === '' ? 0.0 : $metrik->getTextWidth($teks, $font, $huruf > 0 ? $huruf : $ukuran);
+
+        $jumlahRombel = 0;
+        $isiTerpanjang = $ukur('MC', $biasa);
+
+        foreach ($isi->tingkat as $tingkat) {
+            foreach ($tingkat['rombel'] as $rombel) {
+                $jumlahRombel++;
+                $isiTerpanjang = max($isiTerpanjang, $ukur($rombel, $tebal));
+            }
+        }
+
+        $jam = $ukur('Jam', $tebal);
+        $pukul = $ukur('Pukul', $tebal);
+        $kegiatan = [];
+
+        foreach ($isi->minggu as $hari) {
             foreach ($hari['baris'] as $baris) {
+                $pukul = max($pukul, $ukur($baris['pukul'], $biasa));
+
                 if ($baris['jenis'] !== 'jam') {
                     continue;
                 }
 
-                $jamTerpanjang = max($jamTerpanjang, $lebar($baris['jam'], $tebal), $lebar($baris['waktu'], $tebal));
+                $jam = max($jam, $ukur($baris['jam'], $biasa));
 
                 foreach ($baris['sel'] as $sel) {
-                    foreach ($sel['isi'] as $teks) {
-                        $isiTerpanjang = max($isiTerpanjang, $lebar($teks, $biasa));
+                    foreach ($sel['pelajaran'] as $teks) {
+                        $isiTerpanjang = max($isiTerpanjang, $ukur($teks, $biasa));
+                    }
+
+                    foreach ($sel['kelompok'] as $teks) {
+                        foreach ($duaBaris ? explode(' (', $teks) : [$teks] as $bagian) {
+                            $isiTerpanjang = max($isiTerpanjang, $ukur($bagian, $biasa));
+                        }
+                    }
+
+                    if ($sel['kegiatan'] !== null) {
+                        $kegiatan[] = [$ukur($sel['kegiatan'], $tebal, $ukuran + 1), $sel['lebar']];
                     }
                 }
             }
         }
 
-        $ruang = $kertas->ukuran()[2] - 2 * self::MARGIN;
-        $jumlahKolom = max(1, $jumlahKolom);
+        $jumlahRombel = max(1, $jumlahRombel);
+        $lebarHari = $ukuran * 1.3 + self::LONGGAR;
+        $lebarJam = $jam + self::LONGGAR;
+        $lebarPukul = $pukul + self::LONGGAR;
+        $lebarKanan = $kolomKanan ? self::LEBAR_KANAN : 0.0;
+        $ruang = $kertas->ukuran()[2] - 2 * self::MARGIN - ($jumlahRombel + 3 + ($kolomKanan ? 1 : 0)) * self::TAMBAHAN_KOLOM - $lebarHari - $lebarJam - $lebarPukul - $lebarKanan;
+        $lebarKelas = $ruang / $jumlahRombel;
+        $muat = $isiTerpanjang + self::LONGGAR <= $lebarKelas;
 
-        for ($ukuran = self::UKURAN_HURUF_MAKS; $ukuran > self::UKURAN_HURUF_MIN; $ukuran -= 0.25) {
-            $lebarJam = $jamTerpanjang * $ukuran + self::TEPI_SEL;
-
-            if ($isiTerpanjang * $ukuran + self::TEPI_SEL <= ($ruang - $lebarJam) / $jumlahKolom) {
-                return [$ukuran, $lebarJam];
-            }
+        foreach ($kegiatan as [$lebarTeks, $kolom]) {
+            $muat = $muat && $lebarTeks + self::LONGGAR <= $kolom * $lebarKelas + ($kolom - 1) * self::TAMBAHAN_KOLOM;
         }
 
-        return [self::UKURAN_HURUF_MIN, $jamTerpanjang * self::UKURAN_HURUF_MIN + self::TEPI_SEL];
+        if (! $muat && ! $paksa) {
+            return null;
+        }
+
+        return ['hari' => $lebarHari, 'jam' => $lebarJam, 'pukul' => $lebarPukul, 'kelas' => max(0.0, $lebarKelas), 'kanan' => $lebarKanan];
+    }
+
+    private function alasan(IsiCetakRoster $isi, KertasCetak $kertas): string
+    {
+        $jumlahRombel = array_sum(array_map(fn (array $tingkat): int => count($tingkat['rombel']), $isi->tingkat));
+
+        return "{$kertas->nama()}: terlalu lebar untuk {$jumlahRombel} rombel";
     }
 
     /**
-     * Menjalankan $gambar; selama cache font di $folder belum lengkap,
+     * Menjalankan $kerja; selama cache font di $folder belum lengkap,
      * dengan kunci berkas, supaya cache ditulis oleh satu proses saja.
      *
-     * @param  Closure(): HasilPdf  $gambar
+     * @template T
+     *
+     * @param  Closure(): T  $kerja
+     * @return T
      */
-    private function denganCacheFont(string $folder, Closure $gambar): HasilPdf
+    private function denganCacheFont(string $folder, Closure $kerja): mixed
     {
         File::ensureDirectoryExists($folder);
         $lengkap = array_filter(self::FONT, fn (string $font): bool => ! is_file("{$folder}/{$font}.afm.json")) === [];
 
         if ($lengkap) {
-            return $gambar();
+            return $kerja();
         }
 
         $kunci = fopen("{$folder}/.kunci", 'c');
 
         if ($kunci === false) {
-            return $gambar();
+            return $kerja();
         }
 
         try {
             flock($kunci, LOCK_EX);
 
-            return $gambar();
+            return $kerja();
         } finally {
             flock($kunci, LOCK_UN);
             fclose($kunci);

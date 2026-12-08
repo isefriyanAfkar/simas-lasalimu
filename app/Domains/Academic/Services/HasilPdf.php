@@ -20,5 +20,6 @@ final readonly class HasilPdf
         public array $halaman,
         public float $ukuranHuruf = 0.0,
         public array $ukuran = [],
+        public bool $dipecah = false,
     ) {}
 }

@@ -129,7 +129,7 @@ class DokumenRosterTest extends TestCase
         ]);
     }
 
-    public function test_menyusun_kop_judul_kolom_baris_hari_legenda_dan_tanda_tangan(): void
+    public function test_menyusun_kop_judul_tabel_legenda_dan_tanda_tangan(): void
     {
         $isi = app(DokumenRoster::class)->untuk($this->berlaku);
 
@@ -137,20 +137,18 @@ class DokumenRosterTest extends TestCase
         $this->assertSame(['SMA Negeri 1 Lasalimu', 'Jl. Pendidikan No. 1 · NPSN 40201234'], [$isi->kop['nama_sekolah'], $isi->kop['keterangan']]);
         $this->assertSame([null, Storage::disk('public')->path('logo-sekolah/sekolah.png')], [$isi->kop['logo_kiri'], $isi->kop['logo_kanan']]);
         $this->assertSame(['ROSTER PELAJARAN SEMESTER GANJIL TAHUN AJARAN 2026/2027', 'Berlaku mulai 30 November 2026'], [$isi->judul, $isi->subjudul]);
-        $this->assertSame([['tingkat' => 'Kelas X', 'kolom' => ['X-A', 'X-B', 'Pilihan X']]], $isi->kolom);
-        $this->assertSame(['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'], array_column($isi->hari, 'nama'));
-
-        $senin = $isi->hari[0]['baris'];
+        $this->assertSame([['nama' => 'X', 'rombel' => ['X-A', 'X-B']]], $isi->tingkat);
+        $this->assertSame(['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'], array_column($isi->minggu, 'nama'));
         $this->assertSame([
-            ['jenis' => 'pemisah', 'teks' => 'Upacara 06.30–07.00'],
-            ['jenis' => 'jam', 'jam' => '1', 'waktu' => '07.00–07.45', 'sel' => [['isi' => ['MTK 3'], 'mc' => false], ['isi' => [], 'mc' => false], ['isi' => [], 'mc' => false]]],
-            ['jenis' => 'jam', 'jam' => '2', 'waktu' => '07.45–08.30', 'sel' => [['isi' => [], 'mc' => false], ['isi' => ['MTK 3'], 'mc' => false], ['isi' => [], 'mc' => false]]],
-            ['jenis' => 'pemisah', 'teks' => 'Istirahat 08.30–08.45'],
-            ['jenis' => 'jam', 'jam' => '3', 'waktu' => '08.45–09.30', 'sel' => [['isi' => [], 'mc' => false], ['isi' => [], 'mc' => false], ['isi' => [], 'mc' => false]]],
-        ], $senin);
-        $this->assertSame([['isi' => [], 'mc' => true], ['isi' => [], 'mc' => false], ['isi' => ['PJOK 1·7'], 'mc' => false]], $isi->hari[1]['baris'][1]['sel']);
+            ['jenis' => 'pemisah', 'label' => 'Upacara', 'pukul' => '06.30–07.00'],
+            ['jenis' => 'jam', 'jam' => 'I', 'pukul' => '07.00–07.45', 'sel' => [$this->petak(0, ['A3']), $this->petak(1)]],
+            ['jenis' => 'jam', 'jam' => 'II', 'pukul' => '07.45–08.30', 'sel' => [$this->petak(0), $this->petak(1, ['A3'])]],
+            ['jenis' => 'pemisah', 'label' => 'Istirahat', 'pukul' => '08.30–08.45'],
+            ['jenis' => 'jam', 'jam' => 'III', 'pukul' => '08.45–09.30', 'sel' => [$this->petak(0), $this->petak(1)]],
+        ], $isi->minggu[0]['baris']);
+        $this->assertSame([$this->petak(0, kelompok: ['PJOK 1 (7)'], mc: true), $this->petak(1)], $isi->minggu[1]['baris'][1]['sel'] ?? null);
 
-        $this->assertSame(['MTK' => 'Matematika', 'PJOK' => 'Pendidikan Jasmani'], $isi->mapel);
+        $this->assertSame(['A' => 'Matematika', 'B' => 'Pendidikan Jasmani'], $isi->kodeMapel);
         $this->assertSame(['3' => 'Dra. Hafida, S.Pd.', '7' => 'Sari'], $isi->guru);
         $this->assertSame([
             'tempat' => 'Lasalimu',
@@ -177,11 +175,11 @@ class DokumenRosterTest extends TestCase
 
         $isi = app(DokumenRoster::class)->untuk($versi);
 
-        $this->assertSame(['MTK 12'], $isi->hari[0]['baris'][1]['sel'][0]['isi']);
-        $this->assertSame(['ENG 3'], $isi->hari[0]['baris'][2]['sel'][1]['isi']);
-        $this->assertSame(['FIS 3'], $isi->hari[2]['baris'][1]['sel'][0]['isi']);
+        $this->assertSame(['C12'], $isi->minggu[0]['baris'][1]['sel'][0]['pelajaran'] ?? null);
+        $this->assertSame(['A3'], $isi->minggu[0]['baris'][2]['sel'][1]['pelajaran'] ?? null);
+        $this->assertSame(['B3'], $isi->minggu[2]['baris'][1]['sel'][0]['pelajaran'] ?? null);
         $this->assertSame(['3' => 'Dra. Hafida, S.Pd.', '12' => 'Darto'], $isi->guru);
-        $this->assertSame(['ENG' => 'Bahasa Inggris', 'FIS' => 'Fisika', 'MTK' => 'Matematika'], $isi->mapel);
+        $this->assertSame(['A' => 'Bahasa Inggris', 'B' => 'Fisika', 'C' => 'Matematika'], $isi->kodeMapel);
         $this->assertSame('DRAF · belum diterbitkan', $isi->subjudul);
     }
 
@@ -224,10 +222,12 @@ class DokumenRosterTest extends TestCase
     }
 
     /**
-     * Mapel berjenis Kegiatan tercetak sebagai kode hurufnya saja, tanpa
-     * nomor guru, dan sel yang sama di kolom bersebelahan dan jam berurutan
-     * digabung (aturan PetakRoster). Kegiatan yang berbagi sel dengan
-     * pelajaran lain (bentrok) tercetak biasa dengan nomor gurunya.
+     * Mapel berjenis Kegiatan tidak mendapat kode huruf: tercetak dengan
+     * kode mapel SIMAS-nya ("P5"), tanpa nomor guru, dan sel yang sama di
+     * kolom bersebelahan dan jam berurutan digabung (aturan PetakRoster).
+     * Legenda mencantumkannya dengan kode itu, sesudah huruf pelajaran.
+     * Kegiatan yang berbagi sel dengan pelajaran lain (bentrok) tercetak
+     * dengan kode SIMAS dan nomor gurunya.
      */
     public function test_cetak_tegak_kegiatan_tanpa_nomor_guru_dan_digabung(): void
     {
@@ -244,10 +244,11 @@ class DokumenRosterTest extends TestCase
         $isi = app(DokumenRoster::class)->untuk($versi);
         $rabu = $isi->minggu[2]['baris'] ?? [];
 
-        $this->assertSame([$this->petak(0, kegiatan: 'A', lebar: 2, tinggi: 2)], $rabu[1]['sel'] ?? null);
+        $this->assertSame([$this->petak(0, kegiatan: 'P5', lebar: 2, tinggi: 2)], $rabu[1]['sel'] ?? null);
         $this->assertSame([], $rabu[2]['sel'] ?? null);
-        $this->assertSame([$this->petak(0, kegiatan: 'A'), $this->petak(1)], $rabu[4]['sel'] ?? null);
-        $this->assertSame([$this->petak(0, ['B3', 'A7']), $this->petak(1)], $isi->minggu[3]['baris'][1]['sel'] ?? null);
+        $this->assertSame([$this->petak(0, kegiatan: 'P5'), $this->petak(1)], $rabu[4]['sel'] ?? null);
+        $this->assertSame([$this->petak(0, ['A3', 'P5 7']), $this->petak(1)], $isi->minggu[3]['baris'][1]['sel'] ?? null);
+        $this->assertSame(['A' => 'Matematika', 'P5' => 'Projek Penguatan Profil Pelajar Pancasila'], $isi->kodeMapel);
         $this->assertSame([['jenis' => 'kegiatan', 'tingkat' => 0]], $isi->keterangan);
     }
 

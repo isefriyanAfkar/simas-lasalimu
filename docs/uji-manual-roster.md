@@ -1,11 +1,12 @@
 # Uji manual cetak roster
 
-Tata letak PDF roster ada di `resources/views/cetak/roster.blade.php`, digambar
+Tata letak PDF roster ada di `resources/views/cetak/roster.blade.php` (dengan
+`roster-legenda.blade.php` dan `roster-keterangan.blade.php`), digambar
 `App\Domains\Academic\Services\PdfRoster` (dompdf). PHPUnit sudah memeriksa
-ukuran kertas, hari yang utuh dalam satu halaman, dan tanda tangan yang
-tidak terpisah dari legenda. Yang tidak bisa diperiksa PHPUnit adalah
-tampilannya. Jalankan daftar ini setiap kali templat itu diubah, dan
-sebelum roster pertama dicetak untuk ditempel.
+ukuran kertas, ukuran huruf, satu halaman atau pecah per hari, kertas yang
+tidak muat, dan tanda tangan yang tidak terpisah dari legenda. Yang tidak
+bisa diperiksa PHPUnit adalah tampilannya. Jalankan daftar ini setiap kali
+templat itu diubah, dan sebelum roster pertama dicetak untuk ditempel.
 
 ## Persiapan
 
@@ -16,17 +17,25 @@ sebelum roster pertama dicetak untuk ditempel.
    keduanya cetak ditolak.
 2. Keluar, lalu masuk sebagai **operator** untuk langkah-langkah berikutnya.
 3. Pastikan setiap guru di roster punya **kode** (nomor guru) di halaman
-   Guru dan Staf.
+   Guru dan Staf, dan mapel punya **urutan** di halaman Mata Pelajaran
+   (kode huruf cetak mengikuti urutan itu).
+4. Siapkan roster yang memuat kelompok mapel pilihan dan satu mapel
+   berjenis Kegiatan (misalnya P5) di beberapa rombel dan jam berurutan.
 
 ## Daftar uji
 
 | No | Langkah | Hasil yang diharapkan |
 |---:|---|---|
-| 1 | Di **Roster Pelajaran**, tekan **Cetak PDF** pada versi yang berlaku, pilih F4, lalu **Unduh PDF**. | File `roster-ganjil-…-mulai-….pdf` terunduh. Kop memuat logo instansi di kiri, logo sekolah di kanan, baris kop, nama sekolah huruf besar, alamat, dan NPSN. |
-| 2 | Buka PDF dari langkah 1. | Kertas mendatar. Setiap hari utuh dalam satu halaman, dengan kepala kolom (Kelas, rombel, Pilihan) di setiap hari. Upacara dan istirahat tampil sebagai baris abu-abu bertuliskan jamnya. |
-| 3 | Periksa sel di PDF yang sama. | Sel berisi kode mapel dan nomor guru ("MTK 3"); sel Pilihan berisi nama kelompok dan nomor guru ("PJOK 1·7"), satu kelompok per baris. Sel moving class berwarna ungu muda bertuliskan "MC". |
-| 4 | Periksa halaman terakhir. | Legenda mapel, daftar nomor guru, keterangan MC, kotak QR kosong, dan tanda tangan (tempat, tanggal hari ini, Kepala Sekolah, nama bergelar, NIP) tidak terpisah halaman. |
-| 5 | Cetak lagi dengan kertas A4, lalu cetak satu halaman ke printer. | Ukuran A4 mendatar, tulisan sel masih terbaca dari jarak satu meter. |
-| 6 | Cetak sebuah **draf** dari **Lihat Jadwal**. | File `roster-…-draf.pdf`; di bawah judul tertulis "DRAF · belum diterbitkan". |
-| 7 | Kosongkan kode seorang guru yang ada di roster, lalu cetak lagi. | Tidak ada unduhan; muncul notifikasi merah yang menyebut nama guru itu. |
-| 8 | Sebagai super admin, kosongkan tempat tanda tangan; lalu sebagai operator cetak lagi. | Tidak ada unduhan; muncul notifikasi merah "Tempat tanda tangan belum diatur. Isi tempat tanda tangan di Pengaturan Sekolah." |
+| 1 | Di **Roster Pelajaran**, tekan **Cetak PDF** pada versi yang berlaku. | Pilihan kertas berurutan F4 tegak, A4 tegak, F4 mendatar, A4 mendatar; yang terpilih adalah kertas pertama yang muat. |
+| 2 | Tekan **Unduh PDF** dengan F4 tegak. | File `roster-ganjil-…-mulai-….pdf` terunduh. Kop memuat logo instansi di kiri, logo sekolah di kanan, baris kop, nama sekolah huruf besar, alamat, dan NPSN. |
+| 3 | Buka PDF dari langkah 2. | Kertas tegak, satu tabel seminggu dalam satu halaman, tidak keluar dari tepi kertas. Nama hari ditulis tegak (diputar) di kolom paling kiri; jam ke- dalam angka Romawi (I, II, …). Upacara dan istirahat menjadi baris dengan pukul dan labelnya. Kepala kolom "KELAS X" dan seterusnya di atas rombelnya. |
+| 4 | Periksa sel di PDF yang sama. | Sel pelajaran berisi kode huruf dan nomor guru ("D20"). Kelompok mapel pilihan tertulis "nama (nomor guru)", misalnya "BIO 1 (25)", di kolom rombel yang siswanya ikut; kolom rombel lain di jam itu yang siswanya juga ikut kelompok bertuliskan "MC". Kegiatan menjadi kotak gabungan bertuliskan kode SIMAS-nya ("P5") tanpa nomor guru, menutup rombel dan jam yang dicakupnya. |
+| 5 | Periksa kolom kanan. | KODE MAPEL berisi huruf pelajaran urut ("A. Pendidikan Agama", …) lalu kode Kegiatan ("P5. …"), disusul KODE GURU, kotak QR kosong, dan tanda tangan (tempat, tanggal hari ini, Kepala Sekolah, nama bergelar, NIP). |
+| 6 | Periksa keterangan di bawah tabel. | Keterangan menjelaskan "D20", kelompok, "MC", dan kotak Kegiatan dengan kata-kata, lalu kotak warna per kelas. |
+| 7 | Cetak satu halaman ke printer **hitam-putih** (atau fotokopi hasil cetak berwarna). | Semua teks hitam tetap terbaca di atas warna. Jenis sel (pelajaran, kelompok, MC, Kegiatan) tetap bisa dibedakan dari isinya tanpa melihat warna. |
+| 8 | Cetak lagi dengan A4 tegak, lalu cetak ke printer. | Ukuran A4 tegak, satu halaman, tulisan sel masih terbaca dari jarak satu meter. |
+| 9 | Cetak roster yang sangat panjang (banyak jam per hari) dengan F4 tegak. | Kalau seminggu tidak muat satu halaman, setiap hari menjadi tabel sendiri yang utuh dalam satu halaman dengan kepala kolomnya; kode mapel, kode guru, dan tanda tangan berdampingan di bawah tabel terakhir. |
+| 10 | Pada data uji dengan sangat banyak rombel (misalnya 27), buka modal **Cetak PDF**. | Kertas tegak tampil nonaktif dengan alasannya, misalnya "F4 tegak: terlalu lebar untuk 27 rombel", dan tidak bisa dipilih; yang terpilih adalah kertas mendatar pertama yang muat. |
+| 11 | Cetak sebuah **draf** dari **Lihat Jadwal**. | File `roster-…-draf.pdf`; di bawah judul tertulis "DRAF · belum diterbitkan". |
+| 12 | Kosongkan kode seorang guru yang ada di roster, lalu cetak lagi. | Semua kertas aktif di modal; setelah **Unduh PDF** tidak ada unduhan dan muncul notifikasi merah yang menyebut nama guru itu. |
+| 13 | Sebagai super admin, kosongkan tempat tanda tangan; lalu sebagai operator cetak lagi. | Tidak ada unduhan; muncul notifikasi merah "Tempat tanda tangan belum diatur. Isi tempat tanda tangan di Pengaturan Sekolah." |

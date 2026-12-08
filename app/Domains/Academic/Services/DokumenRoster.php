@@ -25,22 +25,21 @@ use Illuminate\Support\Str;
  *   kanan (path di disk public, hanya kalau filenya ada), baris kop, nama
  *   sekolah, dan alamat dengan NPSN.
  * - Hari dan jam dari JamPelajaran::mingguanPada pada
- *   RosterService::tanggalAcuanVersi; slot bukan pelajaran (upacara,
- *   istirahat) menjadi baris pemisah.
- * - Kolom dari RosterService::kolomKisi: rombel per tingkat, lalu kolom
- *   Pilihan kalau tingkat itu punya kelompok mapel pilihan.
- * - Sel: "MTK 3" (kode mapel dan nomor guru, yaitu ptk.kode) atau
- *   "PJOK 1·7" (nama kelompok dan nomor guru); sel rombel kosong yang
- *   siswanya sedang di kelompok ditandai moving class.
- * - Legenda: mapel dan guru yang dipakai versi itu, urut kode.
- * - Cetak tegak (satu tabel seminggu): kolom rombel per tingkat tanpa
- *   kolom Pilihan, jam ke- dalam angka Romawi, pemisah dengan label dan
- *   pukul terpisah. Khusus cetakan, setiap mapel dalam versi diberi kode
- *   huruf (A, B, ..., Z, AA) menurut urutan mapel yang diatur sekolah,
- *   yang tanpa urutan di belakang urut nama; sel pelajaran "D3", kelompok
- *   "PJOK 1 (7)" di kolom rombel yang siswanya ikut kelompok, Kegiatan
- *   hanya kode hurufnya. Penempatan kelompok dan gabungan Kegiatan oleh
- *   PetakRoster.
+ *   RosterService::tanggalAcuanVersi; jam ke- dalam angka Romawi, slot
+ *   bukan pelajaran (upacara, istirahat) menjadi baris pemisah dengan label
+ *   dan pukul terpisah.
+ * - Kolom dari RosterService::kolomKisi: rombel per tingkat, tanpa kolom
+ *   Pilihan.
+ * - Kode cetak mapel: khusus cetakan, setiap mapel dalam versi selain
+ *   Kegiatan diberi kode huruf (A, B, ..., Z, AA) menurut urutan mapel
+ *   yang diatur sekolah, yang tanpa urutan di belakang urut nama.
+ *   Kegiatan memakai kode mapel SIMAS-nya ("P5") dan di legenda tercantum
+ *   sesudah huruf pelajaran.
+ * - Sel: pelajaran "D3" (kode huruf dan nomor guru, yaitu ptk.kode),
+ *   kelompok "PJOK 1 (7)" di kolom rombel yang siswanya ikut kelompok,
+ *   Kegiatan tanpa nomor guru. Penempatan kelompok dan gabungan Kegiatan
+ *   oleh PetakRoster.
+ * - Kode guru: guru yang mengajar di versi itu, urut nomor.
  * - Tanda tangan: kepala sekolah dari Pengaturan Sekolah (dicek aktif lewat
  *   CalonKepalaSekolah), tanggal hari ini menurut WaktuSekolah.
  *
@@ -64,7 +63,7 @@ class DokumenRoster
     {
         $versi->loadMissing('semester.tahunAjaran');
         $roster = $this->jadwalPelajaran->versi($versi);
-        [$mapel, $guru] = $this->legenda($roster);
+        $guru = $this->kodeGuru($roster);
         [$hurufMapel, $kodeMapel] = $this->kodeHuruf($roster);
         $tandaTangan = $this->tandaTangan();
         $kolomKisi = $this->rosterService->kolomKisi($versi->semester);
@@ -76,29 +75,24 @@ class DokumenRoster
             }
         }
 
-        $hari = [];
         $minggu = [];
 
         foreach ($this->jamPelajaran->mingguanPada($this->rosterService->tanggalAcuanVersi($versi)) as $nilaiHari => $hariPelajaran) {
             $baris = [];
-            $barisTegak = [];
 
             foreach ($hariPelajaran->slot as $slot) {
-                $waktu = str_replace(':', '.', $slot->mulai).'–'.str_replace(':', '.', $slot->selesai);
+                $pukul = str_replace(':', '.', $slot->mulai).'–'.str_replace(':', '.', $slot->selesai);
 
                 if ($slot->jamKe === null) {
-                    $baris[] = ['jenis' => 'pemisah', 'teks' => "{$slot->jenis->label()} {$waktu}"];
-                    $barisTegak[] = ['jenis' => 'pemisah', 'label' => $slot->jenis->label(), 'pukul' => $waktu];
+                    $baris[] = ['jenis' => 'pemisah', 'label' => $slot->jenis->label(), 'pukul' => $pukul];
 
                     continue;
                 }
 
-                $baris[] = ['jenis' => 'jam', 'jam' => (string) $slot->jamKe, 'waktu' => $waktu, 'sel' => $this->sel($roster, Hari::from($nilaiHari), $slot->jamKe, $kolomKisi)];
-                $barisTegak[] = ['jenis' => 'jam', 'jam' => self::romawi($slot->jamKe), 'pukul' => $waktu, ...$this->selTegak($roster, Hari::from($nilaiHari), $slot->jamKe, $kolomKisi, $hurufMapel)];
+                $baris[] = ['jenis' => 'jam', 'jam' => self::romawi($slot->jamKe), 'pukul' => $pukul, ...$this->sel($roster, Hari::from($nilaiHari), $slot->jamKe, $kolomKisi, $hurufMapel)];
             }
 
-            $hari[] = ['nama' => Hari::from($nilaiHari)->label(), 'baris' => $baris];
-            $minggu[] = ['nama' => Hari::from($nilaiHari)->label(), 'baris' => $this->petakRoster->hari($tingkatKolom, $barisTegak)];
+            $minggu[] = ['nama' => Hari::from($nilaiHari)->label(), 'baris' => $this->petakRoster->hari($tingkatKolom, $baris)];
         }
 
         $semester = $versi->semester;
@@ -109,15 +103,6 @@ class DokumenRoster
             subjudul: $versi->draf() || $versi->berlaku_mulai === null
                 ? 'DRAF · belum diterbitkan'
                 : 'Berlaku mulai '.$versi->berlaku_mulai->locale('id')->translatedFormat('j F Y'),
-            kolom: array_map(fn (array $satu): array => [
-                'tingkat' => 'Kelas '.$satu['tingkat']->label(),
-                'kolom' => [
-                    ...array_map(fn (Rombel $rombel): string => $rombel->nama, $satu['rombel']),
-                    ...($satu['pilihan'] ? ['Pilihan '.$satu['tingkat']->label()] : []),
-                ],
-            ], $kolomKisi),
-            hari: $hari,
-            mapel: $mapel,
             guru: $guru,
             tandaTangan: $tandaTangan,
             tingkat: array_map(fn (array $satu): array => [
@@ -131,16 +116,16 @@ class DokumenRoster
     }
 
     /**
-     * Isi satu jam untuk cetak tegak, urut kolom rombel: pelajaran "D3"
-     * (kode huruf dan nomor guru), Kegiatan hanya kode hurufnya kalau sel
-     * itu berisi satu mapel Kegiatan saja, mc kalau siswa rombel itu sedang
-     * di kelompok; lalu kelompok per nomor tingkat, "PJOK 1 (7)".
+     * Isi satu jam, urut kolom rombel: pelajaran "D3" (kode huruf dan nomor
+     * guru), Kegiatan hanya kode SIMAS-nya kalau sel itu berisi satu mapel
+     * Kegiatan saja (kalau berbagi sel: "P5 7"), mc kalau siswa rombel itu
+     * sedang di kelompok; lalu kelompok per nomor tingkat, "PJOK 1 (7)".
      *
      * @param  list<array{tingkat: Tingkat, rombel: list<Rombel>, pilihan: bool}>  $kolomKisi
      * @param  array<int, string>  $hurufMapel  id mapel => kode huruf
      * @return array{sel: list<array{pelajaran: list<string>, kegiatan: ?string, mc: bool}>, kelompok: array<int, list<string>>}
      */
-    private function selTegak(RosterMingguan $roster, Hari $hari, int $jamKe, array $kolomKisi, array $hurufMapel): array
+    private function sel(RosterMingguan $roster, Hari $hari, int $jamKe, array $kolomKisi, array $hurufMapel): array
     {
         $sel = [];
         $kelompok = [];
@@ -155,7 +140,9 @@ class DokumenRoster
 
                 $sel[] = [
                     'pelajaran' => $kegiatan ? [] : array_map(
-                        fn (EntriRoster $satu): string => ($hurufMapel[(int) $satu->penugasanMengajar?->mata_pelajaran_id] ?? '').$satu->penugasanMengajar?->ptk->kode,
+                        fn (EntriRoster $satu): string => ($hurufMapel[(int) $satu->penugasanMengajar?->mata_pelajaran_id] ?? '')
+                            .($satu->penugasanMengajar?->mataPelajaran->jenis === JenisMapel::Kegiatan ? ' ' : '')
+                            .$satu->penugasanMengajar?->ptk->kode,
                         $entri,
                     ),
                     'kegiatan' => $kegiatan ? ($hurufMapel[(int) $mapel[0]->getKey()] ?? null) : null,
@@ -177,12 +164,14 @@ class DokumenRoster
     }
 
     /**
-     * Kode huruf cetak setiap mapel dalam versi itu (pelajaran rombel dan
-     * kelompok): A, B, ..., Z, AA, menurut urutan mapel yang diatur
-     * sekolah; mapel tanpa urutan di belakang, urut nama. Stabil dalam satu
-     * versi selama urutan mapel tidak diubah.
+     * Kode cetak setiap mapel dalam versi itu (pelajaran rombel dan
+     * kelompok): huruf A, B, ..., Z, AA menurut urutan mapel yang diatur
+     * sekolah, mapel tanpa urutan di belakang urut nama; Kegiatan tidak
+     * mendapat huruf, memakai kode SIMAS-nya, dan di legenda tercantum
+     * sesudah huruf pelajaran. Stabil dalam satu versi selama urutan mapel
+     * tidak diubah.
      *
-     * @return array{0: array<int, string>, 1: array<string, string>} id mapel => huruf, dan huruf => nama
+     * @return array{0: array<int, string>, 1: array<string, string>} id mapel => kode cetak, dan kode cetak => nama
      */
     private function kodeHuruf(RosterMingguan $roster): array
     {
@@ -199,14 +188,24 @@ class DokumenRoster
         usort($mapel, fn (MataPelajaran $a, MataPelajaran $b): int => [$a->urutan === null, $a->urutan ?? 0, mb_strtolower($a->nama)] <=> [$b->urutan === null, $b->urutan ?? 0, mb_strtolower($b->nama)]);
 
         $huruf = [];
-        $kode = [];
+        $legenda = [];
+        $nomor = 0;
 
-        foreach ($mapel as $nomor => $satu) {
-            $huruf[(int) $satu->getKey()] = PetakRoster::huruf($nomor + 1);
-            $kode[PetakRoster::huruf($nomor + 1)] = $satu->nama;
+        foreach ($mapel as $satu) {
+            if ($satu->jenis !== JenisMapel::Kegiatan) {
+                $huruf[(int) $satu->getKey()] = PetakRoster::huruf(++$nomor);
+                $legenda[PetakRoster::huruf($nomor)] = $satu->nama;
+            }
         }
 
-        return [$huruf, $kode];
+        foreach ($mapel as $satu) {
+            if ($satu->jenis === JenisMapel::Kegiatan) {
+                $huruf[(int) $satu->getKey()] = $satu->kode;
+                $legenda[$satu->kode] = $satu->nama;
+            }
+        }
+
+        return [$huruf, $legenda];
     }
 
     /**
@@ -280,44 +279,13 @@ class DokumenRoster
     }
 
     /**
-     * Sel satu jam, urut kolom seperti kolomKisi.
+     * Guru yang mengajar di versi itu, nomor guru (ptk.kode) => nama
+     * lengkap, urut nomor. Guru tanpa kode menolak cetak.
      *
-     * @param  list<array{tingkat: Tingkat, rombel: list<Rombel>, pilihan: bool}>  $kolomKisi
-     * @return list<array{isi: list<string>, mc: bool}>
+     * @return array<string, string>
      */
-    private function sel(RosterMingguan $roster, Hari $hari, int $jamKe, array $kolomKisi): array
+    private function kodeGuru(RosterMingguan $roster): array
     {
-        $sel = [];
-
-        foreach ($kolomKisi as $satuTingkat) {
-            foreach ($satuTingkat['rombel'] as $rombel) {
-                $isi = array_map(
-                    fn (EntriRoster $entri): string => "{$entri->penugasanMengajar?->mataPelajaran->kode} {$entri->penugasanMengajar?->ptk->kode}",
-                    $roster->rombelDi($hari, $jamKe, (int) $rombel->getKey()),
-                );
-                $sel[] = ['isi' => $isi, 'mc' => $isi === [] && $roster->movingClass($hari, $jamKe, (int) $rombel->getKey()) !== []];
-            }
-
-            if ($satuTingkat['pilihan']) {
-                $sel[] = ['isi' => array_map(
-                    fn (EntriRoster $entri): string => "{$entri->kelompokMapelPilihan?->nama}·{$entri->kelompokMapelPilihan?->ptk->kode}",
-                    $roster->kelompokDi($hari, $jamKe, $satuTingkat['tingkat']),
-                ), 'mc' => false];
-            }
-        }
-
-        return $sel;
-    }
-
-    /**
-     * Mapel dan guru yang dipakai versi itu, urut kode. Guru tanpa kode
-     * menolak cetak.
-     *
-     * @return array{0: array<string, string>, 1: array<string, string>}
-     */
-    private function legenda(RosterMingguan $roster): array
-    {
-        $mapel = [];
         $guru = [];
         $tanpaKode = [];
 
@@ -328,7 +296,6 @@ class DokumenRoster
                 continue;
             }
 
-            $mapel[$sumber->mataPelajaran->kode] = $sumber->mataPelajaran->nama;
             $kode = trim((string) $sumber->ptk->kode);
 
             if ($kode === '') {
@@ -344,10 +311,9 @@ class DokumenRoster
             throw PelanggaranAturanAkademik::guruBelumPunyaKode($tanpaKode);
         }
 
-        uksort($mapel, strnatcasecmp(...));
         uksort($guru, strnatcasecmp(...));
 
-        return [$mapel, $guru];
+        return $guru;
     }
 
     /**
