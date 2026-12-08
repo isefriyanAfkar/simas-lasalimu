@@ -193,14 +193,56 @@ class JadwalPelajaran
             $perJam[$satu->hari->value][$satu->jam_ke][] = $satu;
         }
 
-        $adaKelompok = $entri->contains(fn (EntriRoster $satu): bool => $satu->kelompok_mapel_pilihan_id !== null);
+        $kelompokPerMapel = [];
+
+        foreach ($entri as $satu) {
+            $kelompok = $satu->kelompokMapelPilihan;
+
+            if ($kelompok !== null) {
+                $kelompokPerMapel[self::kunciMapelKelompok($kelompok)][(int) $kelompok->getKey()] = true;
+            }
+        }
 
         return new RosterMingguan(
             $versi,
             $perJam,
             $this->movingClass($versi, $entri),
-            $adaKelompok ? $this->penugasanGuru->nomorKelompok((int) $versi->semester_id) : [],
+            array_map(count(...), $kelompokPerMapel),
         );
+    }
+
+    /**
+     * Label kelompok yang dibentuk otomatis, bukan dari nama bebas: kode
+     * mapel, nomor kelompok yang tersimpan, dan nomor guru (ptk.kode),
+     * "BIO 2 (25)"; tanpa nomor "BIO (25)". Guru tanpa kode tampil "–".
+     * Satu-satunya tempat label ini dirakit: roster (RosterMingguan::
+     * labelKelompok) dan pesan (labelKelompokBernama) memakainya. Kelompok
+     * harus dimuat dengan mapel dan gurunya.
+     */
+    public static function labelKelompok(KelompokMapelPilihan $kelompok, bool $denganNomor = true): string
+    {
+        $kodeGuru = trim((string) $kelompok->ptk->kode);
+
+        return $kelompok->mataPelajaran->kode.($denganNomor ? " {$kelompok->nomor}" : '').' ('.($kodeGuru === '' ? '–' : $kodeGuru).')';
+    }
+
+    /**
+     * Label kelompok untuk pilihan, pesan, dan peringatan di luar roster:
+     * selalu dengan nomor, diikuti nama bebasnya, "BIO 2 (25) · Biologi
+     * Reguler".
+     */
+    public static function labelKelompokBernama(KelompokMapelPilihan $kelompok): string
+    {
+        return self::labelKelompok($kelompok).' · '.$kelompok->nama;
+    }
+
+    /**
+     * "tingkat-mapel": kelompok dengan kunci yang sama bernomor dalam satu
+     * urutan.
+     */
+    public static function kunciMapelKelompok(KelompokMapelPilihan $kelompok): string
+    {
+        return "{$kelompok->tingkat->value}-{$kelompok->mata_pelajaran_id}";
     }
 
     /**
@@ -338,15 +380,19 @@ class JadwalPelajaran
 
     /**
      * Nama pelajaran sebuah entri dalam bahasa sekolah: "X-A Matematika" atau
-     * "kelompok PJOK 1". Entri harus dimuat dengan sumbernya.
+     * "kelompok PJOK 1 (7) · Olahraga" (labelKelompokBernama). Entri harus
+     * dimuat dengan sumbernya, termasuk mapel dan guru kelompoknya.
      */
     public static function labelEntri(EntriRoster $entri): string
     {
         $penugasan = $entri->penugasanMengajar;
+        $kelompok = $entri->kelompokMapelPilihan;
 
-        return $penugasan !== null
-            ? "{$penugasan->rombel->nama} {$penugasan->mataPelajaran->nama}"
-            : 'kelompok '.$entri->kelompokMapelPilihan?->nama;
+        if ($penugasan !== null) {
+            return "{$penugasan->rombel->nama} {$penugasan->mataPelajaran->nama}";
+        }
+
+        return $kelompok === null ? 'kelompok' : 'kelompok '.self::labelKelompokBernama($kelompok);
     }
 
     /**

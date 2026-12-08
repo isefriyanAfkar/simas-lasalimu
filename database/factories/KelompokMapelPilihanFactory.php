@@ -11,9 +11,11 @@ use Illuminate\Database\Eloquent\Factories\Attributes\UseModel;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * Plain rows: a group of tingkat XI for a subject of kind pilihan.
- * KelompokMapelPilihanService checks the rules. The name is counted
- * ("KLP 1", "KLP 2", ...) for the whole test process, so it never clashes.
+ * Baris polos: kelompok tingkat XI untuk mapel berjenis pilihan;
+ * KelompokMapelPilihanService yang memeriksa aturan. Nama dihitung
+ * ("KLP 1", "KLP 2", ...) untuk seluruh proses test, jadi tidak pernah
+ * bentrok. Nomor bawaannya nomor tertinggi semester, tingkat, dan mapel
+ * itu ditambah satu, seperti yang ditetapkan Service.
  *
  * @extends Factory<KelompokMapelPilihan>
  */
@@ -34,6 +36,11 @@ class KelompokMapelPilihanFactory extends Factory
             'tingkat' => Tingkat::XI,
             'mata_pelajaran_id' => MataPelajaran::factory()->pilihan(),
             'nama' => 'KLP '.self::$nomorBerikutnya++,
+            'nomor' => fn (array $atribut): int => (int) KelompokMapelPilihan::query()
+                ->where('semester_id', $atribut['semester_id'])
+                ->where('tingkat', $atribut['tingkat'] instanceof Tingkat ? $atribut['tingkat']->value : $atribut['tingkat'])
+                ->where('mata_pelajaran_id', $atribut['mata_pelajaran_id'])
+                ->max('nomor') + 1,
             'ptk_id' => Ptk::factory(),
             'jp' => 4,
             'kapasitas' => null,

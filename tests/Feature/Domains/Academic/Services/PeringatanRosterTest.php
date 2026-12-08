@@ -152,7 +152,7 @@ class PeringatanRosterTest extends TestCase
         $this->versiBentrokAnggota();
 
         $this->assertKonfirmasi(
-            ['Andi (X-A): Senin jam ke-2 bentrok dengan kelompok BIO 1; Selasa jam ke-1 bentrok dengan X-A Matematika.'],
+            ['Andi (X-A): Senin jam ke-2 bentrok dengan kelompok BIO 1 (–) · BIO 1; Selasa jam ke-1 bentrok dengan X-A Matematika.'],
             fn () => app(KelompokMapelPilihanService::class)->tambahAnggota($this->operator, $this->pjok, $this->andi),
         );
         $this->assertFalse($this->anggota($this->pjok, $this->andi));
@@ -161,7 +161,7 @@ class PeringatanRosterTest extends TestCase
 
         $this->assertTrue($this->anggota($this->pjok, $this->andi));
         $log = Activity::query()->where('event', AksiAkademik::SiswaMasukKelompokPilihan->value)->where('subject_id', $this->andi->id)->latest('id')->first();
-        $this->assertSame(['Andi (X-A): Senin jam ke-2 bentrok dengan kelompok BIO 1; Selasa jam ke-1 bentrok dengan X-A Matematika.'], $log?->properties['peringatan']);
+        $this->assertSame(['Andi (X-A): Senin jam ke-2 bentrok dengan kelompok BIO 1 (–) · BIO 1; Selasa jam ke-1 bentrok dengan X-A Matematika.'], $log?->properties['peringatan']);
     }
 
     public function test_adding_several_members_reports_each_clash_on_its_own_row(): void
@@ -171,7 +171,7 @@ class PeringatanRosterTest extends TestCase
         $hasil = app(KelompokMapelPilihanService::class)->tambahAnggotaBanyak($this->operator, $this->pjok, [$this->eko, $this->andi]);
 
         $this->assertSame([(int) $this->eko->id], $hasil['berhasil']);
-        $this->assertSame([(int) $this->andi->id => 'Andi (X-A): Senin jam ke-2 bentrok dengan kelompok BIO 1; Selasa jam ke-1 bentrok dengan X-A Matematika.'], $hasil['gagal']);
+        $this->assertSame([(int) $this->andi->id => 'Andi (X-A): Senin jam ke-2 bentrok dengan kelompok BIO 1 (–) · BIO 1; Selasa jam ke-1 bentrok dengan X-A Matematika.'], $hasil['gagal']);
 
         $hasil = app(KelompokMapelPilihanService::class)->tambahAnggotaBanyak($this->operator, $this->pjok, [$this->andi], konfirmasi: true);
 
@@ -189,7 +189,7 @@ class PeringatanRosterTest extends TestCase
 
         $this->assertKonfirmasi([
             'Senin jam ke-1 (X-A Matematika): Darto sudah mengajar X-B Bahasa Inggris.',
-            'Rabu jam ke-2 (X-A Matematika): Darto sudah mengajar kelompok BIO 1.',
+            'Rabu jam ke-2 (X-A Matematika): Darto sudah mengajar kelompok BIO 1 (–) · BIO 1.',
         ], fn () => app(PenugasanMengajarService::class)->tambah($this->operator, $data));
         $this->assertSame(2, PenugasanMengajar::query()->count());
 
@@ -249,7 +249,7 @@ class PeringatanRosterTest extends TestCase
             'Kamis: 3 jam pelajaran, biasanya 6',
             'Jumat: 3 jam pelajaran, biasanya 6',
             'Roster: Senin jam ke-5 dan ke-6 (X-A Matematika dan X-B Bahasa Inggris) tidak ada selama periode ini.',
-            'Roster: Rabu jam ke-4 (kelompok PJOK 1) tidak ada selama periode ini.',
+            'Roster: Rabu jam ke-4 (kelompok PJOK 1 (–) · PJOK 1) tidak ada selama periode ini.',
         ];
 
         $this->assertSame($harapan, app(PeriodeKhususService::class)->peringatan($data));

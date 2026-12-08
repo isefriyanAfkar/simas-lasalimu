@@ -256,7 +256,7 @@ class RosterService
         /** @var list<PenugasanMengajar|KelompokMapelPilihan> $calon */
         $calon = $kolom instanceof Rombel
             ? PenugasanMengajar::query()->with(['rombel', 'mataPelajaran', 'ptk.user'])->where('semester_id', $draf->semester_id)->where('rombel_id', $kolom->getKey())->berjalan()->get()->all()
-            : KelompokMapelPilihan::query()->with('ptk.user')->where('semester_id', $draf->semester_id)->where('tingkat', $kolom->value)->get()->all();
+            : KelompokMapelPilihan::query()->with(['mataPelajaran', 'ptk.user'])->where('semester_id', $draf->semester_id)->where('tingkat', $kolom->value)->get()->all();
 
         $kolomSumber = $kolom instanceof Rombel ? 'penugasan_mengajar_id' : 'kelompok_mapel_pilihan_id';
         $terisi = EntriRoster::query()
@@ -310,7 +310,7 @@ class RosterService
             ->sortBy(fn (PenugasanMengajar $satu): array => [$satu->rombel->tingkat->value, strlen($satu->rombel->penanda), $satu->rombel->penanda, $satu->mataPelajaran->nama, $satu->ptk->nama_lengkap]);
 
         $kelompok = KelompokMapelPilihan::query()
-            ->with('ptk.user')
+            ->with(['mataPelajaran', 'ptk.user'])
             ->where('semester_id', $versi->semester_id)
             ->orderBy('tingkat')
             ->orderBy('nama')
@@ -808,7 +808,7 @@ class RosterService
 
     /**
      * Label sumber sebuah entri dalam bahasa sekolah, dengan nama mapel:
-     * "X-A Matematika (Hafida)" atau "kelompok PJOK 1 (Sari)".
+     * "X-A Matematika (Hafida)" atau "kelompok PJOK 1 (7) · Olahraga (Sari)".
      */
     public function labelSumber(PenugasanMengajar|KelompokMapelPilihan $sumber): string
     {
@@ -911,13 +911,14 @@ class RosterService
     }
 
     /**
-     * "X-A Matematika" atau "kelompok PJOK 1", tanpa guru.
+     * "X-A Matematika" atau "kelompok PJOK 1 (7) · Olahraga"
+     * (JadwalPelajaran::labelKelompokBernama), tanpa nama guru.
      */
     private function labelPertemuan(PenugasanMengajar|KelompokMapelPilihan $sumber): string
     {
         return $sumber instanceof PenugasanMengajar
             ? "{$sumber->rombel->nama} {$sumber->mataPelajaran->nama}"
-            : "kelompok {$sumber->nama}";
+            : 'kelompok '.JadwalPelajaran::labelKelompokBernama($sumber);
     }
 
     /**
@@ -1101,7 +1102,7 @@ class RosterService
     private function entriLengkapQuery(VersiRoster $versi): Builder
     {
         return EntriRoster::query()
-            ->with(['penugasanMengajar.rombel', 'penugasanMengajar.mataPelajaran', 'penugasanMengajar.ptk.user', 'kelompokMapelPilihan.ptk.user'])
+            ->with(['penugasanMengajar.rombel', 'penugasanMengajar.mataPelajaran', 'penugasanMengajar.ptk.user', 'kelompokMapelPilihan.mataPelajaran', 'kelompokMapelPilihan.ptk.user'])
             ->where('versi_roster_id', $versi->getKey())
             ->orderBy('hari')
             ->orderBy('jam_ke')
@@ -1379,7 +1380,7 @@ class RosterService
             ->sortBy(fn (PenugasanMengajar $satu): array => [$satu->rombel->tingkat->value, strlen($satu->rombel->penanda), $satu->rombel->penanda, $satu->mataPelajaran->nama, $satu->ptk->nama_lengkap]);
 
         $kelompok = KelompokMapelPilihan::query()
-            ->with('ptk.user')
+            ->with(['mataPelajaran', 'ptk.user'])
             ->where('semester_id', $semester->getKey())
             ->orderBy('nama')
             ->get();

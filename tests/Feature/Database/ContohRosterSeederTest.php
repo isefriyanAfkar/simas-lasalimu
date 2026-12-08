@@ -103,8 +103,8 @@ class ContohRosterSeederTest extends TestCase
             'Selasa' => [
                 'Jam ke-1: X-B Bahasa Inggris (Hafida)',
                 'Jam ke-2: X-B Bahasa Inggris (Hafida)',
-                'Jam ke-3: kelompok Contoh 1 (Hafida)',
-                'Jam ke-4: kelompok Contoh 1 (Hafida)',
+                'Jam ke-3: kelompok PJOK 1 (–) · Contoh 1 (Hafida)',
+                'Jam ke-4: kelompok PJOK 1 (–) · Contoh 1 (Hafida)',
             ],
         ], app(RosterService::class)->isiPerHari($versi));
 
@@ -193,7 +193,7 @@ class ContohRosterSeederTest extends TestCase
         $draf = VersiRoster::query()->whereKeyNot($terbit->id)->sole();
         $this->assertSame($terbit->id, $draf->disalin_dari_id);
         $this->assertSame(
-            ['Senin jam ke-3: 1 siswa ada di X-A Bahasa Inggris dan kelompok Contoh Bentrok sekaligus (Citra).'],
+            ['Senin jam ke-3: 1 siswa ada di X-A Bahasa Inggris dan kelompok PJOK 2 (–) · Contoh Bentrok sekaligus (Citra).'],
             app(RosterService::class)->pratinjauTerbit($draf, '2026-12-14')['galat'],
         );
 

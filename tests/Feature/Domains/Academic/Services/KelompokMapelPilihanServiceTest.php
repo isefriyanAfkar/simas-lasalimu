@@ -158,6 +158,63 @@ class KelompokMapelPilihanServiceTest extends TestCase
     }
 
     /**
+     * Nomor kelompok urut per semester, tingkat, dan mapel, mulai 1;
+     * semester, tingkat, atau mapel lain punya urutannya sendiri.
+     */
+    public function test_nomor_kelompok_urut_per_semester_tingkat_dan_mapel(): void
+    {
+        $genap = $this->tahunAjaran->semester()->where('jenis', 'genap')->sole();
+        $nomor = fn (array $data): int => $this->service()->buat($this->operator, $this->data($data))->nomor;
+
+        $this->assertSame(
+            [1, 2, 3, 1, 1, 1],
+            [
+                $nomor(['nama' => 'Biologi Reguler']),
+                $nomor(['nama' => 'Biologi Lanjutan']),
+                $nomor(['nama' => 'Biologi Akselerasi']),
+                $nomor(['nama' => 'Biologi X', 'tingkat' => 10]),
+                $nomor(['nama' => 'Kimia', 'mata_pelajaran_id' => $this->kimia->id]),
+                $nomor(['nama' => 'Biologi Genap', 'semester_id' => $genap->id]),
+            ],
+        );
+    }
+
+    /**
+     * Nomor baru = nomor tertinggi yang ada + 1: nomor tertinggi yang
+     * dihapus dipakai lagi (kelompok yang boleh dihapus belum pernah
+     * dipakai), celah di tengah tidak diisi.
+     */
+    public function test_nomor_baru_adalah_nomor_tertinggi_ditambah_satu(): void
+    {
+        $satu = $this->service()->buat($this->operator, $this->data(['nama' => 'A']));
+        $dua = $this->service()->buat($this->operator, $this->data(['nama' => 'B']));
+        $tiga = $this->service()->buat($this->operator, $this->data(['nama' => 'C']));
+
+        $this->service()->hapus($this->operator, $tiga);
+        $this->assertSame(3, $this->service()->buat($this->operator, $this->data(['nama' => 'D']))->nomor);
+
+        $this->service()->hapus($this->operator, $dua);
+        $this->assertSame(4, $this->service()->buat($this->operator, $this->data(['nama' => 'E']))->nomor);
+        $this->assertSame([1, 3, 4], KelompokMapelPilihan::query()->orderBy('nomor')->pluck('nomor')->all());
+        $this->assertSame(1, $satu->refresh()->nomor);
+    }
+
+    /**
+     * Mengubah kelompok, termasuk namanya, tidak mengubah nomornya; nomor
+     * dari data form diabaikan.
+     */
+    public function test_mengubah_kelompok_tidak_mengubah_nomornya(): void
+    {
+        $this->service()->buat($this->operator, $this->data(['nama' => 'Biologi 1']));
+        $kelompok = $this->service()->buat($this->operator, $this->data(['nama' => 'Biologi 2']));
+
+        $this->service()->ubah($this->operator, $kelompok, ['nama' => 'Biologi Unggulan', 'ptk_id' => $this->hafida->id, 'jp' => 4, 'nomor' => 9]);
+        $this->service()->buat($this->operator, $this->data(['nama' => 'Biologi 0', 'nomor' => 7]));
+
+        $this->assertSame(['Biologi 1' => 1, 'Biologi Unggulan' => 2, 'Biologi 0' => 3], KelompokMapelPilihan::query()->orderBy('nomor')->pluck('nomor', 'nama')->all());
+    }
+
+    /**
      * @return array<string, array{string, mixed}>
      */
     public static function isianTidakSah(): array

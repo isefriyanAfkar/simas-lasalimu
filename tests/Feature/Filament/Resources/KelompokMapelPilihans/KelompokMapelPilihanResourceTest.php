@@ -115,7 +115,8 @@ class KelompokMapelPilihanResourceTest extends TestCase
             ->assertCanSeeTableRecords([$kelompok])
             ->assertCanNotSeeTableRecords([$dulu])
             ->assertTableColumnStateSet('anggota', '1 dari 25', $kelompok)
-            ->assertTableColumnStateSet('mapel', 'BIO Biologi', $kelompok);
+            ->assertTableColumnStateSet('mapel', 'BIO Biologi', $kelompok)
+            ->assertTableColumnStateSet('nomor', 1, $kelompok);
     }
 
     public function test_operator_creates_and_changes_a_group_through_the_form(): void

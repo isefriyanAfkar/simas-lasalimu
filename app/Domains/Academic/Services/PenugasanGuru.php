@@ -92,36 +92,6 @@ class PenugasanGuru
     }
 
     /**
-     * Nomor setiap kelompok sebuah semester untuk labelnya ("BIO 2"):
-     * dihitung per tingkat dan mapel, urut nama kelompok secara alami
-     * ("BIO 2" sebelum "BIO 10"), lalu id; null kalau kelompok itu
-     * satu-satunya untuk tingkat dan mapelnya. Satu query, baca polos tanpa
-     * kunci.
-     *
-     * @return array<int, int|null> id kelompok => nomor
-     */
-    public function nomorKelompok(int $semesterId): array
-    {
-        $perMapel = [];
-
-        foreach (KelompokMapelPilihan::query()->where('semester_id', $semesterId)->get(['id', 'tingkat', 'mata_pelajaran_id', 'nama']) as $kelompok) {
-            $perMapel["{$kelompok->tingkat->value}-{$kelompok->mata_pelajaran_id}"][] = $kelompok;
-        }
-
-        $nomor = [];
-
-        foreach ($perMapel as $daftar) {
-            usort($daftar, fn (KelompokMapelPilihan $a, KelompokMapelPilihan $b): int => strnatcasecmp($a->nama, $b->nama) ?: (int) $a->getKey() <=> (int) $b->getKey());
-
-            foreach ($daftar as $urutan => $kelompok) {
-                $nomor[(int) $kelompok->getKey()] = count($daftar) === 1 ? null : $urutan + 1;
-            }
-        }
-
-        return $nomor;
-    }
-
-    /**
      * Every member of the group, students who left included (history), with
      * the account loaded, by name.
      *

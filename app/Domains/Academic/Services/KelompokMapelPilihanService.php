@@ -97,6 +97,12 @@ class KelompokMapelPilihanService
     ) {}
 
     /**
+     * Membuat kelompok. Nomornya nomor tertinggi semester, tingkat, dan
+     * mapel itu ditambah satu, dibaca di bawah kunci kelompok semester dan
+     * mapel tersebut; nomor dari $data diabaikan. Nomor tertinggi yang
+     * pernah dihapus boleh dipakai lagi, karena kelompok hanya bisa dihapus
+     * selama belum punya anggota dan belum dipakai roster.
+     *
      * @param  array<string, mixed>  $data  semester_id, tingkat, mata_pelajaran_id, nama, ptk_id, jp, kapasitas
      *
      * @throws ValidationException
@@ -115,12 +121,19 @@ class KelompokMapelPilihanService
 
             $validator = $this->validator($data, $semester, $mapel, $ptk, null, true);
             $valid = $validator->validate();
+            $tingkat = Tingkat::from((int) $valid['tingkat']);
+            $nomor = (int) KelompokMapelPilihan::query()
+                ->where('semester_id', $semester->getKey())
+                ->where('tingkat', $tingkat->value)
+                ->where('mata_pelajaran_id', (int) $valid['mata_pelajaran_id'])
+                ->max('nomor') + 1;
 
             return KelompokMapelPilihan::create([
                 'semester_id' => (int) $semester->getKey(),
-                'tingkat' => Tingkat::from((int) $valid['tingkat']),
+                'tingkat' => $tingkat,
                 'mata_pelajaran_id' => (int) $valid['mata_pelajaran_id'],
                 'nama' => $valid['nama'],
+                'nomor' => $nomor,
                 'ptk_id' => (int) $valid['ptk_id'],
                 'jp' => (int) $valid['jp'],
                 'kapasitas' => self::angkaAtauNull($valid['kapasitas'] ?? null),

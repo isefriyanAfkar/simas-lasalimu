@@ -23,6 +23,7 @@ use App\Filament\Resources\PenugasanMengajars\Pages\ListPenugasanMengajars;
 use Closure;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Facades\Filament;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -137,7 +138,13 @@ class JumlahQueryLangkah10Test extends TestCase
      */
     private function kelompok(int $jumlah): array
     {
-        return KelompokMapelPilihan::factory()->count($jumlah)->create(['semester_id' => $this->ganjil->id, 'mata_pelajaran_id' => $this->biologi->id, 'ptk_id' => $this->guru->id, 'kapasitas' => 30])->all();
+        $terakhir = (int) KelompokMapelPilihan::query()->max('nomor');
+
+        return KelompokMapelPilihan::factory()
+            ->count($jumlah)
+            ->sequence(fn (Sequence $urutan): array => ['nomor' => $terakhir + $urutan->index + 1])
+            ->create(['semester_id' => $this->ganjil->id, 'mata_pelajaran_id' => $this->biologi->id, 'ptk_id' => $this->guru->id, 'kapasitas' => 30])
+            ->all();
     }
 
     /**

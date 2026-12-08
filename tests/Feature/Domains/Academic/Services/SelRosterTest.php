@@ -146,14 +146,14 @@ class SelRosterTest extends TestCase
         $draf = $this->draf([[Hari::Senin, 1, $pjok1], [Hari::Senin, 2, $this->penugasan($this->xb, $this->eng, $this->darto)]]);
 
         $this->assertSame(
-            [['X-A Matematika (Hafida)', 0, 2, ['1 siswa ada di X-A Matematika dan kelompok PJOK 1 sekaligus (Budi).']]],
+            [['X-A Matematika (Hafida)', 0, 2, ['1 siswa ada di X-A Matematika dan kelompok PJOK 1 (–) · PJOK 1 sekaligus (Budi).']]],
             $this->ringkas($this->service()->pilihanSel($draf, Hari::Senin, 1, $this->xa)),
         );
 
         $this->service()->aturEntri($this->operator, $draf, Hari::Senin, 3, PenugasanMengajar::query()->where('rombel_id', $this->xa->id)->sole());
 
         $this->assertSame(
-            [['kelompok PJOK 1 (Sari)', 1, 2, ['1 siswa ada di X-A Matematika dan kelompok PJOK 1 sekaligus (Budi).']]],
+            [['kelompok PJOK 1 (–) · PJOK 1 (Sari)', 1, 2, ['1 siswa ada di X-A Matematika dan kelompok PJOK 1 (–) · PJOK 1 sekaligus (Budi).']]],
             $this->ringkas($this->service()->pilihanSel($draf, Hari::Senin, 3, Tingkat::X)),
         );
     }
@@ -171,9 +171,9 @@ class SelRosterTest extends TestCase
         $this->service()->aturEntri($this->operator, $draf, Hari::Rabu, 1, $fisika);
 
         $this->assertSame([
-            ['kelompok BIO 2 (Hafida)', 1, 2, ['Sudah ada di jam ini.']],
-            ['kelompok FIS (Darto)', 0, 2, []],
-            ['kelompok JER 1 (Sari)', 1, 2, ['Sudah ada di jam ini.']],
+            ['kelompok BIO 1 (–) · BIO 2 (Hafida)', 1, 2, ['Sudah ada di jam ini.']],
+            ['kelompok FIS 1 (–) · FIS (Darto)', 0, 2, []],
+            ['kelompok PJOK 1 (–) · JER 1 (Sari)', 1, 2, ['Sudah ada di jam ini.']],
         ], $pilihan);
         $this->assertSame(3, EntriRoster::query()->where('versi_roster_id', $draf->id)->where('hari', Hari::Rabu->value)->where('jam_ke', 1)->count());
     }
@@ -257,7 +257,7 @@ class SelRosterTest extends TestCase
         $this->assertSame([
             ['X-A', 'X-A Matematika (Hafida) 3 dari 4 jam'],
             ['X-B', 'X-B Matematika (Sari) 0 dari 2 jam'],
-            ['Pilihan X', 'kelompok PJOK 1 (Sari) 0 dari 2 jam'],
+            ['Pilihan X', 'kelompok PJOK 1 (–) · PJOK 1 (Sari) 0 dari 2 jam'],
         ], array_map(fn (KekuranganJam $satu): array => [$satu->kelompok, $satu->teks()], $this->service()->belumTerjadwal($draf)));
     }
 
@@ -322,7 +322,7 @@ class SelRosterTest extends TestCase
         }
 
         $guru = ['Hafida mengajar X-A Matematika dan X-B Matematika sekaligus.'];
-        $siswa = ['1 siswa ada di X-A Bahasa Inggris dan kelompok PJOK 1 sekaligus (Budi).'];
+        $siswa = ['1 siswa ada di X-A Bahasa Inggris dan kelompok PJOK 1 (–) · PJOK 1 sekaligus (Budi).'];
         $bentrok = $this->service()->bentrokSel(app(JadwalPelajaran::class)->versi($draf));
         ksort($bentrok);
         $harapan = [

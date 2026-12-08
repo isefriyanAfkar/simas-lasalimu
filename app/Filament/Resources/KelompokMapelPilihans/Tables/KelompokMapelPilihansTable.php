@@ -40,6 +40,9 @@ class KelompokMapelPilihansTable
             ->columns([
                 TextColumn::make('nama')
                     ->label('Kelompok'),
+                TextColumn::make('nomor')
+                    ->label('Nomor')
+                    ->tooltip('Nomor kelompok di roster, misalnya BIO 2. Tetap sejak kelompok dibuat.'),
                 TextColumn::make('mapel')
                     ->label('Mata pelajaran')
                     ->state(fn (KelompokMapelPilihan $record): string => "{$record->mataPelajaran->kode} {$record->mataPelajaran->nama}"),

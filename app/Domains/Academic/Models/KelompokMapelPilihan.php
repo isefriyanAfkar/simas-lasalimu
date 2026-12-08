@@ -18,16 +18,19 @@ use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 
 /**
- * A group of students who chose a subject of kind pilihan ("BIO 1"), in one
- * semester and tingkat, with one teacher, planned JP per week and an
- * optional capacity. Written only through KelompokMapelPilihanService.
- * Groups are formed again every semester; members are never copied.
- * Its members are read through App\Domains\Academic\Services\PenugasanGuru.
+ * Kelompok siswa yang memilih mapel berjenis pilihan ("BIO 1"), di satu
+ * semester dan tingkat, dengan satu guru, rencana JP per minggu, dan
+ * kapasitas opsional. Nomor urut per semester, tingkat, dan mapel
+ * ditetapkan saat dibuat dan tidak berubah ("BIO 2" di roster). Ditulis
+ * hanya lewat KelompokMapelPilihanService. Kelompok dibentuk lagi setiap
+ * semester; anggotanya tidak pernah disalin. Anggotanya dibaca lewat
+ * App\Domains\Academic\Services\PenugasanGuru.
  *
  * @property int $semester_id
  * @property Tingkat $tingkat
  * @property int $mata_pelajaran_id
  * @property string $nama
+ * @property int $nomor
  * @property int $ptk_id
  * @property int $jp
  * @property int|null $kapasitas
@@ -36,7 +39,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property Ptk $ptk
  */
 #[Table('kelompok_mapel_pilihan')]
-#[Fillable(['semester_id', 'tingkat', 'mata_pelajaran_id', 'nama', 'ptk_id', 'jp', 'kapasitas'])]
+#[Fillable(['semester_id', 'tingkat', 'mata_pelajaran_id', 'nama', 'nomor', 'ptk_id', 'jp', 'kapasitas'])]
 #[UseFactory(KelompokMapelPilihanFactory::class)]
 #[UsePolicy(KelompokMapelPilihanPolicy::class)]
 class KelompokMapelPilihan extends Model
@@ -102,6 +105,7 @@ class KelompokMapelPilihan extends Model
             'semester_id' => 'integer',
             'tingkat' => Tingkat::class,
             'mata_pelajaran_id' => 'integer',
+            'nomor' => 'integer',
             'ptk_id' => 'integer',
             'jp' => 'integer',
             'kapasitas' => 'integer',

@@ -15,21 +15,21 @@ use App\Domains\Foundation\Enums\Hari;
  * urut pelajaran rombel (urut rombel lalu mapel), lalu kelompok (urut
  * nama). Moving class: rombel yang siswanya, menurut keanggotaan sekarang,
  * ada di kelompok yang terjadwal pada jam itu, dengan label kelompoknya.
- * Label kelompok ("BIO 2 (25)") hanya dibentuk labelKelompok, dipakai
- * kisi penyusun, Lihat Jadwal, dan cetak.
+ * Label kelompok ("BIO 2 (25)") di kisi penyusun, Lihat Jadwal, dan cetak
+ * hanya lewat labelKelompok.
  */
 final readonly class RosterMingguan
 {
     /**
      * @param  array<int, array<int, list<EntriRoster>>>  $entri  nilai hari => jam ke- => entri
      * @param  array<int, array<int, array<int, list<KelompokMapelPilihan>>>>  $movingClass  nilai hari => jam ke- => rombel_id => kelompok
-     * @param  array<int, int|null>  $nomorKelompok  id kelompok => nomor (PenugasanGuru::nomorKelompok)
+     * @param  array<string, int>  $jumlahKelompok  JadwalPelajaran::kunciMapelKelompok => jumlah kelompok berbeda di versi ini
      */
     public function __construct(
         public VersiRoster $versi,
         private array $entri,
         private array $movingClass,
-        private array $nomorKelompok,
+        private array $jumlahKelompok,
     ) {}
 
     /**
@@ -127,17 +127,15 @@ final readonly class RosterMingguan
     }
 
     /**
-     * Label kelompok di kisi, Lihat Jadwal, dan cetak, dibentuk otomatis
-     * dari kode mapel, nomor kelompok, dan nomor guru (ptk.kode), bukan dari
-     * nama bebas: "BIO 2 (25)", atau "FIS (14)" kalau kelompok itu
-     * satu-satunya untuk tingkat dan mapelnya di semester itu. Guru tanpa
-     * kode tampil "–". Kelompok harus dimuat dengan mapel dan gurunya.
+     * Label kelompok di kisi, Lihat Jadwal, dan cetak
+     * (JadwalPelajaran::labelKelompok): "BIO 2 (25)" dengan nomor yang
+     * tersimpan, atau "FIS (14)" kalau di versi ini hanya ada satu kelompok
+     * untuk tingkat dan mapelnya. Karena nomornya tersimpan dan isi versi
+     * terbit tidak berubah, label di versi terbit tidak berubah walaupun
+     * kelompok lain ditambah atau diganti namanya.
      */
     public function labelKelompok(KelompokMapelPilihan $kelompok): string
     {
-        $nomor = $this->nomorKelompok[(int) $kelompok->getKey()] ?? null;
-        $kodeGuru = trim((string) $kelompok->ptk->kode);
-
-        return $kelompok->mataPelajaran->kode.($nomor === null ? '' : " {$nomor}").' ('.($kodeGuru === '' ? '–' : $kodeGuru).')';
+        return JadwalPelajaran::labelKelompok($kelompok, ($this->jumlahKelompok[JadwalPelajaran::kunciMapelKelompok($kelompok)] ?? 0) > 1);
     }
 }

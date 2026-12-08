@@ -239,7 +239,7 @@ class RosterServiceTest extends TestCase
         $entri = $this->service()->aturEntri($this->operator, $draf, Hari::Rabu, 3, $kelompok);
 
         $this->assertSame([[3, 3, null, $kelompok->id]], $this->isi($draf));
-        $this->assertSame(['hari' => 'Rabu', 'jam_ke' => 3, 'isi' => 'kelompok PJOK 1 (Sari)'], Activity::query()->where('event', 'roster_jam_diisi')->sole()->attribute_changes['attributes']);
+        $this->assertSame(['hari' => 'Rabu', 'jam_ke' => 3, 'isi' => 'kelompok PJOK 1 (–) · PJOK 1 (Sari)'], Activity::query()->where('event', 'roster_jam_diisi')->sole()->attribute_changes['attributes']);
 
         $this->service()->hapusEntri($this->operator, $entri);
 
@@ -279,7 +279,7 @@ class RosterServiceTest extends TestCase
         $draf = $this->service()->buatDraf($this->operator, $this->ganjil);
         $genap = $this->kelompok('PJOK 1', $this->sari, semester: $this->genap);
 
-        $this->assertValidasi('sumber', ['kelompok PJOK 1 (Sari) bukan dari semester Ganjil 2026/2027.'], fn () => $this->service()->aturEntri($this->operator, $draf, Hari::Senin, 1, $genap));
+        $this->assertValidasi('sumber', ['kelompok PJOK 1 (–) · PJOK 1 (Sari) bukan dari semester Ganjil 2026/2027.'], fn () => $this->service()->aturEntri($this->operator, $draf, Hari::Senin, 1, $genap));
     }
 
     public function test_an_entry_does_not_take_an_ended_assignment(): void
@@ -409,7 +409,7 @@ class RosterServiceTest extends TestCase
             [Hari::Selasa, 2, $this->kelompok('PJOK 1', $this->sari, jp: 1)],
         ]);
 
-        $this->assertGalatTerbit(['Selasa jam ke-2: Sari mengajar X-A Matematika dan kelompok PJOK 1 sekaligus.'], $draf, '2026-12-14');
+        $this->assertGalatTerbit(['Selasa jam ke-2: Sari mengajar X-A Matematika dan kelompok PJOK 1 (–) · PJOK 1 sekaligus.'], $draf, '2026-12-14');
     }
 
     public function test_a_rombel_with_two_subjects_at_once_is_refused(): void
@@ -448,7 +448,7 @@ class RosterServiceTest extends TestCase
             [Hari::Kamis, 3, $this->kelompok('PJOK 1', $this->sari, jp: 1, anggota: [$andi])],
         ]);
 
-        $this->assertGalatTerbit(['Kamis jam ke-3: 1 siswa ada di X-A Matematika dan kelompok PJOK 1 sekaligus (Andi).'], $draf, '2026-12-14');
+        $this->assertGalatTerbit(['Kamis jam ke-3: 1 siswa ada di X-A Matematika dan kelompok PJOK 1 (–) · PJOK 1 sekaligus (Andi).'], $draf, '2026-12-14');
     }
 
     public function test_a_group_member_with_a_rombel_lesson_at_once_is_refused(): void
@@ -462,7 +462,7 @@ class RosterServiceTest extends TestCase
             [Hari::Kamis, 3, $kelompok],
         ]);
 
-        $this->assertGalatTerbit(['Kamis jam ke-3: 2 siswa ada di X-A Matematika dan kelompok PJOK 1 sekaligus (Andi, Budi).'], $draf, '2026-12-14');
+        $this->assertGalatTerbit(['Kamis jam ke-3: 2 siswa ada di X-A Matematika dan kelompok PJOK 1 (–) · PJOK 1 sekaligus (Andi, Budi).'], $draf, '2026-12-14');
     }
 
     public function test_a_member_of_two_groups_at_once_is_refused(): void
@@ -474,7 +474,7 @@ class RosterServiceTest extends TestCase
             [Hari::Kamis, 3, $this->kelompok('SBK 1', $this->darto, jp: 1, anggota: [$andi], mapel: $seni)],
         ]);
 
-        $this->assertGalatTerbit(['Kamis jam ke-3: 1 siswa ada di kelompok PJOK 1 dan kelompok SBK 1 sekaligus (Andi).'], $draf, '2026-12-14');
+        $this->assertGalatTerbit(['Kamis jam ke-3: 1 siswa ada di kelompok PJOK 1 (–) · PJOK 1 dan kelompok SBK 1 (–) · SBK 1 sekaligus (Andi).'], $draf, '2026-12-14');
     }
 
     /**
@@ -491,7 +491,7 @@ class RosterServiceTest extends TestCase
             [Hari::Jumat, 2, $this->penugasan($this->xb, $this->eng, $this->darto, jp: 1)],
         ]);
 
-        $this->assertGalatTerbit(['Jumat jam ke-2: 1 siswa ada di X-B Bahasa Inggris dan kelompok PJOK 1 sekaligus (Dewi).'], $draf, '2026-12-14');
+        $this->assertGalatTerbit(['Jumat jam ke-2: 1 siswa ada di X-B Bahasa Inggris dan kelompok PJOK 1 (–) · PJOK 1 sekaligus (Dewi).'], $draf, '2026-12-14');
     }
 
     public function test_a_clash_names_at_most_five_students(): void
@@ -507,7 +507,7 @@ class RosterServiceTest extends TestCase
             [Hari::Kamis, 3, $this->kelompok('PJOK 1', $this->sari, jp: 1, anggota: $anggota)],
         ]);
 
-        $this->assertGalatTerbit(['Kamis jam ke-3: 7 siswa ada di X-A Matematika dan kelompok PJOK 1 sekaligus (Andi, Budi, Citra, Dedi, Eka, dan 2 lainnya).'], $draf, '2026-12-14');
+        $this->assertGalatTerbit(['Kamis jam ke-3: 7 siswa ada di X-A Matematika dan kelompok PJOK 1 (–) · PJOK 1 sekaligus (Andi, Budi, Citra, Dedi, Eka, dan 2 lainnya).'], $draf, '2026-12-14');
     }
 
     /**
@@ -544,7 +544,7 @@ class RosterServiceTest extends TestCase
         $peringatan = [
             'X-A Matematika (Hafida): 1 jam di roster, JP 2.',
             'X-B Bahasa Inggris (Darto): belum ada di roster, JP 2.',
-            'kelompok PJOK 1 (Sari): 2 jam di roster, JP 1.',
+            'kelompok PJOK 1 (–) · PJOK 1 (Sari): 2 jam di roster, JP 1.',
         ];
         $this->assertValidasi('konfirmasi', $peringatan, fn () => $this->service()->terbitkan($this->operator, $draf, ['berlaku_mulai' => '2026-12-14']));
         $this->assertSame(StatusVersiRoster::Draf, $draf->fresh()->status);
@@ -944,7 +944,7 @@ class RosterServiceTest extends TestCase
         ]);
 
         $this->assertSame([
-            'Senin' => ['Jam ke-1: X-A Matematika (Hafida); X-B Matematika (Darto)', 'Jam ke-2: kelompok PJOK 1 (Sari)'],
+            'Senin' => ['Jam ke-1: X-A Matematika (Hafida); X-B Matematika (Darto)', 'Jam ke-2: kelompok PJOK 1 (–) · PJOK 1 (Sari)'],
             'Selasa' => ['Jam ke-1: X-A Bahasa Inggris (Darto)'],
         ], $this->service()->isiPerHari($versi));
     }
