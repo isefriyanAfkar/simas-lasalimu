@@ -4,7 +4,8 @@
 
     $isi: IsiCetakRoster; $logoKiri dan $logoKanan: data URI atau null;
     $ukuranHuruf: ukuran huruf tabel (pt); $lebar: lebar kolom hari, jam,
-    pukul, kelas, dan kanan (pt), dihitung PdfRoster; $duaBaris: label
+    pukul, kelas, dan kanan (pt), dan judul tingkat yang ditulis dua baris
+    (judulDuaBaris, urut tingkat), dihitung PdfRoster; $duaBaris: label
     kelompok dipecah sebelum "(" karena kolomnya sempit; $pecah: seminggu
     tidak muat satu halaman, jadi setiap hari satu tabel dengan judul
     kolomnya sendiri dan legenda serta tanda tangan pindah ke bawah.
@@ -96,8 +97,8 @@
                 <th class="hari" rowspan="2" style="width: {{ $lebar['hari'] }}pt"><div class="tegak">Hari</div></th>
                 <th rowspan="2" style="width: {{ $lebar['jam'] }}pt">Jam</th>
                 <th rowspan="2" style="width: {{ $lebar['pukul'] }}pt">Pukul</th>
-                @foreach ($isi->tingkat as $tingkat)
-                    <th colspan="{{ count($tingkat['rombel']) }}">KELAS {{ $tingkat['nama'] }}</th>
+                @foreach ($isi->tingkat as $urutanTingkat => $tingkat)
+                    <th colspan="{{ count($tingkat['rombel']) }}">{!! ($lebar['judulDuaBaris'][$urutanTingkat] ?? false) ? 'KELAS<br>' : 'KELAS ' !!}{{ $tingkat['nama'] }}</th>
                 @endforeach
                 @if ($kolomKanan)
                     <th rowspan="2" style="width: {{ $lebar['kanan'] }}pt">KODE MAPEL</th>

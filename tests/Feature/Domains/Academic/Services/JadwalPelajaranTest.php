@@ -385,6 +385,24 @@ class JadwalPelajaranTest extends TestCase
         $this->assertSame($sebelum, $label());
     }
 
+    /**
+     * Beberapa kelompok dalam satu jam diurutkan menurut nomornya, lalu
+     * nama: PJOK 2 sebelum PJOK 10, walaupun nama PJOK 10 lebih dulu
+     * menurut abjad.
+     */
+    public function test_kelompok_dalam_satu_jam_urut_nomor_lalu_nama(): void
+    {
+        $sepuluh = $this->kelompokLain('Atletik', $this->darto, nomor: 10);
+        $dua = $this->kelompokLain('Bulu Tangkis', $this->hafida, nomor: 2);
+
+        $roster = $this->jadwal()->versi($this->versi('2026-12-21', [[Hari::Kamis, 3, $sepuluh], [Hari::Kamis, 3, $dua]]));
+
+        $this->assertSame(
+            ['Bulu Tangkis', 'Atletik'],
+            array_map(fn (EntriRoster $entri): string => (string) $entri->kelompokMapelPilihan?->nama, $roster->kelompokDi(Hari::Kamis, 3, Tingkat::X)),
+        );
+    }
+
     public function test_versi_membaca_dengan_jumlah_query_yang_sama_untuk_3_dan_15_rombel(): void
     {
         $kecil = $this->versi('2026-12-28', [[Hari::Senin, 1, $this->mtkXa], [Hari::Senin, 2, $this->engXb], [Hari::Rabu, 2, $this->pjok]]);

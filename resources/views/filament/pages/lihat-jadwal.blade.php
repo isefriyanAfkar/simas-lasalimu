@@ -61,7 +61,7 @@
 
         @if ($tautanDraf !== null)
             <div class="pemberitahuan-draf">
-                <span>Anda melihat roster yang berlaku. Perubahan di draf belum tampil di sini.</span>
+                <span>{{ $pemberitahuanDraf }}</span>
                 <x-filament::link :href="$tautanDraf">Buka draf</x-filament::link>
             </div>
         @endif

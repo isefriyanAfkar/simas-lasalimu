@@ -208,6 +208,32 @@ class LihatJadwalPageTest extends TestCase
         $this->halaman()->assertDontSeeText($pesan);
     }
 
+    /**
+     * Kalimat pemberitahuan draf mengikuti keadaan versi yang dibuka:
+     * berlaku, terjadwal (dengan tanggal mulainya), atau sudah lewat.
+     * Tautan Buka draf tetap ada di ketiganya.
+     */
+    public function test_pemberitahuan_draf_mengikuti_keadaan_versi(): void
+    {
+        $terjadwal = $this->versi('2027-01-04', []);
+        $lama = $this->versi('2026-11-02', []);
+        $tautan = 'href="'.e(LihatJadwal::getUrl(['semester' => $this->ganjil->id, 'versi' => $this->draf->id])).'"';
+        $lanjutan = ' Perubahan di draf belum tampil di sini.';
+
+        $this->halaman()
+            ->set('versi', (string) $this->berlaku->id)
+            ->assertSeeText('Anda melihat roster yang berlaku.'.$lanjutan)
+            ->assertSeeHtml($tautan)
+            ->set('versi', (string) $terjadwal->id)
+            ->assertSeeText('Anda melihat roster terjadwal mulai 4 Jan 2027.'.$lanjutan)
+            ->assertDontSeeText('Anda melihat roster yang berlaku.')
+            ->assertSeeHtml($tautan)
+            ->set('versi', (string) $lama->id)
+            ->assertSeeText('Anda melihat roster lama.'.$lanjutan)
+            ->assertDontSeeText('Anda melihat roster yang berlaku.')
+            ->assertSeeHtml($tautan);
+    }
+
     public function test_cetak_pdf_mengunduh_versi_yang_sedang_dilihat(): void
     {
         foreach (Ptk::query()->get() as $nomor => $ptk) {

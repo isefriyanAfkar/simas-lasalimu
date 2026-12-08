@@ -151,7 +151,7 @@ class LihatJadwal extends Page
     protected function getViewData(): array
     {
         $semester = $this->semesterDipilih();
-        $dasar = ['opsiSemester' => $this->opsiSemester(), 'opsiVersi' => [], 'opsiPilihan' => [], 'roster' => null, 'tautanRoster' => false, 'tautanDraf' => null];
+        $dasar = ['opsiSemester' => $this->opsiSemester(), 'opsiVersi' => [], 'opsiPilihan' => [], 'roster' => null, 'tautanRoster' => false, 'tautanDraf' => null, 'pemberitahuanDraf' => null];
 
         if ($semester === null) {
             return [...$dasar, 'pesanKosong' => 'Belum ada semester aktif. Aktifkan tahun ajaran dulu.'];
@@ -166,6 +166,7 @@ class LihatJadwal extends Page
 
         $draf = $versi->draf() ? null : app(RosterService::class)->draf($semester);
         $dasar['tautanDraf'] = $draf === null ? null : self::getUrl(['semester' => $semester->getKey(), 'versi' => $draf->getKey()]);
+        $dasar['pemberitahuanDraf'] = $draf === null ? null : $this->pemberitahuanDraf($semester, $versi);
 
         $opsiPilihan = $this->opsiPilihan();
 
@@ -334,6 +335,23 @@ class LihatJadwal extends Page
         }
 
         return $this->roster[$id];
+    }
+
+    /**
+     * Kalimat pemberitahuan saat versi yang dibuka bukan draf sementara
+     * semesternya punya draf, menurut keadaan versi dari
+     * RosterService::statusVersi: berlaku, terjadwal (dengan tanggal
+     * mulainya), atau lama.
+     */
+    private function pemberitahuanDraf(Semester $semester, VersiRoster $versi): string
+    {
+        $keadaan = match (app(RosterService::class)->statusVersi($semester)[(int) $versi->getKey()] ?? null) {
+            RosterService::STATUS_BERLAKU => 'roster yang berlaku',
+            RosterService::STATUS_TERJADWAL => 'roster terjadwal mulai '.$versi->berlaku_mulai?->locale('id')->translatedFormat('j M Y'),
+            default => 'roster lama',
+        };
+
+        return "Anda melihat {$keadaan}. Perubahan di draf belum tampil di sini.";
     }
 
     /**

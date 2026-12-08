@@ -10,6 +10,7 @@ use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\PetakRoster;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\View;
+use Illuminate\View\View as Tampilan;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -93,10 +94,12 @@ class PdfRosterTest extends TestCase
 
     /**
      * Yang tetap tidak muat satu halaman di 6 pt (baris setiap hari
-     * digandakan) dipecah per hari utuh: setiap hari di tepat satu
-     * halaman, judul kolom diulang di setiap halaman tabel, dan kode mapel,
-     * kode guru, tanda tangan, serta keterangan selalu bersama di satu
-     * halaman, juga dengan daftar guru panjang.
+     * digandakan) dipecah per hari utuh dengan satu ukuran huruf untuk
+     * semua halaman, lebih besar dari 6 pt karena setiap hari masih muat
+     * satu halaman: setiap hari di tepat satu halaman, judul kolom diulang
+     * di setiap halaman tabel, dan kode mapel, kode guru, tanda tangan,
+     * serta keterangan selalu bersama di satu halaman, juga dengan daftar
+     * guru panjang.
      */
     public function test_tidak_muat_di_enam_pt_dipecah_per_hari_utuh(): void
     {
@@ -104,7 +107,7 @@ class PdfRosterTest extends TestCase
             $hasil = app(PdfRoster::class)->buat($this->rosterSekolah(ulangBaris: 2, jumlahGuru: $jumlahGuru), KertasCetak::F4Tegak);
 
             $this->assertTrue($hasil->dipecah, "{$jumlahGuru} guru");
-            $this->assertSame(6.0, $hasil->ukuranHuruf, "{$jumlahGuru} guru");
+            $this->assertGreaterThan(6.0, $hasil->ukuranHuruf, "{$jumlahGuru} guru");
             $this->assertGreaterThan(1, $hasil->jumlahHalaman, "{$jumlahGuru} guru");
             $halamanHari = [];
 
@@ -161,21 +164,59 @@ class PdfRosterTest extends TestCase
 
     /**
      * Kalau ukuran huruf terbesar yang muat lebar sudah 6 pt dan hasilnya
-     * lebih dari satu halaman, roster langsung dipecah per hari: gambar 6 pt
-     * tidak diulang (dua kali menggambar, bukan tiga).
+     * lebih dari satu halaman, roster langsung dipecah per hari: tidak ada
+     * gambar yang diulang dengan ukuran huruf dan mode yang sama.
      */
     public function test_gambar_enam_pt_tidak_diulang(): void
+    {
+        $gambar = [];
+        View::composer('cetak.roster', function (Tampilan $view) use (&$gambar): void {
+            $gambar[] = $view->getData()['ukuranHuruf'].($view->getData()['pecah'] ? ' pecah' : '');
+        });
+
+        $hasil = app(PdfRoster::class)->buat($this->rosterSekolah(ulangBaris: 2, kelompokPanjang: 'WWWWWWA (2)'), KertasCetak::F4Tegak);
+
+        $this->assertTrue($hasil->dipecah);
+        $this->assertSame('6', $gambar[0]);
+        $this->assertSame(array_values(array_unique($gambar)), $gambar);
+    }
+
+    /**
+     * Waktu yang habis sesudah ukuran huruf yang membuat seminggu muat satu
+     * halaman ditemukan tidak menolak cetak: hasil itu yang dipakai. Jam
+     * palsu habis saat gambar ketiga; gambar kedua (6 pt) sudah satu
+     * halaman.
+     */
+    public function test_waktu_habis_sesudah_ukuran_yang_muat_ditemukan_memakai_hasil_itu(): void
     {
         $gambar = 0;
         View::composer('cetak.roster', function () use (&$gambar): void {
             $gambar++;
         });
 
-        $hasil = app(PdfRoster::class)->buat($this->rosterSekolah(ulangBaris: 2, kelompokPanjang: 'WWWWWWA (2)'), KertasCetak::F4Tegak);
+        $hasil = (new PdfRoster(jam: function () use (&$gambar): float {
+            return $gambar >= 3 ? 1000.0 : 0.0;
+        }))->buat($this->rosterSekolah(), KertasCetak::F4Tegak);
 
-        $this->assertTrue($hasil->dipecah);
+        $this->assertSame(3, $gambar);
+        $this->assertSame(1, $hasil->jumlahHalaman);
+        $this->assertFalse($hasil->dipecah);
         $this->assertSame(6.0, $hasil->ukuranHuruf);
-        $this->assertSame(2, $gambar);
+    }
+
+    /**
+     * Judul tingkat yang tidak muat satu baris di kolomnya ("KELAS XII"
+     * di atas satu rombel, di samping 12 rombel kelas X) ditulis dua baris
+     * dan ukuran huruf diturunkan kalau perlu, sehingga tabel tidak melewati
+     * margin kanan: lebar baris judul kolom paling banyak ruang di dalam
+     * margin F4 tegak (215 mm − 2 × 7 mm = 569,77 pt).
+     */
+    public function test_judul_tingkat_yang_tidak_muat_ditulis_dua_baris_tanpa_melewati_margin(): void
+    {
+        $hasil = app(PdfRoster::class)->buat($this->rosterDuaTingkat(12, 1), KertasCetak::F4Tegak);
+
+        $this->assertSame(1, $hasil->jumlahHalaman);
+        $this->assertLessThanOrEqual(569.77, $hasil->ukuran['judul-kolom']['lebar'] ?? INF);
     }
 
     /**
@@ -308,6 +349,32 @@ class PdfRosterTest extends TestCase
      * Tiruan roster kertas sekolah dari ContohRosterKertas (tiruan yang
      * sama dengan simas:contoh-cetak-roster).
      */
+    /**
+     * Roster sehari dengan dua tingkat: X dengan $rombelX rombel dan XII
+     * dengan $rombelXii rombel, delapan jam, setiap sel "A1".
+     */
+    private function rosterDuaTingkat(int $rombelX, int $rombelXii): IsiCetakRoster
+    {
+        $tingkatKolom = [...array_fill(0, $rombelX, 0), ...array_fill(0, $rombelXii, 1)];
+        $sel = array_fill(0, $rombelX + $rombelXii, ['pelajaran' => ['A1'], 'kegiatan' => null, 'mc' => false]);
+        $baris = array_map(fn (string $jam): array => ['jenis' => 'jam', 'jam' => $jam, 'pukul' => '07.00–07.45', 'sel' => $sel, 'kelompok' => []], ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII']);
+
+        return new IsiCetakRoster(
+            kop: ['logo_kiri' => null, 'logo_kanan' => null, 'baris' => [], 'nama_sekolah' => 'SMA Negeri 1 Lasalimu', 'keterangan' => ''],
+            judul: 'ROSTER PELAJARAN',
+            subjudul: 'Semester Ganjil 2026/2027',
+            guru: [1 => 'Guru Satu, S.Pd.'],
+            tandaTangan: ['tempat' => 'Lasalimu', 'tanggal' => '7 Desember 2026', 'jabatan' => 'Kepala Sekolah', 'nama' => 'Guru Satu, S.Pd.', 'nip' => null],
+            tingkat: [
+                ['nama' => 'X', 'rombel' => array_map(fn (int $nomor): string => "X-{$nomor}", range(1, $rombelX))],
+                ['nama' => 'XII', 'rombel' => array_map(fn (int $nomor): string => "XII-{$nomor}", range(1, $rombelXii))],
+            ],
+            minggu: [['nama' => 'Senin', 'baris' => app(PetakRoster::class)->hari($tingkatKolom, $baris)]],
+            kodeMapel: ['A' => 'Pendidikan Agama'],
+            keterangan: [],
+        );
+    }
+
     private function rosterSekolah(int $ulangBaris = 1, int $ulangKolom = 1, int $jumlahGuru = 25, ?string $logoKiri = null, ?string $logoKanan = null, string $kelompokPanjang = 'JER 1 (2)'): IsiCetakRoster
     {
         return app(ContohRosterKertas::class)->isi($ulangBaris, $ulangKolom, $jumlahGuru, $logoKiri, $logoKanan, $kelompokPanjang);

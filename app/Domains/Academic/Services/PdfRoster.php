@@ -21,7 +21,9 @@ use Illuminate\Support\Facades\File;
  *   kolom hari, jam, pukul, dan kanan (kode mapel, kode guru, tanda
  *   tangan) sesuai isinya, sisanya dibagi rata ke kolom rombel. Isi sel
  *   terpanjang harus muat di kolomnya. Label kelompok dipecah dua baris
- *   (sebelum "(") hanya kalau tanpa itu kolomnya tidak muat.
+ *   (sebelum "(") hanya kalau tanpa itu kolomnya tidak muat. Judul tingkat
+ *   ("KELAS XII") yang tidak muat satu baris selebar kolom rombelnya
+ *   ditulis dua baris; kalau dua baris pun tidak muat, ukuran huruf turun.
  * - Kertas yang kolom rombelnya tidak muat bahkan di UKURAN_HURUF_MIN
  *   dengan label dua baris disebut alasanTidakMuat dengan penyebabnya
  *   (rombel terlalu banyak, atau label yang terlalu panjang), dan cetak di
@@ -31,7 +33,12 @@ use Illuminate\Support\Facades\File;
  *   halaman, dicari dengan menggambar (pencarian biner). Kalau di
  *   UKURAN_HURUF_MIN tetap lebih dari satu halaman, roster dipecah per hari
  *   utuh: setiap hari satu tabel dengan judul kolomnya, lalu kode mapel,
- *   kode guru, tanda tangan, dan keterangan bersama di bawah.
+ *   kode guru, tanda tangan, dan keterangan bersama di bawah. Semua
+ *   halaman memakai satu ukuran huruf: yang terbesar (sampai ukuran
+ *   terbesar yang muat lebar tanpa kolom kanan) yang membuat setiap hari
+ *   dan bagian bawah itu masing-masing di satu halaman, juga dicari dengan
+ *   pencarian biner; kalau di UKURAN_HURUF_MIN pun tidak, tetap
+ *   UKURAN_HURUF_MIN.
  * - Sumber jarak jauh, PHP, dan JavaScript dimatikan; logo disisipkan
  *   sebagai data URI dari path yang disiapkan DokumenRoster.
  * - Folder font dan cache font di storage/app/dompdf-font, bukan vendor/.
@@ -41,7 +48,9 @@ use Illuminate\Support\Facades\File;
  *   dan memori diperiksa setiap kali sebuah bagian selesai digambar;
  *   melewati batas (bawaannya 25 detik, dan 85% memory_limit) menolak
  *   cetak dengan PelanggaranAturanAkademik, sebelum PHP berhenti dengan
- *   galat fatal.
+ *   galat fatal. Kecuali: waktu yang habis saat pencarian biner, sesudah
+ *   ukuran yang memenuhi syarat ditemukan, tidak menolak cetak; ukuran
+ *   terbesar yang sudah ditemukan yang dipakai.
  * - Halaman dan ukuran setiap unsur bertanda data-penanda dicatat di
  *   HasilPdf.
  */
@@ -79,11 +88,20 @@ class PdfRoster
      */
     private const array FONT = ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique'];
 
+    /**
+     * @param  (Closure(): float)|null  $jam  jam dalam detik, untuk test; bawaannya microtime(true)
+     */
     public function __construct(
         private ?string $folderFont = null,
         private float $batasDetik = 25.0,
         private ?int $batasMemori = null,
+        private ?Closure $jam = null,
     ) {}
+
+    private function sekarang(): float
+    {
+        return $this->jam === null ? microtime(true) : ($this->jam)();
+    }
 
     public function opsi(): Options
     {
@@ -138,37 +156,89 @@ class PdfRoster
 
     private function cari(IsiCetakRoster $isi, KertasCetak $kertas, Options $options): HasilPdf
     {
-        $mulai = microtime(true);
+        $mulai = $this->sekarang();
         $metrik = (new Dompdf($options))->getFontMetrics();
-        $satuBaris = $this->terbesarMuatLebar($isi, $kertas, false, $metrik);
-        $terbesar = $this->terbesarMuatLebar($isi, $kertas, true, $metrik);
+        $terbesar = $this->terbesarMuatLebar($isi, $kertas, true, true, $metrik);
 
         if ($terbesar === null) {
             throw PelanggaranAturanAkademik::kertasTerlaluSempit($this->alasan($isi, $kertas, $metrik));
         }
 
-        $gambar = fn (float $ukuran, bool $pecah): HasilPdf => $this->gambar($isi, $kertas, $options, $metrik, $mulai, $ukuran, $satuBaris === null || $ukuran > $satuBaris, $pecah);
+        $satuBaris = [
+            0 => $this->terbesarMuatLebar($isi, $kertas, false, true, $metrik),
+            1 => $this->terbesarMuatLebar($isi, $kertas, false, false, $metrik),
+        ];
+        $gambar = fn (float $ukuran, bool $pecah): HasilPdf => $this->gambar($isi, $kertas, $options, $metrik, $mulai, $ukuran, $satuBaris[(int) $pecah] === null || $ukuran > $satuBaris[(int) $pecah], $pecah);
+        $satuHalaman = fn (HasilPdf $hasil): bool => $hasil->jumlahHalaman === 1;
 
         $hasil = $gambar($terbesar, false);
 
-        if ($hasil->jumlahHalaman === 1) {
+        if ($satuHalaman($hasil)) {
             return $hasil;
         }
 
         $muat = $terbesar === self::UKURAN_HURUF_MIN ? $hasil : $gambar(self::UKURAN_HURUF_MIN, false);
 
-        if ($muat->jumlahHalaman > 1) {
-            return $gambar(self::UKURAN_HURUF_MIN, true);
+        if ($satuHalaman($muat)) {
+            return $this->cariTerbesar($muat, $terbesar, fn (float $ukuran): HasilPdf => $gambar($ukuran, false), $satuHalaman, $mulai);
         }
 
+        $hariMuat = function (HasilPdf $hasil) use ($isi): bool {
+            foreach (array_keys($isi->minggu) as $nomor) {
+                if (count($hasil->halaman["hari-{$nomor}"] ?? []) > 1) {
+                    return false;
+                }
+            }
+
+            $penutup = array_merge(...array_map(fn (string $penanda): array => $hasil->halaman[$penanda] ?? [], ['legenda', 'kode-guru', 'tanda-tangan', 'keterangan']));
+
+            return count(array_unique($penutup)) <= 1;
+        };
+        $terbesarPecah = (float) $this->terbesarMuatLebar($isi, $kertas, true, false, $metrik);
+        $hasil = $gambar($terbesarPecah, true);
+
+        if ($terbesarPecah === self::UKURAN_HURUF_MIN || $hariMuat($hasil)) {
+            return $hasil;
+        }
+
+        $muat = $gambar(self::UKURAN_HURUF_MIN, true);
+
+        if (! $hariMuat($muat)) {
+            return $muat;
+        }
+
+        return $this->cariTerbesar($muat, $terbesarPecah, fn (float $ukuran): HasilPdf => $gambar($ukuran, true), $hariMuat, $mulai);
+    }
+
+    /**
+     * Pencarian biner ukuran huruf terbesar di antara UKURAN_HURUF_MIN (yang
+     * hasilnya $muat, sudah memenuhi $cocok) dan $tidakCocok (sudah
+     * diketahui tidak memenuhi). Kalau waktu habis di tengah pencarian,
+     * hasil terbaik yang sudah ditemukan yang dipakai; galat lain tetap
+     * dilempar.
+     *
+     * @param  Closure(float): HasilPdf  $gambar
+     * @param  Closure(HasilPdf): bool  $cocok
+     */
+    private function cariTerbesar(HasilPdf $muat, float $tidakCocok, Closure $gambar, Closure $cocok, float $mulai): HasilPdf
+    {
         $bawah = 0;
-        $atas = (int) round(($terbesar - self::UKURAN_HURUF_MIN) / self::LANGKAH);
+        $atas = (int) round(($tidakCocok - self::UKURAN_HURUF_MIN) / self::LANGKAH);
 
         while ($atas - $bawah > 1) {
             $tengah = intdiv($bawah + $atas, 2);
-            $coba = $gambar(self::UKURAN_HURUF_MIN + $tengah * self::LANGKAH, false);
 
-            if ($coba->jumlahHalaman === 1) {
+            try {
+                $coba = $gambar(self::UKURAN_HURUF_MIN + $tengah * self::LANGKAH);
+            } catch (PelanggaranAturanAkademik $galat) {
+                if ($this->sekarang() - $mulai < $this->batasDetik) {
+                    throw $galat;
+                }
+
+                return $muat;
+            }
+
+            if ($cocok($coba)) {
                 $bawah = $tengah;
                 $muat = $coba;
             } else {
@@ -187,7 +257,7 @@ class PdfRoster
 
         $dompdf = new Dompdf($options);
         $dompdf->setCallbacks([['event' => 'end_frame', 'f' => function (Frame $frame, Canvas $canvas) use (&$halaman, &$ukuran, $mulai, $batasMemori): void {
-            if (microtime(true) - $mulai >= $this->batasDetik) {
+            if ($this->sekarang() - $mulai >= $this->batasDetik) {
                 throw PelanggaranAturanAkademik::waktuCetakHabis();
             }
 
@@ -236,13 +306,13 @@ class PdfRoster
 
     /**
      * Ukuran huruf terbesar (kelipatan LANGKAH) yang membuat kolom rombel
-     * muat di kertas itu dengan kolom kanan, atau null kalau tidak muat
-     * bahkan di UKURAN_HURUF_MIN.
+     * muat di kertas itu, dengan atau tanpa kolom kanan, atau null kalau
+     * tidak muat bahkan di UKURAN_HURUF_MIN.
      */
-    private function terbesarMuatLebar(IsiCetakRoster $isi, KertasCetak $kertas, bool $duaBaris, FontMetrics $metrik): ?float
+    private function terbesarMuatLebar(IsiCetakRoster $isi, KertasCetak $kertas, bool $duaBaris, bool $kolomKanan, FontMetrics $metrik): ?float
     {
         for ($ukuran = self::UKURAN_HURUF_MAKS; $ukuran >= self::UKURAN_HURUF_MIN; $ukuran -= self::LANGKAH) {
-            if ($this->lebar($isi, $kertas, $ukuran, $duaBaris, true, $metrik) !== null) {
+            if ($this->lebar($isi, $kertas, $ukuran, $duaBaris, $kolomKanan, $metrik) !== null) {
                 return $ukuran;
             }
         }
@@ -252,10 +322,11 @@ class PdfRoster
 
     /**
      * Lebar kolom hari, jam, pukul, kelas (setiap rombel), dan kanan dalam
-     * point untuk ukuran huruf itu, atau null kalau isi sel terpanjang
-     * tidak muat di kolom rombel (kecuali $paksa).
+     * point untuk ukuran huruf itu, dan judul tingkat mana yang ditulis dua
+     * baris (urut tingkat), atau null kalau isi sel terpanjang atau judul
+     * tingkat tidak muat di kolom rombel (kecuali $paksa).
      *
-     * @return array{hari: float, jam: float, pukul: float, kelas: float, kanan: float}|null
+     * @return array{hari: float, jam: float, pukul: float, kelas: float, kanan: float, judulDuaBaris: list<bool>}|null
      */
     private function lebar(IsiCetakRoster $isi, KertasCetak $kertas, float $ukuran, bool $duaBaris, bool $kolomKanan, FontMetrics $metrik, bool $paksa = false): ?array
     {
@@ -267,10 +338,14 @@ class PdfRoster
     /**
      * Lebar kolom untuk ukuran huruf itu, dan penyebab kolom rombel tidak
      * muat: null kalau muat; '' kalau isi biasa (nama rombel, "MC", sel
-     * pelajaran) pun tidak muat, artinya rombelnya terlalu banyak; selain
-     * itu label kelompok atau kode Kegiatan terpanjang yang tidak muat.
+     * pelajaran) atau judul tingkat pun tidak muat, artinya rombelnya
+     * terlalu banyak; selain itu label kelompok atau kode Kegiatan
+     * terpanjang yang tidak muat. Judul tingkat ("KELAS XII", tebal) yang
+     * tidak muat satu baris selebar kolom rombelnya ditulis dua baris
+     * ("KELAS" di atas "XII"); kalau dua baris pun tidak muat, kolomnya
+     * tidak muat.
      *
-     * @return array{lebar: array{hari: float, jam: float, pukul: float, kelas: float, kanan: float}, penyebab: ?string}
+     * @return array{lebar: array{hari: float, jam: float, pukul: float, kelas: float, kanan: float, judulDuaBaris: list<bool>}, penyebab: ?string}
      */
     private function ukurKolom(IsiCetakRoster $isi, KertasCetak $kertas, float $ukuran, bool $duaBaris, bool $kolomKanan, FontMetrics $metrik): array
     {
@@ -327,6 +402,18 @@ class PdfRoster
         $ruang = $kertas->ukuran()[2] - 2 * self::MARGIN - ($jumlahRombel + 3 + ($kolomKanan ? 1 : 0)) * self::TAMBAHAN_KOLOM - $lebarHari - $lebarJam - $lebarPukul - $lebarKanan;
         $lebarKelas = $ruang / $jumlahRombel;
         $penyebab = $isiBiasa + self::LONGGAR <= $lebarKelas ? null : '';
+        $judulDuaBaris = [];
+
+        foreach ($isi->tingkat as $tingkat) {
+            $lebarJudul = count($tingkat['rombel']) * $lebarKelas + (count($tingkat['rombel']) - 1) * self::TAMBAHAN_KOLOM - self::LONGGAR;
+            $duaBarisJudul = $ukur("KELAS {$tingkat['nama']}", $tebal) > $lebarJudul;
+            $judulDuaBaris[] = $duaBarisJudul;
+
+            if ($duaBarisJudul && max($ukur('KELAS', $tebal), $ukur($tingkat['nama'], $tebal)) > $lebarJudul) {
+                $penyebab = '';
+            }
+        }
+
         $lebihTerjauh = 0.0;
 
         foreach ($label as [$teks, $lebarTeks, $kolom]) {
@@ -339,7 +426,7 @@ class PdfRoster
         }
 
         return [
-            'lebar' => ['hari' => $lebarHari, 'jam' => $lebarJam, 'pukul' => $lebarPukul, 'kelas' => max(0.0, $lebarKelas), 'kanan' => $lebarKanan],
+            'lebar' => ['hari' => $lebarHari, 'jam' => $lebarJam, 'pukul' => $lebarPukul, 'kelas' => max(0.0, $lebarKelas), 'kanan' => $lebarKanan, 'judulDuaBaris' => $judulDuaBaris],
             'penyebab' => $penyebab,
         ];
     }

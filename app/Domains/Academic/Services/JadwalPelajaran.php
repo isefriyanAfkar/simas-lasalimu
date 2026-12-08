@@ -300,7 +300,8 @@ class JadwalPelajaran
 
     /**
      * Urutan entri dalam satu jam: pelajaran rombel (urut tingkat, rombel,
-     * lalu mapel), lalu kelompok (urut nama).
+     * lalu mapel), lalu kelompok (urut nomor, lalu nama), sehingga BIO 2
+     * sebelum BIO 10.
      *
      * @return array{int, int, int, string, string}
      */
@@ -312,7 +313,7 @@ class JadwalPelajaran
             return [0, $penugasan->rombel->tingkat->value, strlen($penugasan->rombel->penanda), $penugasan->rombel->penanda, $penugasan->mataPelajaran->nama];
         }
 
-        return [1, 0, 0, '', (string) $entri->kelompokMapelPilihan?->nama];
+        return [1, (int) $entri->kelompokMapelPilihan?->nomor, 0, '', (string) $entri->kelompokMapelPilihan?->nama];
     }
 
     /**

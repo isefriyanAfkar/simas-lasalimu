@@ -187,8 +187,9 @@ class DokumenRosterTest extends TestCase
      * Cetak tegak: setiap mapel dalam versi (pelajaran rombel dan kelompok)
      * diberi kode huruf berurutan menurut urutan mapel yang diatur sekolah,
      * yang tanpa urutan di belakang urut nama; sel berisi kode huruf dan
-     * nomor guru. Kelompok ditulis "nama (nomor guru)" di kolom rombel yang
-     * siswanya ikut kelompok. Kolom tanpa Pilihan, jam ke- Romawi, pemisah
+     * nomor guru. Kelompok ditulis "kode mapel nomor (nomor guru)" di kolom
+     * rombel yang siswanya ikut kelompok; nomornya tidak ditulis kalau
+     * hanya ada satu kelompok untuk tingkat dan mapel itu di versi ini. Kolom tanpa Pilihan, jam ke- Romawi, pemisah
      * dengan label dan pukul terpisah.
      */
     public function test_cetak_tegak_kode_huruf_mengikuti_urutan_mapel_lalu_nama(): void
