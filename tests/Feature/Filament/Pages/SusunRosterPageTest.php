@@ -161,6 +161,25 @@ class SusunRosterPageTest extends TestCase
             ->assertSeeText('Sabtu');
     }
 
+    /**
+     * Mengganti semester mengatur ulang tanggal jadwal jam acuan ke tanggal
+     * terbit paling awal semester baru (Genap mulai 1 Januari 2027), jadi
+     * kisi Genap memakai jadwal mingguan Genap.
+     */
+    public function test_mengganti_semester_mengatur_ulang_jadwal_jam_acuan(): void
+    {
+        $this->draf([]);
+        $genap = $this->ganjil->tahunAjaran->semester()->where('jenis', 'genap')->sole();
+        app(RosterService::class)->buatDraf($this->operator, $genap);
+        PolaJamMingguan::query()->create(['hari' => Hari::Sabtu, 'berlaku_mulai' => '2027-01-01', 'pola_jam_id' => $this->reguler->id]);
+
+        $this->halaman()
+            ->assertDontSeeText('Sabtu')
+            ->set('semester', (string) $genap->id)
+            ->assertSet('acuan', '2027-01-01')
+            ->assertSeeText('Sabtu');
+    }
+
     public function test_sel_memuat_kode_mapel_dan_nomor_guru_kelompok_dan_moving_class(): void
     {
         $budi = $this->siswa('Budi', $this->xa);

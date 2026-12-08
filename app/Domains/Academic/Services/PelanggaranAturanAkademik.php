@@ -314,6 +314,11 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self('Kepala sekolah belum diatur. Pilih kepala sekolah di Pengaturan Sekolah.');
     }
 
+    public static function tempatTandaTanganBelumDiatur(): self
+    {
+        return new self('Tempat tanda tangan belum diatur. Isi tempat tanda tangan di Pengaturan Sekolah.');
+    }
+
     public static function kepalaSekolahTidakAktif(): self
     {
         return new self('Kepala sekolah yang tersimpan sudah tidak aktif. Pilih kepala sekolah baru di Pengaturan Sekolah.');

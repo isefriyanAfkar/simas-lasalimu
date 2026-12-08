@@ -214,6 +214,20 @@ class DokumenRosterTest extends TestCase
         $this->assertDitolak('Kepala sekolah belum diatur. Pilih kepala sekolah di Pengaturan Sekolah.');
     }
 
+    public function test_tempat_tanda_tangan_kosong_membuat_cetak_ditolak(): void
+    {
+        $pengaturan = app(PengaturanSekolah::class);
+        $pengaturan->tempat_tanda_tangan = null;
+        $pengaturan->save();
+
+        $this->assertDitolak('Tempat tanda tangan belum diatur. Isi tempat tanda tangan di Pengaturan Sekolah.');
+
+        $pengaturan->tempat_tanda_tangan = '   ';
+        $pengaturan->save();
+
+        $this->assertDitolak('Tempat tanda tangan belum diatur. Isi tempat tanda tangan di Pengaturan Sekolah.');
+    }
+
     private function assertDitolak(string $pesan): void
     {
         try {

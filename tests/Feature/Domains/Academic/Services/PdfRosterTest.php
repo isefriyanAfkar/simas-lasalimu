@@ -71,6 +71,7 @@ class PdfRosterTest extends TestCase
 
             $this->assertCount(1, $hasil->halaman['tanda-tangan'], "{$jumlahGuru} guru");
             $this->assertSame($hasil->halaman['tanda-tangan'], $hasil->halaman['legenda-akhir'], "{$jumlahGuru} guru");
+            $this->assertSame($hasil->halaman['tanda-tangan'], $hasil->halaman['legenda-mapel'] ?? [], "{$jumlahGuru} guru");
             $this->assertSame([$hasil->jumlahHalaman], $hasil->halaman['tanda-tangan'], "{$jumlahGuru} guru");
         }
     }

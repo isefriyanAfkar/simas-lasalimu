@@ -9,9 +9,12 @@ sebelum roster pertama dicetak untuk ditempel.
 
 ## Persiapan
 
-1. Masuk sebagai operator.
-2. Di **Pengaturan Sekolah → Cetak**, isi kepala sekolah, tempat tanda
-   tangan, baris kop, dan logo instansi. Pastikan logo sekolah juga terisi.
+1. Masuk sebagai **super admin** (hanya super admin yang boleh membuka
+   Pengaturan Sekolah). Di **Pengaturan Sekolah → Cetak**, isi kepala
+   sekolah, tempat tanda tangan, baris kop, dan logo instansi. Pastikan logo
+   sekolah juga terisi. Kepala sekolah dan tempat tanda tangan wajib; tanpa
+   keduanya cetak ditolak.
+2. Keluar, lalu masuk sebagai **operator** untuk langkah-langkah berikutnya.
 3. Pastikan setiap guru di roster punya **kode** (nomor guru) di halaman
    Guru dan Staf.
 
@@ -26,3 +29,4 @@ sebelum roster pertama dicetak untuk ditempel.
 | 5 | Cetak lagi dengan kertas A4, lalu cetak satu halaman ke printer. | Ukuran A4 mendatar, tulisan sel masih terbaca dari jarak satu meter. |
 | 6 | Cetak sebuah **draf** dari **Lihat Jadwal**. | File `roster-…-draf.pdf`; di bawah judul tertulis "DRAF · belum diterbitkan". |
 | 7 | Kosongkan kode seorang guru yang ada di roster, lalu cetak lagi. | Tidak ada unduhan; muncul notifikasi merah yang menyebut nama guru itu. |
+| 8 | Sebagai super admin, kosongkan tempat tanda tangan; lalu sebagai operator cetak lagi. | Tidak ada unduhan; muncul notifikasi merah "Tempat tanda tangan belum diatur. Isi tempat tanda tangan di Pengaturan Sekolah." |

@@ -122,6 +122,16 @@ class SusunRoster extends Page
         return $user instanceof User && $user->can('viewAny', VersiRoster::class);
     }
 
+    /**
+     * Semester baru memakai tanggal terbit paling awal semester itu sebagai
+     * tanggal jadwal jam acuan.
+     */
+    public function updatedSemester(): void
+    {
+        $this->acuan = null;
+        $this->acuan = $this->tanggalAcuan();
+    }
+
     public function mount(): void
     {
         $this->semester = (string) ($this->semesterDipilih()?->getKey() ?? '');

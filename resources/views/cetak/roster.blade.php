@@ -2,9 +2,10 @@
     Templat cetak roster (PdfRoster, dompdf). Mengubah tampilan cukup di
     file ini. $isi: IsiCetakRoster; $logoKiri dan $logoKanan: data URI atau
     null. Setiap hari satu tabel yang tidak boleh terpotong (hari utuh
-    dalam satu halaman). Legenda guru, kotak QR, dan tanda tangan berada
-    di satu baris tabel: dompdf tidak memotong baris tabel, jadi ketiganya
-    selalu pindah halaman bersama (jangan dipisah ke tabel lain). Atribut
+    dalam satu halaman). Legenda mapel, legenda guru, kotak QR, dan tanda
+    tangan berada di satu baris tabel: dompdf tidak memotong baris tabel,
+    jadi semuanya selalu pindah halaman bersama (jangan dipisah ke tabel
+    lain). Atribut
     data-penanda dibaca PdfRoster untuk mencatat halaman.
 --}}
 @php
@@ -35,7 +36,7 @@
     .hari td.jam { font-weight: bold; white-space: nowrap; }
     .hari td.mc { background: #ede9fe; }
     .hari td.pilihan { font-size: 5.5pt; }
-    .legenda-mapel { width: 100%; border-collapse: collapse; margin-top: 1mm; font-size: 6pt; }
+    .legenda-mapel { width: 100%; border-collapse: collapse; margin-bottom: 1.5mm; font-size: 6pt; }
     .legenda-mapel td { vertical-align: top; padding: 0 1mm 0 0; }
     .akhir { width: 100%; border-collapse: collapse; page-break-inside: avoid; margin-top: 2mm; font-size: 6pt; }
     .akhir td { vertical-align: top; }
@@ -110,21 +111,20 @@
     </table>
 @endforeach
 
-<table class="legenda-mapel">
-    <tr>
-        @foreach (array_chunk($isi->mapel, max(1, (int) ceil(count($isi->mapel) / 5)), true) as $kolomMapel)
-            <td>
-                @foreach ($kolomMapel as $kode => $nama)
-                    <b>{{ $kode }}</b> = {{ $nama }}<br>
-                @endforeach
-            </td>
-        @endforeach
-    </tr>
-</table>
-
 <table class="akhir">
     <tr>
         <td data-penanda="legenda-akhir">
+            <table class="legenda-mapel" data-penanda="legenda-mapel">
+                <tr>
+                    @foreach (array_chunk($isi->mapel, max(1, (int) ceil(count($isi->mapel) / 5)), true) as $kolomMapel)
+                        <td>
+                            @foreach ($kolomMapel as $kode => $nama)
+                                <b>{{ $kode }}</b> = {{ $nama }}<br>
+                            @endforeach
+                        </td>
+                    @endforeach
+                </tr>
+            </table>
             <b>Nomor guru:</b><br>
             @foreach ($isi->guru as $kode => $nama)
                 <b>{{ $kode }}</b> {{ $nama }}@if (! $loop->last) &nbsp;·&nbsp; @endif

@@ -35,8 +35,8 @@ use Illuminate\Support\Str;
  *   CalonKepalaSekolah), tanggal hari ini menurut WaktuSekolah.
  *
  * Cetak ditolak (PelanggaranAturanAkademik) kalau ada guru di versi itu
- * yang belum punya kode, atau kepala sekolah belum diatur atau sudah tidak
- * aktif.
+ * yang belum punya kode, kepala sekolah belum diatur atau sudah tidak
+ * aktif, atau tempat tanda tangan masih kosong.
  */
 class DokumenRoster
 {
@@ -219,8 +219,14 @@ class DokumenRoster
             throw PelanggaranAturanAkademik::kepalaSekolahTidakAktif();
         }
 
+        $tempat = trim((string) $this->pengaturan->tempat_tanda_tangan);
+
+        if ($tempat === '') {
+            throw PelanggaranAturanAkademik::tempatTandaTanganBelumDiatur();
+        }
+
         return [
-            'tempat' => (string) $this->pengaturan->tempat_tanda_tangan,
+            'tempat' => $tempat,
             'tanggal' => CarbonImmutable::parse($this->waktuSekolah->hariIni())->locale('id')->translatedFormat('j F Y'),
             'jabatan' => 'Kepala Sekolah',
             'nama' => $kepala->nama_lengkap,
