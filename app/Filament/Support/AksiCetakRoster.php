@@ -1,0 +1,78 @@
+<?php
+
+namespace App\Filament\Support;
+
+use App\Domains\Academic\Enums\KertasCetak;
+use App\Domains\Academic\Models\VersiRoster;
+use App\Domains\Academic\Services\DokumenRoster;
+use App\Domains\Academic\Services\PdfRoster;
+use App\Domains\Academic\Services\PelanggaranAturanAkademik;
+use App\Domains\Foundation\Models\User;
+use Closure;
+use Filament\Actions\Action;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification;
+use Filament\Support\Icons\Heroicon;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+/**
+ * Aksi "Cetak PDF" sebuah versi roster, dipakai di daftar versi Roster
+ * Pelajaran (versi baris itu) dan di Lihat Jadwal (versi yang sedang
+ * dilihat). Pengguna memilih kertas; isi disusun DokumenRoster, digambar
+ * PdfRoster, lalu diunduh sebagai stream. Cetak yang ditolak (guru tanpa
+ * kode, kepala sekolah belum diatur atau tidak aktif) menjadi notifikasi.
+ * Akses mengikuti VersiRosterPolicy (view).
+ */
+final class AksiCetakRoster
+{
+    /**
+     * @param  (Closure(): ?VersiRoster)|null  $versiHalaman  versi untuk aksi halaman; null untuk aksi baris tabel
+     */
+    public static function make(?Closure $versiHalaman = null): Action
+    {
+        $versi = fn (?VersiRoster $record): ?VersiRoster => $versiHalaman === null ? $record : $versiHalaman();
+
+        return Action::make('cetakPdf')
+            ->label('Cetak PDF')
+            ->icon(Heroicon::OutlinedPrinter)
+            ->color('gray')
+            ->authorize(function (?VersiRoster $record) use ($versi): bool {
+                $user = Filament::auth()->user();
+                $dicetak = $versi($record);
+
+                return $user instanceof User && $dicetak !== null && $user->can('view', $dicetak);
+            })
+            ->modalHeading('Cetak roster')
+            ->modalSubmitActionLabel('Unduh PDF')
+            ->schema([
+                Select::make('kertas')
+                    ->label('Kertas')
+                    ->options(KertasCetak::options())
+                    ->default(KertasCetak::F4->value)
+                    ->selectablePlaceholder(false)
+                    ->required(),
+            ])
+            ->action(function (?VersiRoster $record, array $data) use ($versi): ?StreamedResponse {
+                $dicetak = $versi($record);
+
+                if ($dicetak === null) {
+                    return null;
+                }
+
+                try {
+                    $isi = app(DokumenRoster::class)->untuk($dicetak);
+                } catch (PelanggaranAturanAkademik $exception) {
+                    Notification::make()->danger()->title($exception->getMessage())->send();
+
+                    return null;
+                }
+
+                $hasil = app(PdfRoster::class)->buat($isi, KertasCetak::from($data['kertas']));
+
+                return response()->streamDownload(function () use ($hasil): void {
+                    echo $hasil->isi;
+                }, app(DokumenRoster::class)->namaFile($dicetak), ['Content-Type' => 'application/pdf']);
+            });
+    }
+}

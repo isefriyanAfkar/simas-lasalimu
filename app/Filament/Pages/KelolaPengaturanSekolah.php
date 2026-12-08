@@ -117,7 +117,7 @@ class KelolaPengaturanSekolah extends SettingsPage
                             ->helperText('Nama bergelar dan NIP diambil dari data guru dan staf.'),
                         TextInput::make('tempat_tanda_tangan')
                             ->label('Tempat tanda tangan')
-                            ->placeholder('Lasalimu')
+                            ->placeholder('Nama kota atau kecamatan')
                             ->maxLength(100),
                         Repeater::make('kop_instansi')
                             ->label('Baris kop instansi')

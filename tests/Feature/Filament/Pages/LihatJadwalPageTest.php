@@ -20,6 +20,7 @@ use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
@@ -166,6 +167,26 @@ class LihatJadwalPageTest extends TestCase
             ->set('tampilan', 'guru')
             ->assertSet('pilihan', (string) $this->darto->id)
             ->assertSeeText('X-A Bahasa Inggris');
+    }
+
+    public function test_cetak_pdf_mengunduh_versi_yang_sedang_dilihat(): void
+    {
+        foreach (Ptk::query()->get() as $nomor => $ptk) {
+            $ptk->update(['kode' => (string) ($nomor + 1)]);
+        }
+
+        app(PengaturanSekolahService::class)->simpan(User::factory()->superAdmin()->create(), [
+            'nama_sekolah' => 'SMA Negeri 1 Lasalimu',
+            'jenjang' => Jenjang::Sma->value,
+            'kepala_sekolah_ptk_id' => $this->hafida->id,
+            'tempat_tanda_tangan' => 'Lasalimu',
+        ]);
+
+        $this->halaman()
+            ->set('versi', (string) $this->draf->id)
+            ->callAction('cetakPdf', data: ['kertas' => 'f4'])
+            ->assertHasNoFormErrors()
+            ->assertFileDownloaded('roster-ganjil-2026-2027-draf.pdf');
     }
 
     private function halaman(): Testable

@@ -163,6 +163,16 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   Kelas pengaturan (spatie/laravel-settings) di app/Domains/Foundation/Settings;
   settings migration di database/settings.
   Tampilan Filament di app/Filament. Policy di app/Domains/{Domain}/Policies.
+- Foundation tidak bergantung pada domain lain. Ketergantungan BARU dari
+  Foundation ke Academic, People, atau Attendance dilarang; pakai kontrak
+  (interface di Foundation, diisi domain lain, diikat di
+  AppServiceProvider), seperti CalonKepalaSekolah; polanya sama dengan
+  HariLiburPelajaran (kontrak Academic yang diisi Attendance).
+  Pengecualian lama yang sudah ada, jangan ditambah:
+  - Model User ke People (Ptk, Siswa, WaliMurid);
+  - UserPolicy ke People (Ptk);
+  - UserService ke People (JenisKelaminWali);
+  - PengaturanPresensi ke Attendance (FormatRfid).
 - Semua rencana, laporan, pertanyaan kepada pengguna (termasuk pertanyaan
   pilihan), pesan commit, docblock, dan teks yang terlihat pengguna ditulis
   dalam bahasa Indonesia.

@@ -16,6 +16,7 @@ use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 use App\Filament\Pages\KelolaRosterPelajaran;
@@ -276,6 +277,32 @@ class RosterPelajaranPageTest extends TestCase
             ->assertActionHidden(TestAction::make('susun')->table($berlaku));
     }
 
+    public function test_cetak_pdf_mengunduh_roster_di_kertas_pilihan(): void
+    {
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $draf = $this->versi($this->ganjil, null, [[Hari::Senin, 1, $this->penugasan($this->xb, jp: 1)]]);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'a4'])
+            ->assertHasNoFormErrors()
+            ->assertFileDownloaded('roster-ganjil-2026-2027-mulai-2026-11-30.pdf')
+            ->callAction(TestAction::make('cetakPdf')->table($draf), data: ['kertas' => 'f4'])
+            ->assertFileDownloaded('roster-ganjil-2026-2027-draf.pdf');
+    }
+
+    public function test_cetak_pdf_ditolak_dengan_pesan_kalau_guru_belum_punya_kode(): void
+    {
+        $this->aturCetak();
+        $this->hafida->update(['kode' => null]);
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4'])
+            ->assertNotified('Guru berikut belum punya kode (nomor guru): Hafida. Isi kodenya di halaman Guru dan Staf.')
+            ->assertNoFileDownloaded();
+    }
+
     public function test_a_draft_is_published_from_the_earliest_date_by_default(): void
     {
         $this->actingAs($this->operator);
@@ -382,6 +409,22 @@ class RosterPelajaranPageTest extends TestCase
         Livewire::test(KelolaRosterPelajaran::class)
             ->mountAction(TestAction::make('lihatIsi')->table($versi))
             ->assertMountedActionModalSee(['Senin', 'Jam ke-1: X-A Matematika (Hafida)', 'Selasa', 'Jam ke-2: X-B Matematika (Hafida)']);
+    }
+
+    /**
+     * Pengaturan cetak lengkap (Hafida kepala sekolah, kode 3) dan masuk
+     * sebagai operator.
+     */
+    private function aturCetak(): void
+    {
+        $this->hafida->update(['kode' => '3']);
+        app(PengaturanSekolahService::class)->simpan(User::factory()->superAdmin()->create(), [
+            'nama_sekolah' => 'SMA Negeri 1 Lasalimu',
+            'jenjang' => Jenjang::Sma->value,
+            'kepala_sekolah_ptk_id' => $this->hafida->id,
+            'tempat_tanda_tangan' => 'Lasalimu',
+        ]);
+        $this->actingAs($this->operator);
     }
 
     private function penugasan(Rombel $rombel, int $jp = 2): PenugasanMengajar

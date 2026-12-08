@@ -12,7 +12,9 @@ use App\Domains\Academic\Services\RosterMingguan;
 use App\Domains\Academic\Services\RosterService;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
+use App\Filament\Support\AksiCetakRoster;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
@@ -26,7 +28,8 @@ use UnitEnum;
  * Kolom: hari yang punya pola di jadwal mingguan pada
  * RosterService::tanggalAcuanVersi; baris: jam ke-. Isi dibaca lewat
  * JadwalPelajaran::versi; per rombel dengan tanda moving class, per guru
- * termasuk kelompok yang diampunya. Akses mengikuti VersiRosterPolicy
+ * termasuk kelompok yang diampunya. Cetak PDF versi yang sedang dilihat
+ * lewat AksiCetakRoster. Akses mengikuti VersiRosterPolicy
  * (viewAny); dikecualikan dari izin halaman Shield.
  */
 class LihatJadwal extends Page
@@ -112,6 +115,14 @@ class LihatJadwal extends Page
     public function mount(): void
     {
         $this->rapikan();
+    }
+
+    /**
+     * @return array<Action>
+     */
+    protected function getHeaderActions(): array
+    {
+        return [AksiCetakRoster::make(fn (): ?VersiRoster => $this->versiDipilih())];
     }
 
     public function updatedSemester(): void

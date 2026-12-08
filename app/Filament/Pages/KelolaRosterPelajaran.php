@@ -8,6 +8,7 @@ use App\Domains\Academic\Services\AktivitasAkademik;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
 use App\Domains\Academic\Services\RosterService;
 use App\Domains\Foundation\Models\User;
+use App\Filament\Support\AksiCetakRoster;
 use App\Filament\Support\GalatValidasi;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -41,7 +42,8 @@ use UnitEnum;
  * terakhir), Terbitkan (dengan pratinjau galat dan peringatan JP),
  * Batalkan versi terjadwal, Hapus draf, dan Lihat isi, semuanya lewat
  * RosterService. Isi draf diisi di halaman Susun Roster (tautan Susun
- * pada baris draf); di sini hanya dibaca. Akses mengikuti
+ * pada baris draf); di sini hanya dibaca. Cetak PDF setiap versi lewat
+ * AksiCetakRoster (DokumenRoster dan PdfRoster). Akses mengikuti
  * VersiRosterPolicy; dikecualikan dari izin halaman Shield.
  */
 class KelolaRosterPelajaran extends Page implements HasTable
@@ -196,6 +198,7 @@ class KelolaRosterPelajaran extends Page implements HasTable
                     ->authorize('update')
                     ->visible(fn (VersiRoster $record): bool => $record->draf())
                     ->url(fn (VersiRoster $record): string => SusunRoster::getUrl(['semester' => $record->semester_id])),
+                AksiCetakRoster::make(),
                 Action::make('terbitkan')
                     ->label('Terbitkan')
                     ->icon(Heroicon::OutlinedCheckCircle)

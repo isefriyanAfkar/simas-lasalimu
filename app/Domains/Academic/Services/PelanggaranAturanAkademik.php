@@ -300,4 +300,22 @@ class PelanggaranAturanAkademik extends RuntimeException
     {
         return new self('Roster tidak bisa disalin karena dua penugasan yang sudah berakhir pada jam yang sama digantikan oleh satu penugasan yang sama. Buat draf kosong, lalu isi ulang jam itu.');
     }
+
+    /**
+     * @param  list<string>  $nama  nama lengkap guru, sudah urut
+     */
+    public static function guruBelumPunyaKode(array $nama): self
+    {
+        return new self('Guru berikut belum punya kode (nomor guru): '.JadwalPelajaran::gabung($nama).'. Isi kodenya di halaman Guru dan Staf.');
+    }
+
+    public static function kepalaSekolahBelumDiatur(): self
+    {
+        return new self('Kepala sekolah belum diatur. Pilih kepala sekolah di Pengaturan Sekolah.');
+    }
+
+    public static function kepalaSekolahTidakAktif(): self
+    {
+        return new self('Kepala sekolah yang tersimpan sudah tidak aktif. Pilih kepala sekolah baru di Pengaturan Sekolah.');
+    }
 }

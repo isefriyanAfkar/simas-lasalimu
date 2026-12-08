@@ -11,6 +11,7 @@ use App\Filament\Pages\KelolaPengaturanSekolah;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -142,6 +143,7 @@ class PengaturanSekolahPageTest extends TestCase
 
         Livewire::test(KelolaPengaturanSekolah::class)
             ->assertFormFieldExists('kepala_sekolah_ptk_id', fn (Select $field): bool => $field->getOptions() === [$hafida->id => 'Hafida'])
+            ->assertFormFieldExists('tempat_tanda_tangan', fn (TextInput $field): bool => $field->getPlaceholder() === 'Nama kota atau kecamatan')
             ->fillForm([
                 'nama_sekolah' => 'SMA Negeri 1 Lasalimu',
                 'kepala_sekolah_ptk_id' => $hafida->id,
