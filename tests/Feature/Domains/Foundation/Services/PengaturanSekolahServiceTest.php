@@ -296,6 +296,37 @@ class PengaturanSekolahServiceTest extends TestCase
         $this->assertNull($this->freshSettings()->kepala_sekolah_ptk_id);
     }
 
+    /**
+     * Kepala sekolah hanya diperiksa kalau isiannya diubah: kepala sekolah
+     * tersimpan yang kemudian pensiun tidak menghalangi penyimpanan isian
+     * lain, tetapi ditandai tidak aktif dan tetap muncul di pilihan.
+     */
+    public function test_isian_lain_tetap_tersimpan_saat_kepala_sekolah_tersimpan_sudah_pensiun(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $hafida = $this->ptk('Hafida', StatusPtk::Aktif);
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'kepala_sekolah_ptk_id' => $hafida->id]);
+        $this->assertFalse($this->service()->kepalaSekolahTidakAktif());
+        Ptk::query()->whereKey($hafida->id)->update(['status' => StatusPtk::Pensiun->value, 'tanggal_keluar' => '2026-11-30']);
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'telepon' => '0402999999', 'kepala_sekolah_ptk_id' => (string) $hafida->id]);
+
+        $this->assertSame(['0402999999', $hafida->id], [$this->freshSettings()->telepon, $this->freshSettings()->kepala_sekolah_ptk_id]);
+        $this->assertTrue($this->service()->kepalaSekolahTidakAktif());
+        $this->assertSame([$hafida->id => 'Hafida (tidak aktif)'], $this->service()->opsiKepalaSekolah());
+    }
+
+    /**
+     * Foundation tidak bergantung pada People: kepala sekolah dibaca lewat
+     * kontrak CalonKepalaSekolah yang diisi People.
+     */
+    public function test_pengaturan_sekolah_tidak_memakai_kelas_people(): void
+    {
+        foreach (['app/Domains/Foundation/Services/PengaturanSekolahService.php', 'app/Domains/Foundation/Settings/PengaturanSekolah.php'] as $berkas) {
+            $this->assertStringNotContainsString('App\\Domains\\People', (string) file_get_contents(base_path($berkas)), $berkas);
+        }
+    }
+
     public function test_kop_paling_banyak_lima_baris_masing_masing_150_huruf(): void
     {
         $superAdmin = User::factory()->superAdmin()->create();

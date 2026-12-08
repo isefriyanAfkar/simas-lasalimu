@@ -16,6 +16,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Facades\FilamentView;
@@ -27,7 +28,9 @@ use UnitEnum;
  * Pengaturan sekolah dan pengaturan cetak (kepala sekolah, tempat tanda
  * tangan, baris kop, logo instansi), hanya super_admin. Simpan lewat
  * PengaturanSekolahService, bukan fill()->save() bawaan plugin; pilihan
- * kepala sekolah lewat PengaturanSekolahService::opsiKepalaSekolah.
+ * kepala sekolah lewat PengaturanSekolahService::opsiKepalaSekolah, dengan
+ * peringatan kalau kepala sekolah tersimpan sudah tidak aktif
+ * (kepalaSekolahTidakAktif).
  * Dikecualikan dari Shield di config/filament-shield.php, jadi tidak ada
  * izin yang bisa diberikan untuknya.
  */
@@ -102,6 +105,11 @@ class KelolaPengaturanSekolah extends SettingsPage
                     ->columnSpanFull()
                     ->columns(2)
                     ->schema([
+                        Text::make('Kepala sekolah yang tersimpan sudah tidak aktif. Pilih kepala sekolah baru.')
+                            ->color('warning')
+                            ->icon(Heroicon::OutlinedExclamationTriangle)
+                            ->columnSpanFull()
+                            ->visible(fn (): bool => app(PengaturanSekolahService::class)->kepalaSekolahTidakAktif()),
                         Select::make('kepala_sekolah_ptk_id')
                             ->label('Kepala sekolah')
                             ->options(fn (): array => app(PengaturanSekolahService::class)->opsiKepalaSekolah())

@@ -7,8 +7,6 @@ use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Enums\ZonaWaktu;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
-use App\Domains\People\Enums\StatusPtk;
-use App\Domains\People\Models\Ptk;
 use BackedEnum;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -30,9 +28,12 @@ use Spatie\LaravelSettings\Exceptions\MissingSettings;
  *   mempertahankan zona tersimpan. Sesudah commit zona itu menjadi zona
  *   waktu aplikasi (terapkanZonaWaktu), seperti saat boot. Waktu yang sudah
  *   tersimpan sebagai TIMESTAMP atau DATETIME tidak dikonversi;
- * - kepala_sekolah_ptk_id, kalau diisi, harus PTK berstatus aktif
- *   (pilihannya lewat opsiKepalaSekolah). Ini sementara sampai ada riwayat
- *   jabatan di langkah verifikasi dokumen;
+ * - kepala_sekolah_ptk_id, kalau diisi dan diubah, harus PTK berstatus
+ *   aktif. Kepala sekolah tersimpan yang kemudian tidak aktif tidak
+ *   menghalangi penyimpanan isian lain; layar memberi peringatan lewat
+ *   kepalaSekolahTidakAktif. PTK dibaca lewat kontrak CalonKepalaSekolah
+ *   (diisi People), jadi Foundation tidak bergantung pada People. Ini
+ *   sementara sampai ada riwayat jabatan di langkah verifikasi dokumen;
  * - tempat_tanda_tangan paling banyak 100 huruf;
  * - kop_instansi daftar baris: spasi tepi dipangkas, baris kosong dibuang,
  *   lalu paling banyak 5 baris dan 150 huruf per baris;
@@ -75,6 +76,8 @@ class PengaturanSekolahService
      * @var array<string, string>
      */
     private const array FOLDER_LOGO = ['logo' => self::LOGO_DIRECTORY, 'logo_instansi' => self::LOGO_INSTANSI_DIRECTORY];
+
+    public function __construct(private CalonKepalaSekolah $calonKepalaSekolah) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -127,19 +130,35 @@ class PengaturanSekolahService
 
     /**
      * Kepala sekolah yang boleh dipilih: guru dan staf berstatus aktif, urut
-     * nama, sebagai id => nama lengkap bergelar.
+     * nama, sebagai id => nama lengkap bergelar. Kepala sekolah tersimpan
+     * yang sudah tidak aktif ikut di depan dengan tanda "(tidak aktif)",
+     * supaya isian lain tetap bisa disimpan tanpa menggantinya.
      *
      * @return array<int, string>
      */
     public function opsiKepalaSekolah(): array
     {
-        return Ptk::query()
-            ->with('user')
-            ->where('status', StatusPtk::Aktif->value)
-            ->get()
-            ->sortBy(fn (Ptk $ptk): string => $ptk->user->name)
-            ->mapWithKeys(fn (Ptk $ptk): array => [(int) $ptk->getKey() => $ptk->nama_lengkap])
-            ->all();
+        $pilihan = $this->calonKepalaSekolah->pilihan();
+        $tersimpan = $this->settings()->kepala_sekolah_ptk_id;
+
+        if ($tersimpan === null || array_key_exists($tersimpan, $pilihan)) {
+            return $pilihan;
+        }
+
+        $nama = $this->calonKepalaSekolah->namaLengkap($tersimpan);
+
+        return $nama === null ? $pilihan : [$tersimpan => "{$nama} (tidak aktif)"] + $pilihan;
+    }
+
+    /**
+     * Apakah kepala sekolah tersimpan sudah tidak aktif (atau datanya
+     * hilang), untuk peringatan di layar.
+     */
+    public function kepalaSekolahTidakAktif(): bool
+    {
+        $tersimpan = $this->settings()->kepala_sekolah_ptk_id;
+
+        return $tersimpan !== null && ! $this->calonKepalaSekolah->aktif($tersimpan);
     }
 
     /**
@@ -205,11 +224,14 @@ class PengaturanSekolahService
             'email' => ['nullable', 'email', 'max:255'],
             'logo' => ['nullable', 'string', 'max:255', $this->aturanLogo($current->logo, self::LOGO_DIRECTORY, 'Logo tidak valid.')],
             'logo_instansi' => ['nullable', 'string', 'max:255', $this->aturanLogo($current->logo_instansi, self::LOGO_INSTANSI_DIRECTORY, 'Logo instansi tidak valid.')],
-            'kepala_sekolah_ptk_id' => ['nullable', function (string $attribute, mixed $value, Closure $fail): void {
-                $aktif = (is_int($value) || (is_string($value) && ctype_digit($value)))
-                    && Ptk::query()->whereKey((int) $value)->where('status', StatusPtk::Aktif->value)->exists();
+            'kepala_sekolah_ptk_id' => ['nullable', function (string $attribute, mixed $value, Closure $fail) use ($current): void {
+                $angka = is_int($value) || (is_string($value) && ctype_digit($value));
 
-                if (! $aktif) {
+                if ($angka && (int) $value === $current->kepala_sekolah_ptk_id) {
+                    return;
+                }
+
+                if (! $angka || ! $this->calonKepalaSekolah->aktif((int) $value)) {
                     $fail('Kepala sekolah harus guru atau staf yang berstatus aktif.');
                 }
             }],

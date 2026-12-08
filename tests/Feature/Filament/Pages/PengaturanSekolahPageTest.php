@@ -158,6 +158,25 @@ class PengaturanSekolahPageTest extends TestCase
         ]);
     }
 
+    public function test_kepala_sekolah_tersimpan_yang_pensiun_diberi_peringatan_dan_isian_lain_tetap_tersimpan(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->actingAs($superAdmin);
+        $hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create(['gelar_depan' => null, 'gelar_belakang' => null]);
+        app(PengaturanSekolahService::class)->simpan($superAdmin, ['nama_sekolah' => 'SMA Negeri 1 Lasalimu', 'kepala_sekolah_ptk_id' => $hafida->id]);
+        Ptk::query()->whereKey($hafida->id)->update(['status' => StatusPtk::Pensiun->value, 'tanggal_keluar' => '2026-11-30']);
+        app()->forgetInstance(PengaturanSekolah::class);
+
+        Livewire::test(KelolaPengaturanSekolah::class)
+            ->assertSeeText('Kepala sekolah yang tersimpan sudah tidak aktif. Pilih kepala sekolah baru.')
+            ->fillForm(['telepon' => '0402999999'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        app()->forgetInstance(PengaturanSekolah::class);
+        $this->assertSame(['0402999999', $hafida->id], [app(PengaturanSekolah::class)->telepon, app(PengaturanSekolah::class)->kepala_sekolah_ptk_id]);
+    }
+
     public function test_kepala_sekolah_yang_tidak_aktif_lewat_state_form_ditolak(): void
     {
         $this->actingAs(User::factory()->superAdmin()->create());
