@@ -146,7 +146,7 @@ class DokumenRosterTest extends TestCase
             ['jenis' => 'pemisah', 'label' => 'Istirahat', 'pukul' => '08.30–08.45'],
             ['jenis' => 'jam', 'jam' => 'III', 'pukul' => '08.45–09.30', 'sel' => [$this->petak(0), $this->petak(1)]],
         ], $isi->minggu[0]['baris']);
-        $this->assertSame([$this->petak(0, kelompok: ['PJOK 1 (7)'], mc: true), $this->petak(1)], $isi->minggu[1]['baris'][1]['sel'] ?? null);
+        $this->assertSame([$this->petak(0, kelompok: ['PJOK (7)'], mc: true), $this->petak(1)], $isi->minggu[1]['baris'][1]['sel'] ?? null);
 
         $this->assertSame(['A' => 'Matematika'], $isi->kodeMapel);
         $this->assertSame(['3' => 'Dra. Hafida, S.Pd.', '7' => 'Sari'], $isi->guru);
@@ -216,7 +216,7 @@ class DokumenRosterTest extends TestCase
             ['jenis' => 'pemisah', 'label' => 'Istirahat', 'pukul' => '08.30–08.45'],
             ['jenis' => 'jam', 'jam' => 'III', 'pukul' => '08.45–09.30', 'sel' => [$this->petak(0), $this->petak(1)]],
         ], $isi->minggu[0]['baris'] ?? null);
-        $this->assertSame([$this->petak(0, kelompok: ['PJOK 1 (7)'], mc: true), $this->petak(1)], $isi->minggu[1]['baris'][1]['sel'] ?? null);
+        $this->assertSame([$this->petak(0, kelompok: ['PJOK (7)'], mc: true), $this->petak(1)], $isi->minggu[1]['baris'][1]['sel'] ?? null);
         $this->assertSame([$this->petak(0), $this->petak(1, ['C3'])], $isi->minggu[2]['baris'][1]['sel'] ?? null);
         $this->assertSame([['jenis' => 'kelompok', 'tingkat' => 0]], $isi->keterangan);
     }

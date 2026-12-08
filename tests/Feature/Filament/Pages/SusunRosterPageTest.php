@@ -190,8 +190,8 @@ class SusunRosterPageTest extends TestCase
 
         $this->halaman()
             ->assertSeeText('MTK 3')
-            ->assertSeeInOrder(['JER 1·5', 'PJOK 1·7'])
-            ->assertSeeHtml('title="Moving class: JER 1, PJOK 1"');
+            ->assertSeeInOrder(['JER (5)', 'PJOK (7)'])
+            ->assertSeeHtml('title="Moving class: JER (5), PJOK (7)"');
     }
 
     public function test_modal_sel_menawarkan_yang_tersedia_dan_menonaktifkan_yang_bentrok_dengan_alasan(): void

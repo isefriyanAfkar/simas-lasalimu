@@ -37,7 +37,8 @@ use Illuminate\Support\Str;
  *   mapel SIMAS-nya ("P5") dan di legenda tercantum sesudah huruf
  *   pelajaran.
  * - Sel: pelajaran "D3" (kode huruf dan nomor guru, yaitu ptk.kode),
- *   kelompok "PJOK 1 (7)" di kolom rombel yang siswanya ikut kelompok,
+ *   kelompok "BIO 2 (25)" (RosterMingguan::labelKelompok) di kolom rombel
+ *   yang siswanya ikut kelompok,
  *   Kegiatan tanpa nomor guru. Penempatan kelompok dan gabungan Kegiatan
  *   oleh PetakRoster.
  * - Kode guru: guru yang mengajar di versi itu, urut nomor.
@@ -120,7 +121,7 @@ class DokumenRoster
      * Isi satu jam, urut kolom rombel: pelajaran "D3" (kode huruf dan nomor
      * guru), Kegiatan hanya kode SIMAS-nya kalau sel itu berisi satu mapel
      * Kegiatan saja (kalau berbagi sel: "P5 7"), mc kalau siswa rombel itu
-     * sedang di kelompok; lalu kelompok per nomor tingkat, "PJOK 1 (7)".
+     * sedang di kelompok; lalu kelompok per nomor tingkat, "BIO 2 (25)".
      *
      * @param  list<array{tingkat: Tingkat, rombel: list<Rombel>, pilihan: bool}>  $kolomKisi
      * @param  array<int, string>  $hurufMapel  id mapel => kode huruf
@@ -151,10 +152,13 @@ class DokumenRoster
                 ];
             }
 
-            $daftar = array_map(
-                fn (EntriRoster $satu): string => "{$satu->kelompokMapelPilihan?->nama} ({$satu->kelompokMapelPilihan?->ptk->kode})",
-                $roster->kelompokDi($hari, $jamKe, $satuTingkat['tingkat']),
-            );
+            $daftar = [];
+
+            foreach ($roster->kelompokDi($hari, $jamKe, $satuTingkat['tingkat']) as $satu) {
+                if ($satu->kelompokMapelPilihan !== null) {
+                    $daftar[] = $roster->labelKelompok($satu->kelompokMapelPilihan);
+                }
+            }
 
             if ($daftar !== []) {
                 $kelompok[$nomorTingkat] = $daftar;

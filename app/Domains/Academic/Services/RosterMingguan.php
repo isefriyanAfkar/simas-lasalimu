@@ -4,6 +4,7 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\EntriRoster;
+use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Foundation\Enums\Hari;
 
@@ -13,18 +14,22 @@ use App\Domains\Foundation\Enums\Hari;
  * Entri dimuat dengan sumber, rombel, mapel, dan gurunya; dalam satu jam
  * urut pelajaran rombel (urut rombel lalu mapel), lalu kelompok (urut
  * nama). Moving class: rombel yang siswanya, menurut keanggotaan sekarang,
- * ada di kelompok yang terjadwal pada jam itu, dengan nama kelompoknya.
+ * ada di kelompok yang terjadwal pada jam itu, dengan label kelompoknya.
+ * Label kelompok ("BIO 2 (25)") hanya dibentuk labelKelompok, dipakai
+ * kisi penyusun, Lihat Jadwal, dan cetak.
  */
 final readonly class RosterMingguan
 {
     /**
      * @param  array<int, array<int, list<EntriRoster>>>  $entri  nilai hari => jam ke- => entri
-     * @param  array<int, array<int, array<int, list<string>>>>  $movingClass  nilai hari => jam ke- => rombel_id => nama kelompok
+     * @param  array<int, array<int, array<int, list<KelompokMapelPilihan>>>>  $movingClass  nilai hari => jam ke- => rombel_id => kelompok
+     * @param  array<int, int|null>  $nomorKelompok  id kelompok => nomor (PenugasanGuru::nomorKelompok)
      */
     public function __construct(
         public VersiRoster $versi,
         private array $entri,
         private array $movingClass,
+        private array $nomorKelompok,
     ) {}
 
     /**
@@ -111,13 +116,28 @@ final readonly class RosterMingguan
     }
 
     /**
-     * Nama kelompok yang memuat siswa rombel itu pada satu jam; kosong
+     * Label kelompok yang memuat siswa rombel itu pada satu jam; kosong
      * berarti bukan moving class.
      *
      * @return list<string>
      */
     public function movingClass(Hari $hari, int $jamKe, int $rombelId): array
     {
-        return $this->movingClass[$hari->value][$jamKe][$rombelId] ?? [];
+        return array_map($this->labelKelompok(...), $this->movingClass[$hari->value][$jamKe][$rombelId] ?? []);
+    }
+
+    /**
+     * Label kelompok di kisi, Lihat Jadwal, dan cetak, dibentuk otomatis
+     * dari kode mapel, nomor kelompok, dan nomor guru (ptk.kode), bukan dari
+     * nama bebas: "BIO 2 (25)", atau "FIS (14)" kalau kelompok itu
+     * satu-satunya untuk tingkat dan mapelnya di semester itu. Guru tanpa
+     * kode tampil "–". Kelompok harus dimuat dengan mapel dan gurunya.
+     */
+    public function labelKelompok(KelompokMapelPilihan $kelompok): string
+    {
+        $nomor = $this->nomorKelompok[(int) $kelompok->getKey()] ?? null;
+        $kodeGuru = trim((string) $kelompok->ptk->kode);
+
+        return $kelompok->mataPelajaran->kode.($nomor === null ? '' : " {$nomor}").' ('.($kodeGuru === '' ? '–' : $kodeGuru).')';
     }
 }

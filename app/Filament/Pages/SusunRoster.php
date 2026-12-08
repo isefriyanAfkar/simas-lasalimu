@@ -264,8 +264,9 @@ class SusunRoster extends Page
     }
 
     /**
-     * Isi singkat sebuah sel: "MTK 3" (kode mapel dan nomor guru) atau
-     * "PJOK 1·7" (nama kelompok dan nomor guru). Guru tanpa kode tampil "–".
+     * Isi singkat sebuah sel: "MTK 3" (kode mapel dan nomor guru) atau label
+     * kelompok yang sama dengan Lihat Jadwal dan cetakan, "BIO 2 (25)"
+     * (RosterMingguan::labelKelompok). Guru tanpa kode tampil "–".
      */
     public function labelSel(EntriRoster $entri): string
     {
@@ -277,7 +278,7 @@ class SusunRoster extends Page
 
         $kelompok = $entri->kelompokMapelPilihan;
 
-        return $kelompok === null ? '' : $kelompok->nama.'·'.self::nomorGuru($kelompok->ptk->kode);
+        return $kelompok === null ? '' : (string) $this->roster()?->labelKelompok($kelompok);
     }
 
     /**

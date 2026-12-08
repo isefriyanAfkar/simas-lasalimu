@@ -136,7 +136,7 @@ class LihatJadwalPageTest extends TestCase
             ->assertSeeInOrder(['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'])
             ->assertDontSeeText('Sabtu')
             ->assertSeeText('Matematika (Hafida)')
-            ->assertSeeText('Moving class: PJOK 1')
+            ->assertSeeText('Moving class: PJOK (–)')
             ->assertDontSeeText('Bahasa Inggris (Darto)');
     }
 
@@ -146,6 +146,21 @@ class LihatJadwalPageTest extends TestCase
             $this->berlaku->id => 'Berlaku · mulai 30 Nov 2026',
             $this->draf->id => 'Draf',
         ]);
+    }
+
+    /**
+     * Kelompok seorang guru tertulis dengan label yang sama dengan kisi dan
+     * cetakan: kode mapel, nomor kelompok, dan nomor guru.
+     */
+    public function test_per_guru_kelompok_memakai_label_kelompok(): void
+    {
+        $sari = Ptk::query()->whereRelation('user', 'name', 'Sari')->sole();
+        $sari->update(['kode' => '7']);
+
+        $this->halaman()
+            ->set('tampilan', 'guru')
+            ->set('pilihan', (string) $sari->id)
+            ->assertSeeText('kelompok PJOK (7)');
     }
 
     public function test_per_guru_memuat_semua_pelajaran_guru_itu(): void

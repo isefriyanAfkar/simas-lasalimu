@@ -194,8 +194,9 @@ class LihatJadwal extends Page
 
     /**
      * Baris isi satu sel untuk rombel atau guru pilihan: per rombel
-     * "Matematika (Hafida)" dan "Moving class: PJOK 1", per guru
-     * "X-A Matematika" atau "kelompok PJOK 1".
+     * "Matematika (Hafida)" dan "Moving class: PJOK 1 (7)", per guru
+     * "X-A Matematika" atau "kelompok PJOK 1 (7)"; label kelompok sama
+     * dengan kisi dan cetakan (RosterMingguan::labelKelompok).
      *
      * @return list<string>
      */
@@ -209,7 +210,10 @@ class LihatJadwal extends Page
         }
 
         if ($this->tampilan === 'guru') {
-            return array_map(fn (EntriRoster $satu): string => JadwalPelajaran::labelEntri($satu), $roster->guruDi($hari, $jamKe, $id));
+            return array_map(
+                fn (EntriRoster $satu): string => $satu->kelompokMapelPilihan === null ? JadwalPelajaran::labelEntri($satu) : 'kelompok '.$roster->labelKelompok($satu->kelompokMapelPilihan),
+                $roster->guruDi($hari, $jamKe, $id),
+            );
         }
 
         $isi = array_map(fn (EntriRoster $satu): string => "{$satu->penugasanMengajar?->mataPelajaran->nama} ({$satu->penugasanMengajar?->ptk->nama_lengkap})", $roster->rombelDi($hari, $jamKe, $id));

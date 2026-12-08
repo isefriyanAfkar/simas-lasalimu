@@ -306,7 +306,7 @@ class JadwalPelajaranTest extends TestCase
         $this->assertSame(['X-A Matematika'], $this->label($rosterTerbit->di(Hari::Senin, 1)));
         $this->assertSame(['kelompok PJOK 1'], $this->label($rosterTerbit->kelompokDi(Hari::Rabu, 2, Tingkat::X)));
         $this->assertSame([], $rosterTerbit->rombelDi(Hari::Rabu, 2, $this->xa->id));
-        $this->assertSame([['PJOK 1'], ['PJOK 1'], []], [
+        $this->assertSame([['PJOK (–)'], ['PJOK (–)'], []], [
             $rosterTerbit->movingClass(Hari::Rabu, 2, $this->xa->id),
             $rosterTerbit->movingClass(Hari::Rabu, 2, $this->xb->id),
             $rosterTerbit->movingClass(Hari::Senin, 1, $this->xa->id),
@@ -328,6 +328,33 @@ class JadwalPelajaranTest extends TestCase
         $this->assertSame(['X-A Matematika'], $this->label($roster->guruDi(Hari::Senin, 1, $this->mtkXa->ptk_id)));
         $this->assertSame([], $roster->guruDi(Hari::Senin, 1, $this->engXb->ptk_id));
         $this->assertSame(['kelompok PJOK 1'], $this->label($roster->guruDi(Hari::Rabu, 2, $this->pjok->ptk_id)));
+    }
+
+    /**
+     * Label kelompok untuk kisi, Lihat Jadwal, dan cetak: kode mapel, nomor
+     * kelompok, dan nomor guru ("PJOK 2 (7)"). Nomor dihitung per semester,
+     * tingkat, dan mapel, urut nama kelompok secara alami ("PJOK 2" sebelum
+     * "PJOK 10"); kelompok yang sendirian tanpa nomor. Kelompok semester
+     * lain tidak ikut dihitung, termasuk yang tidak terjadwal di versi itu.
+     * Guru tanpa kode tampil "–".
+     */
+    public function test_label_kelompok_kode_mapel_nomor_dan_nomor_guru(): void
+    {
+        $this->sari->update(['kode' => '7']);
+        $this->darto->update(['kode' => '12']);
+        $pjok10 = $this->kelompokLain('PJOK 10', $this->darto);
+        $pjok2 = $this->kelompokLain('PJOK 2', $this->hafida);
+        $pjokXi = $this->kelompokLain('Olahraga Lanjut', $this->sari, Tingkat::XI);
+        $this->kelompokLain('PJOK 0', $this->sari, semester: Semester::query()->where('tahun_ajaran_id', $this->ganjil->tahun_ajaran_id)->where('jenis', 'genap')->sole());
+        $fisika = $this->kelompokLain('Fisika Terapan', $this->darto, mapel: MataPelajaran::factory()->pilihan()->create(['kode' => 'FIS', 'nama' => 'Fisika']));
+
+        $roster = $this->jadwal()->versi($this->versi(null, [[Hari::Rabu, 2, $this->pjok]]));
+
+        $this->assertSame(
+            ['PJOK 1 (7)', 'PJOK 2 (–)', 'PJOK 3 (12)', 'PJOK (7)', 'FIS (12)'],
+            array_map($roster->labelKelompok(...), [$this->pjok, $pjok2, $pjok10, $pjokXi, $fisika]),
+        );
+        $this->assertSame(['PJOK 1 (7)'], $roster->movingClass(Hari::Rabu, 2, $this->xa->id));
     }
 
     public function test_versi_membaca_dengan_jumlah_query_yang_sama_untuk_3_dan_15_rombel(): void
@@ -440,6 +467,18 @@ class JadwalPelajaranTest extends TestCase
         app(PenempatanRombelService::class)->tempatkan($this->operator, $siswa, $rombel);
 
         return $siswa;
+    }
+
+    private function kelompokLain(string $nama, Ptk $ptk, Tingkat $tingkat = Tingkat::X, ?Semester $semester = null, ?MataPelajaran $mapel = null): KelompokMapelPilihan
+    {
+        return KelompokMapelPilihan::factory()->create([
+            'semester_id' => ($semester ?? $this->ganjil)->id,
+            'tingkat' => $tingkat,
+            'mata_pelajaran_id' => ($mapel ?? $this->pjok->mataPelajaran)->id,
+            'nama' => $nama,
+            'ptk_id' => $ptk->id,
+            'jp' => 1,
+        ]);
     }
 
     private function guru(string $nama): Ptk

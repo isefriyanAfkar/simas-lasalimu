@@ -193,7 +193,14 @@ class JadwalPelajaran
             $perJam[$satu->hari->value][$satu->jam_ke][] = $satu;
         }
 
-        return new RosterMingguan($versi, $perJam, $this->movingClass($versi, $entri));
+        $adaKelompok = $entri->contains(fn (EntriRoster $satu): bool => $satu->kelompok_mapel_pilihan_id !== null);
+
+        return new RosterMingguan(
+            $versi,
+            $perJam,
+            $this->movingClass($versi, $entri),
+            $adaKelompok ? $this->penugasanGuru->nomorKelompok((int) $versi->semester_id) : [],
+        );
     }
 
     /**
@@ -202,7 +209,7 @@ class JadwalPelajaran
      * dibaca sekali.
      *
      * @param  Collection<int, EntriRoster>  $entri
-     * @return array<int, array<int, array<int, list<string>>>>
+     * @return array<int, array<int, array<int, list<KelompokMapelPilihan>>>>
      */
     private function movingClass(VersiRoster $versi, Collection $entri): array
     {
@@ -238,7 +245,7 @@ class JadwalPelajaran
 
                 foreach ($pesertaRombel[(int) $satuRombel->getKey()] ?? [] as $siswaId) {
                     if (isset($anggota[$siswaId])) {
-                        $hasil[$satu->hari->value][$satu->jam_ke][(int) $satuRombel->getKey()][] = $kelompokIni->nama;
+                        $hasil[$satu->hari->value][$satu->jam_ke][(int) $satuRombel->getKey()][] = $kelompokIni;
 
                         break;
                     }

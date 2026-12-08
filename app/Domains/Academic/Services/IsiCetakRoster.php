@@ -14,8 +14,8 @@ namespace App\Domains\Academic\Services;
  *   Pilihan.
  * - minggu: per hari, baris pemisah (label dan pukul) atau jam (nomor
  *   Romawi, pukul, dan petak PetakRoster). Isi pelajaran "D3" (kode huruf
- *   cetak dan nomor guru), kelompok "PJOK 1 (7)" (nama kelompok dan nomor
- *   guru), Kegiatan hanya kode mapel SIMAS-nya ("P5").
+ *   cetak dan nomor guru), kelompok "BIO 2 (25)" (kode mapel, nomor
+ *   kelompok, dan nomor guru), Kegiatan hanya kode mapel SIMAS-nya ("P5").
  * - kodeMapel: kode cetak => nama mapel; guru: nomor guru (ptk.kode) =>
  *   nama lengkap.
  * - keterangan: jenis petak berwarna yang ada (kelompok dan kegiatan) per
