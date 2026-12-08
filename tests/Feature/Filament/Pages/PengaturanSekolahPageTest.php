@@ -66,6 +66,18 @@ class PengaturanSekolahPageTest extends TestCase
         $this->assertSame(0, Activity::query()->count());
     }
 
+    /**
+     * Baris kop hanya untuk instansi; nama dan alamat sekolah dicetak
+     * otomatis, jadi keterangan isiannya mencegah tercetak dua kali.
+     */
+    public function test_isian_baris_kop_menjelaskan_nama_dan_alamat_sekolah_dicetak_otomatis(): void
+    {
+        $this->actingAs(User::factory()->superAdmin()->create());
+
+        Livewire::test(KelolaPengaturanSekolah::class)
+            ->assertSeeText('Isi baris instansi di atas nama sekolah, misalnya PEMERINTAH PROVINSI ... dan DINAS PENDIDIKAN .... Nama dan alamat sekolah dicetak otomatis, jangan ditulis di sini.');
+    }
+
     public function test_saving_reloads_the_page_so_the_new_brand_shows(): void
     {
         $this->actingAs(User::factory()->superAdmin()->create());

@@ -184,6 +184,30 @@ class LihatJadwalPageTest extends TestCase
             ->assertSeeText('X-A Bahasa Inggris');
     }
 
+    /**
+     * Versi yang bukan draf, sementara semester itu punya draf: keterangan
+     * bahwa perubahan draf belum tampil, dengan tautan ke draf. Saat draf
+     * yang dibuka, atau semester tanpa draf, keterangan itu tidak ada.
+     */
+    public function test_versi_bukan_draf_memberi_tahu_ada_draf_dengan_tautannya(): void
+    {
+        $pesan = 'Anda melihat roster yang berlaku. Perubahan di draf belum tampil di sini.';
+        $tautan = 'href="'.e(LihatJadwal::getUrl(['semester' => $this->ganjil->id, 'versi' => $this->draf->id])).'"';
+
+        $this->halaman()
+            ->assertSeeText($pesan)
+            ->assertSeeHtml($tautan)
+            ->assertSeeText('Buka draf')
+            ->set('versi', (string) $this->draf->id)
+            ->assertDontSeeText($pesan)
+            ->assertDontSeeHtml($tautan);
+
+        EntriRoster::query()->where('versi_roster_id', $this->draf->id)->delete();
+        $this->draf->delete();
+
+        $this->halaman()->assertDontSeeText($pesan);
+    }
+
     public function test_cetak_pdf_mengunduh_versi_yang_sedang_dilihat(): void
     {
         foreach (Ptk::query()->get() as $nomor => $ptk) {

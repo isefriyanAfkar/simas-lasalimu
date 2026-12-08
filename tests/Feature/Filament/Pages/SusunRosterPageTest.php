@@ -26,6 +26,7 @@ use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Pages\KelolaRosterPelajaran;
+use App\Filament\Pages\LihatJadwal;
 use App\Filament\Pages\SusunRoster;
 use App\Filament\Support\PesanPilihan;
 use Carbon\CarbonImmutable;
@@ -132,6 +133,23 @@ class SusunRosterPageTest extends TestCase
             ->assertSeeText('Belum ada draf roster Ganjil 2026/2027. Buat draf di halaman Roster Pelajaran.')
             ->assertSeeHtml('href="'.e(KelolaRosterPelajaran::getUrl()).'"')
             ->assertSeeText('Buka Roster Pelajaran');
+    }
+
+    /**
+     * Tautan "Lihat jadwal draf ini" membuka Lihat Jadwal pada semester dan
+     * versi draf itu; tanpa draf tautannya tidak ada.
+     */
+    public function test_tautan_lihat_jadwal_membuka_draf_ini(): void
+    {
+        $this->actingAs($this->operator);
+        Livewire::test(SusunRoster::class)->assertActionHidden('lihatJadwalDraf');
+
+        $draf = $this->draf([]);
+
+        Livewire::test(SusunRoster::class)
+            ->assertActionVisible('lihatJadwalDraf')
+            ->assertActionHasLabel('lihatJadwalDraf', 'Lihat jadwal draf ini')
+            ->assertActionHasUrl('lihatJadwalDraf', LihatJadwal::getUrl(['semester' => $this->ganjil->id, 'versi' => $draf->id]));
     }
 
     public function test_kisi_memuat_hari_berpola_baris_pemisah_dan_kolom_per_tingkat(): void

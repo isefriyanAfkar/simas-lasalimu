@@ -14,6 +14,7 @@
         .lihat-jadwal .jadwal th.jam { min-width: 4rem; text-align: center; }
         .lihat-jadwal .jadwal .waktu { display: block; color: rgb(107 114 128); font-size: 0.75rem; }
         .lihat-jadwal .jadwal .mc { color: rgb(91 33 182); font-style: italic; }
+        .lihat-jadwal .pemberitahuan-draf { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1rem; padding: 0.6rem 0.8rem; border: 1px solid rgb(253 230 138); border-radius: 0.375rem; background: rgb(255 251 235); color: rgb(146 64 14); font-size: 0.875rem; }
     </style>
 
     <div class="lihat-jadwal">
@@ -57,6 +58,13 @@
                 </label>
             @endif
         </div>
+
+        @if ($tautanDraf !== null)
+            <div class="pemberitahuan-draf">
+                <span>Anda melihat roster yang berlaku. Perubahan di draf belum tampil di sini.</span>
+                <x-filament::link :href="$tautanDraf">Buka draf</x-filament::link>
+            </div>
+        @endif
 
         @if ($pesanKosong !== null)
             <p>{{ $pesanKosong }}</p>

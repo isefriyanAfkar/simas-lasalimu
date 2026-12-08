@@ -125,7 +125,7 @@ class KelolaPengaturanSekolah extends SettingsPage
                             ->defaultItems(0)
                             ->maxItems(PengaturanSekolahService::BARIS_KOP_MAKS)
                             ->addActionLabel('Tambah baris')
-                            ->helperText('Di atas nama sekolah, urut dari atas. Contoh: PEMERINTAH PROVINSI ..., DINAS PENDIDIKAN ....'),
+                            ->helperText('Isi baris instansi di atas nama sekolah, misalnya PEMERINTAH PROVINSI ... dan DINAS PENDIDIKAN .... Nama dan alamat sekolah dicetak otomatis, jangan ditulis di sini.'),
                         FileUpload::make('logo_instansi')
                             ->label('Logo instansi')
                             ->image()

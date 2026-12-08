@@ -48,7 +48,8 @@ use UnitEnum;
  * belumTerjadwal). Isi sel lewat RosterService::pilihanSel dan aturBlok,
  * Kosongkan lewat hapusEntri; setiap simpan diperiksa ulang di Service di
  * bawah kunci draf, lalu kisi dimuat ulang. wire:poll 60 detik menampilkan
- * perubahan pengguna lain. Akses mengikuti VersiRosterPolicy (lihat:
+ * perubahan pengguna lain. Tautan "Lihat jadwal draf ini" membuka Lihat
+ * Jadwal pada draf itu. Akses mengikuti VersiRosterPolicy (lihat:
  * viewAny, mengisi: update); dikecualikan dari izin halaman Shield.
  */
 class SusunRoster extends Page
@@ -136,6 +137,24 @@ class SusunRoster extends Page
     {
         $this->semester = (string) ($this->semesterDipilih()?->getKey() ?? '');
         $this->acuan = $this->tanggalAcuan();
+    }
+
+    /**
+     * Tautan ke Lihat Jadwal pada versi draf yang sedang disusun; tidak ada
+     * kalau semester itu belum punya draf.
+     *
+     * @return array<Action>
+     */
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('lihatJadwalDraf')
+                ->label('Lihat jadwal draf ini')
+                ->icon(Heroicon::OutlinedCalendarDays)
+                ->color('gray')
+                ->visible(fn (): bool => $this->drafDipilih() !== null)
+                ->url(fn (): ?string => ($draf = $this->drafDipilih()) === null ? null : LihatJadwal::getUrl(['semester' => $draf->semester_id, 'versi' => $draf->getKey()])),
+        ];
     }
 
     /**

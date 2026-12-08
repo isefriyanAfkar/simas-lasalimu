@@ -28,8 +28,10 @@ use UnitEnum;
  * Kolom: hari yang punya pola di jadwal mingguan pada
  * RosterService::tanggalAcuanVersi; baris: jam ke-. Isi dibaca lewat
  * JadwalPelajaran::versi; per rombel dengan tanda moving class, per guru
- * termasuk kelompok yang diampunya. Cetak PDF versi yang sedang dilihat
- * lewat AksiCetakRoster. Akses mengikuti VersiRosterPolicy
+ * termasuk kelompok yang diampunya. Kalau versi yang dilihat bukan draf
+ * dan semester itu punya draf (RosterService::draf), keterangan bahwa
+ * perubahan draf belum tampil diberi tautan ke draf. Cetak PDF versi yang
+ * sedang dilihat lewat AksiCetakRoster. Akses mengikuti VersiRosterPolicy
  * (viewAny); dikecualikan dari izin halaman Shield.
  */
 class LihatJadwal extends Page
@@ -149,7 +151,7 @@ class LihatJadwal extends Page
     protected function getViewData(): array
     {
         $semester = $this->semesterDipilih();
-        $dasar = ['opsiSemester' => $this->opsiSemester(), 'opsiVersi' => [], 'opsiPilihan' => [], 'roster' => null, 'tautanRoster' => false];
+        $dasar = ['opsiSemester' => $this->opsiSemester(), 'opsiVersi' => [], 'opsiPilihan' => [], 'roster' => null, 'tautanRoster' => false, 'tautanDraf' => null];
 
         if ($semester === null) {
             return [...$dasar, 'pesanKosong' => 'Belum ada semester aktif. Aktifkan tahun ajaran dulu.'];
@@ -161,6 +163,9 @@ class LihatJadwal extends Page
         if ($versi === null) {
             return [...$dasar, 'pesanKosong' => 'Belum ada roster '.AktivitasAkademik::label($semester).'. Buat draf di halaman Roster Pelajaran.', 'tautanRoster' => true];
         }
+
+        $draf = $versi->draf() ? null : app(RosterService::class)->draf($semester);
+        $dasar['tautanDraf'] = $draf === null ? null : self::getUrl(['semester' => $semester->getKey(), 'versi' => $draf->getKey()]);
 
         $opsiPilihan = $this->opsiPilihan();
 
