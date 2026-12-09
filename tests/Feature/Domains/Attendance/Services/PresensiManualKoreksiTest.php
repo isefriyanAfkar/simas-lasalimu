@@ -83,6 +83,38 @@ class PresensiManualKoreksiTest extends TestCase
         $this->assertSame(['status' => 'hadir', 'jam_masuk' => '07:27:00', 'keterangan' => 'Kartu tertinggal'], $log->attribute_changes['attributes']);
     }
 
+    public function test_jam_masuk_hari_ini_tidak_boleh_sesudah_jam_saat_dicatat(): void
+    {
+        $this->assertGalat('jam_masuk', 'Jam masuk hari ini paling lambat 10:00, jam saat dicatat.', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-12-02', 'jam_masuk' => '10:01'])));
+
+        $rekap = $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-12-02', 'jam_masuk' => '10:00']));
+        $this->assertSame('10:00:00', $rekap->jam_masuk);
+    }
+
+    public function test_jam_masuk_tanggal_lalu_boleh_sesudah_jam_saat_dicatat(): void
+    {
+        $this->assertSame('15:00:00', $this->service()->catatManual($this->petugas, $this->dataManual(['jam_masuk' => '15:00']))->jam_masuk);
+    }
+
+    public function test_koreksi_ke_atau_tetap_hadir_menolak_jam_masuk_kosong(): void
+    {
+        $alpa = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'status' => StatusPresensi::Alpa, 'jam_masuk' => null, 'menit_terlambat' => null, 'sumber' => SumberPresensi::Otomatis]);
+        $this->assertGalat('jam_masuk', 'Jam masuk wajib diisi kalau hadir.', fn () => $this->service()->koreksi($this->petugas, $alpa, ['status' => 'hadir', 'alasan' => 'Kartu tertinggal']));
+        $this->assertSame(StatusPresensi::Alpa, $alpa->refresh()->status);
+
+        $hadir = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-11-30', 'jam_masuk' => '07:00:00', 'menit_terlambat' => 0]);
+        $this->assertGalat('jam_masuk', 'Jam masuk wajib diisi kalau hadir.', fn () => $this->service()->koreksi($this->petugas, $hadir, ['status' => 'hadir', 'jam_masuk' => null, 'alasan' => 'Salah jam']));
+        $this->assertSame('07:00:00', $hadir->refresh()->jam_masuk);
+    }
+
+    public function test_koreksi_hari_ini_menolak_jam_masuk_sesudah_jam_saat_dicatat(): void
+    {
+        $rekap = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-02', 'jam_masuk' => '07:00:00', 'menit_terlambat' => 0]);
+
+        $this->assertGalat('jam_masuk', 'Jam masuk hari ini paling lambat 10:00, jam saat dicatat.', fn () => $this->service()->koreksi($this->petugas, $rekap, ['status' => 'hadir', 'jam_masuk' => '10:30', 'alasan' => 'Salah jam']));
+        $this->assertSame('07:00:00', $rekap->refresh()->jam_masuk);
+    }
+
     public function test_sick_and_permission_need_no_time(): void
     {
         $rekap = $this->service()->catatManual($this->petugas, $this->dataManual(['status' => 'sakit', 'jam_masuk' => '07:00']));

@@ -85,6 +85,15 @@ class PresensiHarianResourceTest extends TestCase
         $this->assertSame([StatusPresensi::Hadir, '07:20:00', 5], [$rekap->status, $rekap->jam_masuk, $rekap->menit_terlambat]);
     }
 
+    public function test_jam_masuk_manual_berisi_jam_sekolah_saat_form_dibuka(): void
+    {
+        $this->actingAs($this->petugas);
+
+        Livewire::test(ListPresensiHarians::class)
+            ->mountAction('manual')
+            ->assertSchemaStateSet(['jam_masuk' => '10:00'], 'mountedActionSchema0');
+    }
+
     public function test_a_rule_broken_in_the_service_shows_on_its_field(): void
     {
         $this->actingAs($this->petugas);

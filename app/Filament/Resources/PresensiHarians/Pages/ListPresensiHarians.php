@@ -35,7 +35,12 @@ class ListPresensiHarians extends ListRecords
                 ->icon(Heroicon::OutlinedPencilSquare)
                 ->authorize(fn (): bool => self::pelaku()->can('create', PresensiHarian::class))
                 ->modalDescription('Untuk yang belum punya catatan pada tanggal itu. Catatan yang sudah ada diubah lewat Koreksi.')
-                ->fillForm(fn (): array => ['tanggal' => app(WaktuSekolah::class)->hariIni(), 'kelompok' => KelompokPresensi::Siswa->value, 'status' => StatusPresensi::Hadir->value])
+                ->fillForm(fn (): array => [
+                    'tanggal' => app(WaktuSekolah::class)->hariIni(),
+                    'kelompok' => KelompokPresensi::Siswa->value,
+                    'status' => StatusPresensi::Hadir->value,
+                    'jam_masuk' => app(WaktuSekolah::class)->sekarang()->format('H:i'),
+                ])
                 ->schema([
                     DatePicker::make('tanggal')
                         ->label('Tanggal')
@@ -66,6 +71,7 @@ class ListPresensiHarians extends ListRecords
                     TimePicker::make('jam_masuk')
                         ->label('Jam masuk')
                         ->seconds(false)
+                        ->helperText('Bawaannya jam saat ini. Ubah kalau siswa datang lebih awal.')
                         ->visible(fn (Get $get): bool => $get('status') === StatusPresensi::Hadir->value),
                     TextInput::make('keterangan')
                         ->label('Keterangan')

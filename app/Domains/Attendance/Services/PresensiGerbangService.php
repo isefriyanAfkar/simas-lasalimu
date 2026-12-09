@@ -191,25 +191,25 @@ class PresensiGerbangService
     }
 
     /**
-     * A manual entry by a petugas, for someone without a record that day
-     * (for example a forgotten card, or a parent's message about illness).
+     * Presensi manual oleh petugas, untuk orang yang belum punya catatan
+     * hari itu (misalnya kartu tertinggal, atau kabar sakit dari orang tua).
      *
-     * Rules:
-     * - kelompok and orang_id name an active student with a rombel in the
-     *   active school year, or an active staff member
-     * - tanggal is today or earlier, not before PengaturanPresensi's
-     *   mulai_berlaku (no manual entry before attendance has started), and a
-     *   school day for the group (JadwalPresensi)
-     * - status is hadir, izin or sakit; alpa comes only from the end-of-day
-     *   closing and bolos only from a correction. Hadir needs jam_masuk
-     *   (HH:MM), from which the minutes late are counted as for a scan; izin
-     *   and sakit keep no time
-     * - a person who already has a record that day is refused: that takes a
-     *   correction (koreksi)
+     * Aturan:
+     * - kelompok dan orang_id menunjuk siswa aktif yang punya rombel di
+     *   tahun ajaran aktif, atau PTK aktif;
+     * - tanggal hari ini atau sebelumnya, tidak sebelum mulai_berlaku
+     *   PengaturanPresensi (tanpa presensi manual sebelum presensi dimulai),
+     *   dan hari sekolah bagi kelompok itu (JadwalPresensi);
+     * - status hadir, izin, atau sakit; alpa hanya dari penutupan harian dan
+     *   bolos hanya dari koreksi. Hadir wajib punya jam_masuk (JJ:MM), yang
+     *   dipakai menghitung menit terlambat seperti scan. Untuk tanggal hari
+     *   ini, jam masuk tidak boleh lebih lambat dari jam sekolah saat
+     *   dicatat. Izin dan sakit tidak menyimpan jam;
+     * - orang yang sudah punya catatan hari itu ditolak; itu lewat koreksi.
      *
-     * Logged in the petugas's name (event presensi_manual) and announced
-     * with PresensiTercatat (manual) after the commit. Locks only the
-     * person's record of that date.
+     * Dicatat di log atas nama petugas (event presensi_manual) dan diumumkan
+     * dengan PresensiTercatat (manual) sesudah commit. Hanya mengunci
+     * catatan orang itu pada tanggal itu.
      *
      * @param  array<string, mixed>  $data  kelompok, orang_id, tanggal, status, jam_masuk, keterangan
      *
@@ -255,6 +255,8 @@ class PresensiGerbangService
                     $galat->add('jam_masuk', 'Jam masuk wajib diisi kalau hadir.');
                 } elseif (! self::jamSah((string) $data['jam_masuk'])) {
                     $galat->add('jam_masuk', 'Jam masuk harus berformat JJ:MM, misalnya 07:15.');
+                } elseif (! $galat->has('tanggal') && ($pesan = $this->jamMasukSesudahSekarang((string) $data['tanggal'], (string) $data['jam_masuk'])) !== null) {
+                    $galat->add('jam_masuk', $pesan);
                 }
             }
         });
@@ -305,20 +307,21 @@ class PresensiGerbangService
     }
 
     /**
-     * A correction by a petugas, with a reason (alasan, required): any
-     * status (bolos included), and the arrival and leaving times. A key
-     * that is not sent keeps its value. While the arrival time stays the
-     * same (also when given back without its seconds), the minutes late
-     * stay as counted at the time; a new arrival time is counted against
-     * that date's arrival limit (JadwalPresensi, the weekly version in force
-     * on that date); without an arrival time there are none. The leaving
-     * time is not before the
-     * arrival time. A correction that changes nothing is refused.
+     * Koreksi oleh petugas, dengan alasan (wajib): status apa pun (termasuk
+     * bolos), serta jam masuk dan jam pulang. Kunci yang tidak dikirim
+     * tetap nilainya. Hasil berstatus hadir wajib punya jam masuk. Jam masuk
+     * baru untuk tanggal hari ini tidak boleh lebih lambat dari jam sekolah
+     * saat dicatat. Selama jam masuk tetap sama (juga kalau dikirim tanpa
+     * detiknya), menit terlambat tetap seperti dihitung dulu; jam masuk baru
+     * dihitung terhadap batas masuk tanggal itu (JadwalPresensi, versi
+     * mingguan yang berlaku pada tanggal itu); tanpa jam masuk tidak ada
+     * menit terlambat. Jam pulang tidak sebelum jam masuk. Koreksi yang
+     * tidak mengubah apa pun ditolak.
      *
-     * The record's sumber becomes koreksi and diubah_oleh the petugas. Logged
-     * (event presensi_dikoreksi) with the old and new values and the reason,
-     * and announced with PresensiTercatat (koreksi) after the commit. Locks
-     * only that record.
+     * sumber catatan menjadi koreksi dan diubah_oleh petugas itu. Dicatat di
+     * log (event presensi_dikoreksi) dengan nilai lama, nilai baru, dan
+     * alasannya, lalu diumumkan dengan PresensiTercatat (koreksi) sesudah
+     * commit. Hanya mengunci catatan itu.
      *
      * @param  array<string, mixed>  $data  status, jam_masuk, jam_pulang, alasan
      *
@@ -349,6 +352,14 @@ class PresensiGerbangService
             $terkunci = PresensiHarian::query()->lockForUpdate()->findOrFail($rekap->getKey());
             $jamMasuk = array_key_exists('jam_masuk', $data) ? self::jamKoreksi($data['jam_masuk'], $terkunci->jam_masuk) : $terkunci->jam_masuk;
             $jamPulang = array_key_exists('jam_pulang', $data) ? self::jamKoreksi($data['jam_pulang'], $terkunci->jam_pulang) : $terkunci->jam_pulang;
+
+            if ($jamMasuk === null && $data['status'] === StatusPresensi::Hadir->value) {
+                throw ValidationException::withMessages(['jam_masuk' => 'Jam masuk wajib diisi kalau hadir.']);
+            }
+
+            if ($jamMasuk !== null && $jamMasuk !== $terkunci->jam_masuk && ($pesan = $this->jamMasukSesudahSekarang($terkunci->tanggal->toDateString(), $jamMasuk)) !== null) {
+                throw ValidationException::withMessages(['jam_masuk' => $pesan]);
+            }
 
             if ($jamMasuk !== null && $jamPulang !== null && $jamPulang < $jamMasuk) {
                 throw ValidationException::withMessages(['jam_pulang' => 'Jam pulang tidak boleh sebelum jam masuk.']);
@@ -477,6 +488,21 @@ class PresensiGerbangService
      * form shows the stored time without seconds, so a time given back with
      * the same minute keeps the stored one with its seconds.
      */
+    /**
+     * Pesan kalau jam masuk untuk tanggal hari ini lebih lambat dari jam
+     * sekolah saat dicatat (menit yang sama masih boleh), atau null.
+     */
+    private function jamMasukSesudahSekarang(string $tanggal, string $jamMasuk): ?string
+    {
+        $sekarang = $this->waktuSekolah->sekarang();
+
+        if ($tanggal !== $sekarang->toDateString() || substr(self::jamNormal($jamMasuk), 0, 5) <= $sekarang->format('H:i')) {
+            return null;
+        }
+
+        return 'Jam masuk hari ini paling lambat '.$sekarang->format('H:i').', jam saat dicatat.';
+    }
+
     private static function jamKoreksi(mixed $isian, ?string $tersimpan): ?string
     {
         if (blank($isian)) {
