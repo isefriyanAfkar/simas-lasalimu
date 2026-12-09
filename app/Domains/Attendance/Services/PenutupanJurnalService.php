@@ -36,7 +36,13 @@ use Illuminate\Support\Facades\DB;
  *   guru pengganti kalau ditunjuk (dengan penggantian_guru_id), selain itu
  *   guru pertama blok itu menurut nama beserta penugasannya. Blok yang
  *   sudah berjurnal, termasuk jam asli yang ditukar, tidak disentuh. Blok
- *   tanpa guru dilewati;
+ *   tanpa guru dilewati. ptk_id jam tidak terisi hanya satu guru, jadi
+ *   tidak boleh dipakai untuk menghitung: setiap rekap atau hitungan "jam
+ *   tidak terisi per guru" WAJIB membaca semua guru blok itu dari jadwal
+ *   (PertemuanGuru::blokTerjadwalAntara), seperti
+ *   RekapPresensiKelas::jamTidakTerisiPerGuru, sehingga team teaching
+ *   terhitung bagi setiap gurunya; blok yang punya guru pengganti dihitung
+ *   untuk penggantinya;
  * - kehadiran "tidak hadir" semua jurnal tanggal itu ditetapkan menjadi
  *   bolos atau alpa (tetapkanAlpaBolos);
  * - jumlahnya disimpan di baris penutupan.

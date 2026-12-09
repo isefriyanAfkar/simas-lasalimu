@@ -4,6 +4,7 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Enums\AksiAkademik;
 use App\Domains\Academic\Enums\JenisMapel;
+use App\Domains\Academic\Enums\LayananMapel;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
@@ -16,24 +17,29 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The only place that writes subjects.
+ * Satu-satunya penulis mata pelajaran.
  *
- * Rules:
- * - kode is trimmed and uppercased, then 2 to 10 letters and digits, unique
- * - nama is trimmed and its inner whitespace collapsed to single spaces
- *   (Unicode-aware, so a pasted non-breaking space counts as a space), at
- *   most 100 characters, unique (case-insensitive, as the column collation is)
- * - urutan is an optional whole number from 0 to 65535; it need not be unique
- * - jenis is one of JenisMapel (umum, pilihan, muatan_lokal, layanan); a new
- *   subject without one is umum, an update without one keeps it. A subject
- *   stores no JP: the hours belong to a teaching assignment or a group
- * - a new subject is always active; the status changes only through
- *   deactivate() and activate(), never through create() or update()
- * - a subject is never deleted
+ * Aturan:
+ * - kode dipangkas dan dijadikan huruf besar, lalu 2 sampai 10 huruf dan
+ *   angka, unik
+ * - nama dipangkas dan spasi di dalamnya dirapatkan menjadi satu (sadar
+ *   Unicode, jadi spasi tak terputus yang ditempel dihitung spasi), paling
+ *   panjang 100 karakter, unik (tanpa membedakan huruf besar, sesuai
+ *   collation kolomnya)
+ * - urutan boleh kosong, bilangan bulat 0 sampai 65535, tidak harus unik
+ * - jenis salah satu JenisMapel; mapel baru tanpa jenis menjadi umum, ubah
+ *   tanpa jenis mempertahankannya. Mapel tidak menyimpan JP: jamnya milik
+ *   penugasan mengajar atau kelompok
+ * - layanan (LayananMapel: BK atau perpustakaan) hanya boleh diisi untuk
+ *   mapel berjenis Layanan; ubah tanpa layanan mempertahankannya, dan
+ *   layanan dikosongkan kalau jenisnya bukan Layanan lagi
+ * - mapel baru selalu aktif; statusnya hanya berubah lewat deactivate() dan
+ *   activate(), tidak pernah lewat create() atau update()
+ * - mapel tidak pernah dihapus
  *
- * Uniqueness is checked inside a transaction that first locks the subject
- * rows, so two saves are serialized; KeunikanDatabase turns any unique index
- * violation that still happens into a field error.
+ * Keunikan diperiksa di dalam transaksi yang lebih dulu mengunci baris
+ * mapel, sehingga dua simpanan berjalan bergantian; KeunikanDatabase
+ * mengubah pelanggaran indeks unik yang tetap terjadi menjadi galat field.
  */
 class MataPelajaranService
 {
@@ -52,7 +58,7 @@ class MataPelajaranService
     ];
 
     /**
-     * @param  array{kode: string, nama: string, jenis?: string, urutan?: int|string|null}  $data
+     * @param  array{kode: string, nama: string, jenis?: string, layanan?: string|null, urutan?: int|string|null}  $data
      *
      * @throws ValidationException
      */
@@ -65,7 +71,7 @@ class MataPelajaranService
     }
 
     /**
-     * @param  array{kode: string, nama: string, jenis?: string, urutan?: int|string|null}  $data
+     * @param  array{kode: string, nama: string, jenis?: string, layanan?: string|null, urutan?: int|string|null}  $data
      *
      * @throws ValidationException
      */
@@ -119,11 +125,13 @@ class MataPelajaranService
     }
 
     /**
-     * Must run inside a transaction: the subject rows are locked first so two
-     * concurrent saves cannot both pass the unique checks.
+     * Wajib berjalan di dalam transaksi: baris mapel dikunci lebih dulu
+     * supaya dua simpanan bersamaan tidak sama-sama lolos pemeriksaan unik.
+     * layanan hanya ada di hasil kalau dikirim atau kalau harus dikosongkan
+     * karena jenisnya bukan Layanan.
      *
      * @param  array<string, mixed>  $data
-     * @return array{kode: string, nama: string, urutan: int|null, jenis?: JenisMapel}
+     * @return array{kode: string, nama: string, urutan: int|null, jenis?: JenisMapel, layanan?: LayananMapel|null}
      *
      * @throws ValidationException
      */
@@ -139,20 +147,24 @@ class MataPelajaranService
             $data['nama'] = self::normalizeSpaces($data['nama']);
         }
 
-        /** @var array{kode: string, nama: string, jenis?: string, urutan?: int|string|null} $validated */
+        /** @var array{kode: string, nama: string, jenis?: string, layanan?: string|null, urutan?: int|string|null} $validated */
         $validated = Validator::make($data, [
             'kode' => ['bail', 'required', 'string', 'between:2,10', 'regex:/^[A-Z0-9]+\z/', $this->notTakenBy('kode', $ignore)],
             'nama' => ['bail', 'required', 'string', 'max:100', $this->notTakenBy('nama', $ignore)],
             'jenis' => ['sometimes', 'required', 'string', Rule::in(array_column(JenisMapel::cases(), 'value'))],
+            'layanan' => ['sometimes', 'nullable', 'string', Rule::in(array_column(LayananMapel::cases(), 'value'))],
             'urutan' => ['nullable', 'integer', 'min:0', 'max:65535'],
         ], [
             'kode.regex' => 'Kode hanya boleh berisi huruf dan angka, tanpa spasi.',
             'jenis.required' => 'Jenis mata pelajaran tidak dikenal.',
             'jenis.in' => 'Jenis mata pelajaran tidak dikenal.',
+            'layanan.string' => 'Layanan tidak dikenal.',
+            'layanan.in' => 'Layanan tidak dikenal.',
         ], [
             'kode' => 'kode',
             'nama' => 'nama',
             'jenis' => 'jenis',
+            'layanan' => 'layanan',
             'urutan' => 'urutan',
         ])->validate();
 
@@ -166,6 +178,17 @@ class MataPelajaranService
 
         if (isset($validated['jenis'])) {
             $hasil['jenis'] = JenisMapel::from($validated['jenis']);
+        }
+
+        $jenis = $hasil['jenis'] ?? $ignore->jenis ?? JenisMapel::Umum;
+        $layanan = isset($validated['layanan']) ? LayananMapel::from($validated['layanan']) : null;
+
+        if ($layanan !== null && $jenis !== JenisMapel::Layanan) {
+            throw ValidationException::withMessages(['layanan' => 'Layanan hanya untuk mata pelajaran berjenis Layanan.']);
+        }
+
+        if (array_key_exists('layanan', $validated) || $jenis !== JenisMapel::Layanan) {
+            $hasil['layanan'] = $layanan;
         }
 
         return $hasil;

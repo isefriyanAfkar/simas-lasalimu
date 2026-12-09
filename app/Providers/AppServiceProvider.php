@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Domains\Academic\Services\HariLiburPelajaran;
+use App\Domains\Attendance\Policies\RekapPresensiKelasPolicy;
 use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
 use App\Domains\Foundation\Policies\ActivityPolicy;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
@@ -39,12 +40,31 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::policy(Activity::class, ActivityPolicy::class);
+        $this->daftarkanGateRekapPresensiKelas();
         GalatKonkurensi::daftarkan();
         GalatTanpaField::daftarkan();
         PesanPilihan::daftarkan();
         $this->folderSementaraPerProsesTest();
         $this->app->booted(fn () => app(PengaturanSekolahService::class)->terapkanZonaWaktu());
         $this->catatPenjadwalBerjalan();
+    }
+
+    /**
+     * Hak lihat rekap presensi kelas tidak terikat satu model, jadi
+     * didaftarkan sebagai gate yang memanggil RekapPresensiKelasPolicy.
+     */
+    private function daftarkanGateRekapPresensiKelas(): void
+    {
+        foreach ([
+            'lihatRekapPresensiKelas' => 'lihat',
+            'lihatRekapRombel' => 'lihatRombel',
+            'lihatRekapLengkap' => 'lihatLengkap',
+            'lihatRekapSemuaRombel' => 'lihatSemuaRombel',
+            'lihatJamTidakTerisiPerGuru' => 'lihatJamTidakTerisi',
+            'lihatGerbangSemester' => 'lihatGerbangSemester',
+        ] as $gate => $metode) {
+            Gate::define($gate, [RekapPresensiKelasPolicy::class, $metode]);
+        }
     }
 
     /**

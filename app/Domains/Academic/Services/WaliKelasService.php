@@ -225,6 +225,30 @@ class WaliKelasService
     }
 
     /**
+     * Rombel tahun ajaran aktif yang wali aktifnya (belum diakhiri) $ptk,
+     * urut tampilan, untuk rekap presensi kelas. Wali yang sudah diakhiri
+     * tidak lagi mendapat rombel itu. Tanpa tahun ajaran aktif, kosong.
+     * Baca polos, tanpa kunci.
+     *
+     * @return list<Rombel>
+     */
+    public function rombelDiwalikan(Ptk $ptk): array
+    {
+        $tahunAjaran = $this->periodeAkademik->tahunAjaranAktif();
+
+        if ($tahunAjaran === null) {
+            return [];
+        }
+
+        return Rombel::query()
+            ->where('tahun_ajaran_id', $tahunAjaran->getKey())
+            ->whereIn('id', WaliKelas::query()->select('rombel_id')->where('ptk_id', $ptk->getKey())->where('tahun_ajaran_id', $tahunAjaran->getKey())->whereNull('tanggal_selesai'))
+            ->urutanTampilan()
+            ->get()
+            ->all();
+    }
+
+    /**
      * A warning for the rombel page when the active homeroom teacher is no
      * longer active; the role is never released by itself.
      */

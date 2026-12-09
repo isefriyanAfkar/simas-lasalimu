@@ -274,6 +274,26 @@ class WaliKelasServiceTest extends TestCase
         }
     }
 
+    public function test_the_rombel_a_teacher_is_active_homeroom_of_this_school_year(): void
+    {
+        $lalu = $this->tahunAjaran('2025/2026');
+        $rombelLalu = $this->rombel($lalu, 'A');
+        WaliKelas::query()->create(['rombel_id' => $rombelLalu->id, 'tahun_ajaran_id' => $lalu->id, 'ptk_id' => $this->hafida->id, 'tanggal_mulai' => '2025-07-14']);
+        $this->service()->tetapkan($this->operator, $this->xb, ['ptk_id' => $this->hafida->id, 'tanggal_mulai' => '2026-07-13']);
+        $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->darto->id, 'tanggal_mulai' => '2026-07-13']);
+
+        $this->assertSame([$this->xb->id], array_map(fn (Rombel $rombel): int => $rombel->id, $this->service()->rombelDiwalikan($this->hafida)));
+        $this->assertSame([$this->xa->id], array_map(fn (Rombel $rombel): int => $rombel->id, $this->service()->rombelDiwalikan($this->darto)));
+    }
+
+    public function test_an_ended_homeroom_teacher_gets_no_rombel(): void
+    {
+        $wali = $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->hafida->id, 'tanggal_mulai' => '2026-07-13']);
+        $this->service()->akhiri($this->operator, $wali, ['tanggal_selesai' => '2026-11-20', 'catatan' => 'Tugas belajar']);
+
+        $this->assertSame([], $this->service()->rombelDiwalikan($this->hafida));
+    }
+
     private function rombel(TahunAjaran $tahunAjaran, string $penanda): Rombel
     {
         return app(RombelService::class)->create(['tahun_ajaran_id' => $tahunAjaran->id, 'tingkat' => 10, 'penanda' => $penanda]);

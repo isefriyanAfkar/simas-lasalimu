@@ -5,6 +5,7 @@ use App\Domains\Foundation\Models\User;
 use App\Filament\Guru\Pages\HariIni;
 use App\Filament\Guru\Pages\IsiJurnal;
 use App\Filament\Guru\Pages\MengajarDiLuarJadwal;
+use App\Filament\Guru\Pages\RekapKelas;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\KelolaHariWajibPtk;
 use App\Filament\Pages\KelolaJadwalJamPelajaran;
@@ -284,6 +285,7 @@ return [
             HariIni::class,
             IsiJurnal::class,
             MengajarDiLuarJadwal::class,
+            RekapKelas::class,
         ],
     ],
 

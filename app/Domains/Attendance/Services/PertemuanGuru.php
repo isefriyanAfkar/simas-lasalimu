@@ -125,6 +125,51 @@ class PertemuanGuru
     }
 
     /**
+     * Semua blok terjadwal dari $dari sampai $sampai (keduanya termasuk),
+     * seperti blokTerjadwal per tanggal, urut tanggal lalu jam. Jadwal,
+     * penunjukan pengganti, dan jurnal masing-masing dibaca sekali untuk
+     * seluruh rentang, jadi jumlah query tidak bertambah per tanggal.
+     *
+     * @return list<BlokPertemuan>
+     */
+    public function blokTerjadwalAntara(string $dari, string $sampai): array
+    {
+        $perTanggal = [];
+
+        foreach ($this->jadwalPelajaran->antara($dari, $sampai) as $kejadian) {
+            $perTanggal[$kejadian->tanggal][] = $kejadian;
+        }
+
+        if ($perTanggal === []) {
+            return [];
+        }
+
+        $penggantian = PenggantianGuru::query()
+            ->with(['ptkAsal.user', 'ptkPengganti.user'])
+            ->whereBetween('tanggal', [$dari, $sampai])
+            ->get()
+            ->mapWithKeys(fn (PenggantianGuru $satu): array => [$satu->tanggal->toDateString().'|'.self::kunciPenggantian($satu) => $satu])
+            ->all();
+        $jurnal = PertemuanKelas::query()
+            ->with('ditukarKe')
+            ->whereBetween('tanggal', [$dari, $sampai])
+            ->get()
+            ->mapWithKeys(fn (PertemuanKelas $satu): array => [$satu->tanggal->toDateString().'|'.self::kunciJurnal($satu) => $satu])
+            ->all();
+        ksort($perTanggal);
+        $hasil = [];
+
+        foreach ($perTanggal as $tanggal => $kejadian) {
+            foreach ($this->blok($kejadian) as $satu) {
+                $kunci = $tanggal.'|'.$satu->kunci();
+                $hasil[] = $satu->denganPenggantian($penggantian[$kunci] ?? null)->denganJurnal($jurnal[$kunci] ?? null);
+            }
+        }
+
+        return $hasil;
+    }
+
+    /**
      * Blok guru ini pada tanggal yang sudah lewat yang jurnalnya sedang
      * dibuka operator (dibuka_sampai belum lewat), urut tanggal lalu jam.
      *
@@ -424,8 +469,19 @@ class PertemuanGuru
             ->with(['ptkAsal.user', 'ptkPengganti.user'])
             ->where('tanggal', $tanggal)
             ->get()
-            ->mapWithKeys(fn (PenggantianGuru $satu): array => [($satu->kelompok_mapel_pilihan_id !== null ? 'k'.$satu->kelompok_mapel_pilihan_id : 'r'.$satu->rombel_id.'-m'.$satu->mata_pelajaran_id).'-j'.$satu->jam_mulai_ke => $satu])
+            ->mapWithKeys(fn (PenggantianGuru $satu): array => [self::kunciPenggantian($satu) => $satu])
             ->all();
+    }
+
+    /**
+     * Kunci blok sebuah penunjukan pengganti, sama dengan
+     * BlokPertemuan::kunci.
+     */
+    private static function kunciPenggantian(PenggantianGuru $penggantian): string
+    {
+        return ($penggantian->kelompok_mapel_pilihan_id !== null
+            ? 'k'.$penggantian->kelompok_mapel_pilihan_id
+            : 'r'.$penggantian->rombel_id.'-m'.$penggantian->mata_pelajaran_id).'-j'.$penggantian->jam_mulai_ke;
     }
 
     private static function diajar(BlokPertemuan $blok, int $ptkId): bool

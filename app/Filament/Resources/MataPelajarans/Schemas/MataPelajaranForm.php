@@ -3,8 +3,10 @@
 namespace App\Filament\Resources\MataPelajarans\Schemas;
 
 use App\Domains\Academic\Enums\JenisMapel;
+use App\Domains\Academic\Enums\LayananMapel;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 
 /**
@@ -34,7 +36,14 @@ class MataPelajaranForm
                     ->default(JenisMapel::Umum->value)
                     ->helperText('Mapel pilihan diajarkan per kelompok siswa yang memilihnya, bukan per rombel.')
                     ->selectablePlaceholder(false)
+                    ->live()
                     ->required(),
+                Select::make('layanan')
+                    ->label('Layanan')
+                    ->options(LayananMapel::options())
+                    ->placeholder('Bukan BK atau perpustakaan')
+                    ->helperText('Guru yang mengajar mapel berlayanan BK bisa melihat alpa dan bolos semua rombel.')
+                    ->visible(fn (Get $get): bool => $get('jenis') === JenisMapel::Layanan->value || $get('jenis') === JenisMapel::Layanan),
                 TextInput::make('urutan')
                     ->label('Urutan')
                     ->helperText('Boleh kosong. Daftar diurutkan menurut urutan, lalu nama.')

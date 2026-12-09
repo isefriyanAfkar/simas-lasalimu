@@ -3,6 +3,7 @@
 namespace App\Domains\Academic\Models;
 
 use App\Domains\Academic\Enums\JenisMapel;
+use App\Domains\Academic\Enums\LayananMapel;
 use App\Domains\Academic\Policies\MataPelajaranPolicy;
 use Database\Factories\MataPelajaranFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -17,17 +18,19 @@ use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 
 /**
- * Written only through MataPelajaranService. Never deleted: a subject that is
- * no longer taught is deactivated, and can be activated again.
+ * Hanya ditulis lewat MataPelajaranService. Tidak pernah dihapus: mapel yang
+ * tidak lagi diajarkan dinonaktifkan, dan bisa diaktifkan lagi. layanan
+ * hanya terisi untuk mapel berjenis Layanan (BK atau perpustakaan).
  *
  * @property string $kode
  * @property string $nama
  * @property JenisMapel $jenis
+ * @property LayananMapel|null $layanan
  * @property int|null $urutan
  * @property bool $status_aktif
  */
 #[Table('mata_pelajaran')]
-#[Fillable(['kode', 'nama', 'jenis', 'urutan', 'status_aktif'])]
+#[Fillable(['kode', 'nama', 'jenis', 'layanan', 'urutan', 'status_aktif'])]
 #[UseFactory(MataPelajaranFactory::class)]
 #[UsePolicy(MataPelajaranPolicy::class)]
 class MataPelajaran extends Model
@@ -50,15 +53,15 @@ class MataPelajaran extends Model
     }
 
     /**
-     * Plain create/update is logged by the trait. Deactivating and activating
-     * are logged explicitly by MataPelajaranService, so status_aktif is left
-     * out here.
+     * Tambah dan ubah biasa dicatat trait. Menonaktifkan dan mengaktifkan
+     * dicatat eksplisit oleh MataPelajaranService, jadi status_aktif tidak
+     * ikut di sini.
      */
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
             ->useLogName('akademik')
-            ->logOnly(['kode', 'nama', 'jenis', 'urutan'])
+            ->logOnly(['kode', 'nama', 'jenis', 'layanan', 'urutan'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges()
             ->setDescriptionForEvent(fn (string $eventName): string => match ($eventName) {
@@ -76,6 +79,7 @@ class MataPelajaran extends Model
     {
         return [
             'jenis' => JenisMapel::class,
+            'layanan' => LayananMapel::class,
             'urutan' => 'integer',
             'status_aktif' => 'boolean',
         ];

@@ -27,6 +27,7 @@ use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -236,6 +237,40 @@ class PertemuanGuruTest extends TestCase
 
         $this->assertSame('2026-12-07', $hari->tanggal);
         $this->assertSame($sekarang, $hari->sekarang);
+    }
+
+    public function test_blok_terjadwal_satu_rentang_sama_dengan_per_tanggal(): void
+    {
+        $perTanggal = [];
+
+        foreach (['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-14', '2026-12-16'] as $tanggal) {
+            foreach ($this->pertemuan()->blokTerjadwal($tanggal) as $blok) {
+                $perTanggal[] = [$blok->tanggal, $blok->kunci(), ...$this->ringkas([$blok])];
+            }
+        }
+
+        $rentang = array_map(fn (BlokPertemuan $blok): array => [$blok->tanggal, $blok->kunci(), ...$this->ringkas([$blok])], $this->pertemuan()->blokTerjadwalAntara('2026-12-07', '2026-12-16'));
+
+        $this->assertCount(9, $rentang);
+        $this->assertSame($perTanggal, $rentang);
+    }
+
+    public function test_blok_terjadwal_satu_rentang_memakai_jumlah_query_yang_sama_untuk_2_dan_10_hari(): void
+    {
+        $hitung = function (string $sampai): int {
+            app()->forgetScopedInstances();
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->pertemuan()->blokTerjadwalAntara('2026-12-07', $sampai);
+            $jumlah = count(DB::getQueryLog());
+            DB::disableQueryLog();
+
+            return $jumlah;
+        };
+
+        $hitung('2026-12-16');
+
+        $this->assertSame($hitung('2026-12-08'), $hitung('2026-12-16'));
     }
 
     /**
