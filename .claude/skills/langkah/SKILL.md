@@ -157,7 +157,7 @@ setelah perubahan terakhir:
 
 ```
 vendor/bin/pint --dirty --format agent
-php artisan test --parallel --processes=4 --compact
+php artisan test --parallel --processes=6 --compact
 vendor/bin/pint --test --format agent
 vendor/bin/phpstan analyse --memory-limit=1G
 composer audit --no-interaction
@@ -173,8 +173,10 @@ composer audit --no-interaction
   terdampak dan versi perbaikan), paket mana yang memintanya, dan apakah
   kode yang rentan terjangkau dari SIMAS. Paket yang ditandai ditinggalkan
   (abandoned) diperlakukan sama.
-- **Test paralel** (paratest, 4 proses; angka 4 hasil pengukuran di laptop
-  pengembang: tercepat, dan proses lebih banyak tidak mempercepat lagi).
+- **Test paralel** (paratest, 6 proses; angka 6 hasil pengukuran
+  2026-12-09 di laptop pengembang dengan 2412 test: 4 proses 890 detik,
+  5 proses 841 detik, 6 proses 675 detik). Kalau ada test yang goyah
+  karena berebut sumber daya, laporkan; jumlahnya diturunkan ke 5.
   Setiap proses memakai database `simas_lasalimu_test_test_<n>` dan folder
   sementara `storage/app/private/tmp_test_<n>` sendiri. Baris ringkasannya
   berawalan `{"tool":"paratest",...}`.
