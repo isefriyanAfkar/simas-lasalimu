@@ -9,7 +9,6 @@ use App\Domains\Attendance\Services\BlokPertemuan;
 use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\PertemuanGuru;
-use App\Domains\Attendance\Services\PesertaPertemuan;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PemrosesFoto;
 use App\Domains\Foundation\Services\WaktuSekolah;
@@ -26,9 +25,12 @@ use Livewire\Features\SupportFileUploads\WithFileUploads;
 /**
  * Isi jurnal satu blok di panel guru (dibuka dari Hari ini dengan kunci
  * blok di alamatnya). Semua siswa dianggap hadir; guru mengubah yang tidak.
- * Peserta, penanda, dan status awal dibaca lewat PertemuanGuru, dan
- * penyimpanan lewat JurnalMengajarService; halaman ini tidak menulis apa
- * pun sendiri.
+ * Peserta, penanda, dan status awal dibaca lewat PertemuanGuru sekali saat
+ * halaman dibuka ($tampilan, beserta tautan foto tersimpan dan versi
+ * jurnal), dan penyimpanan lewat JurnalMengajarService; halaman ini tidak
+ * menulis apa pun sendiri. Pilihan kehadiran baru dikirim bersama request
+ * berikutnya (tidak per ketukan); ringkasannya dihitung di browser
+ * (isi-jurnal/skrip.blade.php).
  *
  * Batas foto 15 MB (PemrosesFoto::MAKS_BYTE) berlaku dengan pesan yang sama
  * di tiga tempat: sebelum berkas dikirim (_startUpload membaca ukuran yang
@@ -79,6 +81,23 @@ class IsiJurnal extends Page
      */
     public array $kehadiran = [];
 
+    /**
+     * Versi jurnal saat halaman dibuka (JurnalMengajarService::versi), dikirim
+     * bersama isian supaya simpan dari halaman basi ditolak.
+     */
+    #[Locked]
+    public ?string $versi = null;
+
+    /**
+     * Isi tampilan blok yang dibaca sekali saat halaman dibuka; kosong kalau
+     * kunci di alamat bukan blok guru ini. Request berikutnya tidak membaca
+     * jadwal lagi, dan tautan foto tersimpan tetap sama.
+     *
+     * @var array{}|array{label: string, jam: string, pukul: string, terlaksanaMulai: string, fotoTersimpan: string|null, peserta: list<array{id: int, nama: string, penanda: string|null}>}
+     */
+    #[Locked]
+    public array $tampilan = [];
+
     public function mount(): void
     {
         $this->tanggal = app(WaktuSekolah::class)->hariIni();
@@ -89,6 +108,7 @@ class IsiJurnal extends Page
         }
 
         $jurnal = $blok->jurnal;
+        $this->versi = JurnalMengajarService::versi($jurnal);
 
         if ($jurnal !== null) {
             $this->status = $jurnal->status->value;
@@ -97,9 +117,22 @@ class IsiJurnal extends Page
             $this->materi = (string) $jurnal->materi;
         }
 
-        foreach (app(PertemuanGuru::class)->peserta($blok) as $peserta) {
-            $this->kehadiran[(int) $peserta->siswa->getKey()] = $peserta->status->value;
+        $peserta = [];
+
+        foreach (app(PertemuanGuru::class)->peserta($blok) as $satu) {
+            $id = (int) $satu->siswa->getKey();
+            $this->kehadiran[$id] = $satu->status->value;
+            $peserta[] = ['id' => $id, 'nama' => (string) $satu->siswa->user->name, 'penanda' => $satu->penanda?->keterangan()];
         }
+
+        $this->tampilan = [
+            'label' => $blok->label(),
+            'jam' => $blok->jam(),
+            'pukul' => $blok->pukul(),
+            'terlaksanaMulai' => JurnalMengajarService::terlaksanaMulai($blok)->format('H.i'),
+            'fotoTersimpan' => $jurnal?->foto_bukti === null ? null : Tautan::temporarySignedRoute('jurnal.foto', now()->addMinutes(30), ['pertemuanKelas' => $jurnal]),
+            'peserta' => $peserta,
+        ];
     }
 
     public function simpan(): void
@@ -108,6 +141,7 @@ class IsiJurnal extends Page
             app(JurnalMengajarService::class)->isi($this->pengguna(), [
                 'tanggal' => $this->tanggal,
                 'blok' => $this->blok,
+                'versi' => $this->versi,
                 'status' => $this->status,
                 'materi' => $this->materi,
                 'alasan' => $this->alasan,
@@ -169,21 +203,14 @@ class IsiJurnal extends Page
      */
     protected function getViewData(): array
     {
-        $blok = $this->blokPertemuan();
-        $peserta = $blok === null ? [] : app(PertemuanGuru::class)->peserta($blok);
         $hadir = count(array_filter($this->kehadiran, fn (string $status): bool => $status === StatusKehadiranKelas::Hadir->value));
-        $jurnal = $blok?->jurnal;
 
         return [
-            'blokPertemuan' => $blok,
-            'peserta' => $peserta,
             'pilihanStatus' => StatusKehadiranKelas::pilihanGuru(),
             'pilihanAlasan' => AlasanTidakTerlaksana::options(),
             'terlaksana' => $this->status === StatusPertemuan::Terlaksana->value,
-            'ringkasan' => $hadir.' hadir · '.(count($this->kehadiran) - $hadir).' tidak',
-            'fotoTersimpan' => $jurnal?->foto_bukti === null ? null : Tautan::temporarySignedRoute('jurnal.foto', now()->addMinutes(30), ['pertemuanKelas' => $jurnal]),
+            'ringkasanAwal' => $hadir.' hadir · '.(count($this->kehadiran) - $hadir).' tidak',
             'kembali' => HariIni::getUrl(),
-            'namaPeserta' => fn (PesertaPertemuan $satu): string => $satu->siswa->user->name,
         ];
     }
 

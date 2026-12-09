@@ -8,6 +8,7 @@ use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Services\KelompokMapelPilihanService;
 use App\Domains\Academic\Services\PelanggaranAturanAkademik;
+use App\Domains\Academic\Services\PenugasanMengajarService;
 use App\Domains\Academic\Services\RombelService;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
@@ -161,6 +162,7 @@ class JurnalMengajarServiceTest extends TestCase
 
     public function test_moving_class_memakai_anggota_kelompok_dengan_rombel_masing_masing(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 11:30:00', 'Asia/Jakarta'));
         $jurnal = $this->isi($this->sari, 6, ['kehadiran' => [$this->eka->id => 'dispensasi']]);
 
         $this->assertSame(
@@ -187,6 +189,7 @@ class JurnalMengajarServiceTest extends TestCase
     #[DataProvider('mapelLayananDanKegiatan')]
     public function test_p5_dan_bk_memakai_isian_yang_sama(int $jamKe, string $guru): void
     {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 11:30:00', 'Asia/Jakarta'));
         $jurnal = $this->isi($this->{$guru}, $jamKe);
 
         $this->assertSame('terlaksana', $jurnal->status->value);
@@ -260,6 +263,7 @@ class JurnalMengajarServiceTest extends TestCase
 
     public function test_urutan_kunci_tanpa_kunci_identitas_dan_tanpa_menulis_presensi_harian(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 11:30:00', 'Asia/Jakarta'));
         $this->assertUrutanKunci(['semester', 'penugasan_mengajar', 'pertemuan_kelas'], fn () => $this->isi($this->hafida, 1));
         $this->assertUrutanKunci(['semester', 'penugasan_mengajar', 'pertemuan_kelas', 'kehadiran_kelas'], fn () => $this->isi($this->darto, 1, denganFoto: false));
         $this->assertUrutanKunci(['semester', 'kelompok_mapel_pilihan', 'pertemuan_kelas'], fn () => $this->isi($this->sari, 6));
@@ -282,16 +286,90 @@ class JurnalMengajarServiceTest extends TestCase
         $this->assertPelanggaranAkademik('Kelompok PJOK 2 sudah dipakai oleh 1 jurnal mengajar dan tidak bisa dihapus.', fn () => app(KelompokMapelPilihanService::class)->hapus($this->operator, $pjok2));
     }
 
+    public function test_simpan_dari_form_basi_ditolak_dengan_nama_pengisinya(): void
+    {
+        $this->assertValidationError('blok', 'Jurnal ini baru saja disimpan oleh Darto. Muat ulang untuk melihat isinya.', function (): void {
+            $this->isi($this->darto, 1);
+            $this->isi($this->hafida, 1, ['versi' => null]);
+        });
+
+        $versiLama = $this->versi($this->hafida, 1);
+        $this->travel(1)->minutes();
+        $this->isi($this->darto, 1, ['materi' => 'Rumus abc'], denganFoto: false);
+
+        $this->assertValidationError('blok', 'Jurnal ini baru saja disimpan oleh Darto. Muat ulang untuk melihat isinya.', fn () => $this->isi($this->hafida, 1, ['versi' => $versiLama, 'materi' => 'Basi'], denganFoto: false));
+        $this->assertSame('Rumus abc', PertemuanKelas::query()->sole()->materi);
+
+        $this->isi($this->hafida, 1, ['materi' => 'Terbaru'], denganFoto: false);
+        $this->assertSame('Terbaru', PertemuanKelas::query()->sole()->materi);
+    }
+
+    public function test_versi_berubah_walau_hanya_kehadiran_yang_berubah(): void
+    {
+        $this->isi($this->hafida, 1);
+        $versiLama = $this->versi($this->hafida, 1);
+        $this->travel(1)->minutes();
+
+        $this->isi($this->hafida, 1, ['kehadiran' => [$this->budi->id => 'izin']], denganFoto: false);
+
+        $this->assertNotSame($versiLama, $this->versi($this->hafida, 1));
+    }
+
+    public function test_terlaksana_baru_bisa_disimpan_15_menit_sebelum_blok_dimulai(): void
+    {
+        $this->assertPelanggaran(
+            'Jurnal terlaksana bisa disimpan mulai pukul 08.15, 15 menit sebelum jam pelajaran dimulai, sampai pukul 23.59. Kalau pertemuan ini tidak terlaksana, pilih Tidak terlaksana.',
+            fn () => $this->isi($this->hafida, 3),
+        );
+        $this->assertSame(0, PertemuanKelas::query()->count());
+
+        $tidakTerlaksana = $this->isi($this->hafida, 3, ['status' => 'tidak_terlaksana', 'alasan' => 'dinas'], denganFoto: false);
+        $this->assertSame('tidak_terlaksana', $tidakTerlaksana->status->value);
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 08:15:00', 'Asia/Jakarta'));
+        $this->assertSame('terlaksana', $this->isi($this->hafida, 3)->status->value);
+    }
+
+    public function test_penugasan_yang_hilang_saat_dikunci_ditolak(): void
+    {
+        DB::listen(function (QueryExecuted $query): void {
+            if (preg_match('/from `semester`.*lock in share mode$/', $query->sql) === 1 && PenugasanMengajar::query()->where('ptk_id', $this->darto->id)->where('mata_pelajaran_id', $this->mtk->id)->exists()) {
+                $penugasan = $this->penugasanDari($this->darto);
+                DB::table('entri_roster')->where('penugasan_mengajar_id', $penugasan->id)->delete();
+                DB::table('penugasan_mengajar')->where('id', $penugasan->id)->delete();
+            }
+        });
+
+        $this->assertPelanggaran('Penugasan jam ini baru saja berubah. Muat ulang halaman, lalu simpan lagi.', fn () => $this->isi($this->hafida, 1));
+        $this->assertSame(0, PertemuanKelas::query()->count());
+    }
+
+    public function test_penugasan_yang_dipakai_jurnal_tidak_bisa_dihapus(): void
+    {
+        $penugasan = $this->penugasanContoh($this->xb, $this->mtk, $this->darto);
+        PertemuanKelas::factory()->create(['semester_id' => $this->ganjil->id, 'rombel_id' => $this->xb->id, 'mata_pelajaran_id' => $this->mtk->id, 'ptk_id' => $this->darto->id, 'penugasan_mengajar_id' => $penugasan->id]);
+
+        $this->assertPelanggaranAkademik('Penugasan ini sudah dipakai oleh 1 jurnal mengajar dan tidak bisa dihapus. Akhiri saja penugasannya.', fn () => app(PenugasanMengajarService::class)->hapus($this->operator, $penugasan));
+    }
+
     /**
+     * Isi jurnal seperti dari form yang baru dibuka: versinya versi jurnal
+     * blok saat ini, kecuali $ubah menyebut versi lain.
+     *
      * @param  array<string, mixed>  $ubah
      */
     private function isi(Ptk $guru, int $jamKe, array $ubah = [], bool $denganFoto = true, ?UploadedFile $foto = null): PertemuanKelas
     {
         return $this->service()->isi(
             $guru->user,
-            $this->data(['blok' => $this->blokContoh($guru, $jamKe)->kunci(), ...$ubah]),
+            $this->data(['blok' => $this->blokContoh($guru, $jamKe)->kunci(), 'versi' => $this->versi($guru, $jamKe), ...$ubah]),
             $foto ?? ($denganFoto ? $this->fotoContoh() : null),
         );
+    }
+
+    private function versi(Ptk $guru, int $jamKe): ?string
+    {
+        return $this->blokContoh($guru, $jamKe)->jurnal?->updated_at?->format('Y-m-d H:i:s');
     }
 
     /**

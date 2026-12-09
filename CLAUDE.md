@@ -264,6 +264,10 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   Service penutupan jurnal untuk jam tidak terisi). Modul ini tidak pernah
   mengambil kunci identitas (KunciIdentitas) dan tidak pernah menulis
   presensi_harian; status gerbang siswa dibaca lewat PresensiGerbang.
+  Pengecualian: pemeriksaan pemakaian sebelum menghapus data induk
+  (rombel, kelompok mapel pilihan, penugasan mengajar) di Service
+  pemiliknya boleh menghitung baris pertemuan_kelas dan kehadiran_kelas
+  sendiri, dengan sharedLock, hanya untuk pesan "sudah dipakai oleh N ...".
 - Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
   disimpan atau dirakit sendiri. Selalu
   baca lewat $rombel->nama, atau App\Domains\Academic\Models\Rombel::namaDari()

@@ -44,4 +44,17 @@ class PelanggaranAturanPresensi extends RuntimeException
     {
         return new self('Jurnal hanya bisa diisi pada hari pelajarannya.');
     }
+
+    /**
+     * @param  string  $pukul  pukul paling awal, mis. "08.15"
+     */
+    public static function terlaksanaBelumBolehDisimpan(string $pukul): self
+    {
+        return new self("Jurnal terlaksana bisa disimpan mulai pukul {$pukul}, 15 menit sebelum jam pelajaran dimulai, sampai pukul 23.59. Kalau pertemuan ini tidak terlaksana, pilih Tidak terlaksana.");
+    }
+
+    public static function penugasanBerubah(): self
+    {
+        return new self('Penugasan jam ini baru saja berubah. Muat ulang halaman, lalu simpan lagi.');
+    }
 }

@@ -1,10 +1,13 @@
 {{--
     Isi jurnal (panel guru), dirancang untuk layar HP (sekitar 390 px):
     satu kolom. Semua siswa dianggap hadir; siswa bertanda (sakit, izin,
-    belum masuk gerbang) di atas. Logika dan penyimpanan di IsiJurnal dan
-    JurnalMengajarService.
+    belum masuk gerbang) di atas. Isi blok dari $tampilan (dibaca sekali
+    saat halaman dibuka). Logika dan penyimpanan di IsiJurnal dan
+    JurnalMengajarService; ringkasan kehadiran di isi-jurnal/skrip.
 --}}
 <x-filament-panels::page>
+    @include('filament.guru.pages.isi-jurnal.skrip')
+
     <style>
         .isi-jurnal { display: flex; flex-direction: column; gap: 1rem; max-width: 36rem; }
         .isi-jurnal .kembali { font-size: 0.875rem; color: rgb(180 83 9); }
@@ -30,12 +33,12 @@
     <div class="isi-jurnal">
         <a class="kembali" href="{{ $kembali }}" wire:navigate>← Hari ini</a>
 
-        @if ($blokPertemuan === null)
+        @if ($tampilan === [])
             <div class="bagian">Jam ini bukan jam mengajar Anda hari ini.</div>
         @else
             <div class="kepala">
-                <div class="sasaran">{{ $blokPertemuan->label() }}</div>
-                <div class="jam">{{ $blokPertemuan->jam() }} · {{ $blokPertemuan->pukul() }}</div>
+                <div class="sasaran">{{ $tampilan['label'] }}</div>
+                <div class="jam">{{ $tampilan['jam'] }} · {{ $tampilan['pukul'] }}</div>
             </div>
 
             @error('blok') <div class="galat">{{ $message }}</div> @enderror
@@ -51,23 +54,23 @@
                 </div>
 
                 @if ($terlaksana)
-                    <div class="bagian">
-                        <div class="judul-bagian">Kehadiran · {{ $ringkasan }}</div>
+                    <div class="bagian" x-data="jurnalKehadiran()" x-on:change="hitung()">
+                        <div class="judul-bagian">Kehadiran · <span x-text="ringkasan">{{ $ringkasanAwal }}</span></div>
                         <div class="petunjuk">Semua siswa dianggap hadir. Ubah siswa yang tidak hadir.</div>
                         @error('kehadiran') <div class="galat">{{ $message }}</div> @enderror
                         <div>
-                            @foreach ($peserta as $satu)
-                                <div class="siswa" wire:key="siswa-{{ $satu->siswa->getKey() }}">
+                            @foreach ($tampilan['peserta'] as $satu)
+                                <div class="siswa" wire:key="siswa-{{ $satu['id'] }}">
                                     <div>
-                                        <div class="nama">{{ $namaPeserta($satu) }}</div>
-                                        @if ($satu->penanda !== null)
-                                            <div class="penanda">{{ $satu->penanda->keterangan() }}</div>
+                                        <div class="nama">{{ $satu['nama'] }}</div>
+                                        @if ($satu['penanda'] !== null)
+                                            <div class="penanda">{{ $satu['penanda'] }}</div>
                                         @endif
-                                        @error('kehadiran.'.$satu->siswa->getKey()) <div class="galat">{{ $message }}</div> @enderror
+                                        @error('kehadiran.'.$satu['id']) <div class="galat">{{ $message }}</div> @enderror
                                     </div>
-                                    <select wire:model.live="kehadiran.{{ $satu->siswa->getKey() }}" aria-label="Kehadiran {{ $namaPeserta($satu) }}">
+                                    <select data-kehadiran wire:model="kehadiran.{{ $satu['id'] }}" aria-label="Kehadiran {{ $satu['nama'] }}">
                                         @foreach ($pilihanStatus as $nilai => $label)
-                                            <option value="{{ $nilai }}">{{ $label }}</option>
+                                            <option value="{{ $nilai }}" @selected(($kehadiran[$satu['id']] ?? null) === $nilai)>{{ $label }}</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -83,8 +86,8 @@
 
                     <div class="bagian">
                         <label class="judul-bagian" for="foto">Foto bukti mengajar *</label>
-                        @if ($fotoTersimpan !== null)
-                            <img class="foto-tersimpan" src="{{ $fotoTersimpan }}" alt="Foto bukti yang tersimpan">
+                        @if ($tampilan['fotoTersimpan'] !== null)
+                            <img class="foto-tersimpan" src="{{ $tampilan['fotoTersimpan'] }}" alt="Foto bukti yang tersimpan">
                             <div class="petunjuk">Pilih foto baru hanya kalau ingin menggantinya.</div>
                         @endif
                         <input id="foto" type="file" accept="image/jpeg,image/png,image/webp" wire:model="foto">
@@ -112,7 +115,7 @@
                 @endif
 
                 <button type="submit" class="tombol" wire:loading.attr="disabled" wire:target="simpan,foto">Simpan jurnal</button>
-                <div class="petunjuk">Bisa diubah sampai pukul 23.59 hari ini.</div>
+                <div class="petunjuk">Terlaksana bisa disimpan mulai pukul {{ $tampilan['terlaksanaMulai'] }} sampai 23.59 hari ini. Tidak terlaksana bisa disimpan kapan saja hari ini.</div>
             </form>
         @endif
     </div>

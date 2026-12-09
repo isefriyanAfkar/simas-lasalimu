@@ -29,9 +29,10 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  * sendiri.
  *
  * - Blok: jam ke- berurutan (menurut nomornya, juga kalau di antaranya ada
- *   istirahat) untuk sasaran yang sama pada tanggal itu. Sasarannya rombel
- *   dan mapel untuk pelajaran rombel, atau kelompok mapel pilihan. Satu
- *   blok diisi satu jurnal.
+ *   istirahat) untuk sasaran yang sama dan guru yang sama pada tanggal itu.
+ *   Sasarannya rombel dan mapel untuk pelajaran rombel, atau kelompok mapel
+ *   pilihan. Kalau gurunya berganti di jam berikutnya (mapel dibagi dua
+ *   guru), blok dipecah. Satu blok diisi satu jurnal.
  * - Team teaching (beberapa penugasan untuk rombel, mapel, dan jam yang
  *   sama) menjadi satu blok dengan semua gurunya; blok itu tampil bagi
  *   setiap guru tersebut.
@@ -228,7 +229,7 @@ class PertemuanGuru
             $deret = [];
 
             foreach ($perJam as $jamKe => $satuJam) {
-                if ($deret !== [] && array_key_last($deret) !== $jamKe - 1) {
+                if ($deret !== [] && (array_key_last($deret) !== $jamKe - 1 || self::guruJam($deret[array_key_last($deret)]) !== self::guruJam($satuJam))) {
                     $hasil[] = $this->satuBlok($deret);
                     $deret = [];
                 }
@@ -242,6 +243,20 @@ class PertemuanGuru
         usort($hasil, fn (BlokPertemuan $a, BlokPertemuan $b): int => [$a->jamMulaiKe, $a->label()] <=> [$b->jamMulaiKe, $b->label()]);
 
         return $hasil;
+    }
+
+    /**
+     * Id guru satu jam ke-, urut, untuk membandingkan jam yang berurutan.
+     *
+     * @param  list<KejadianPelajaran>  $satuJam
+     * @return list<int>
+     */
+    private static function guruJam(array $satuJam): array
+    {
+        $id = array_values(array_unique(array_map(fn (KejadianPelajaran $satu): int => (int) $satu->ptk?->getKey(), $satuJam)));
+        sort($id);
+
+        return $id;
     }
 
     /**

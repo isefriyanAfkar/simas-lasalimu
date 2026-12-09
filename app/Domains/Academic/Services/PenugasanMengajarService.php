@@ -12,6 +12,7 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Models\WaliKelas;
+use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\People\Enums\JenisPtk;
@@ -60,8 +61,8 @@ use LogicException;
  *   disimpan sesudah dikonfirmasi kalau guru barunya sudah mengajar di jam
  *   yang dialihkan kepadanya: "Senin jam ke-1 (X-A Matematika): Darto sudah
  *   mengajar X-B Bahasa Inggris."
- * - penugasan hanya boleh dihapus selama belum dipakai (pemakaian(); jurnal
- *   kelas kelak dihitung di sana)
+ * - penugasan hanya boleh dihapus selama belum dipakai (pemakaian(): jam di
+ *   roster dan jurnal mengajar)
  *
  * Setiap penulisan mengunci dengan urutan ini: tahun ajaran (baca),
  * semester (baca), rombel (baca), mapel (baca, urut id), guru (baca, urut
@@ -520,8 +521,8 @@ class PenugasanMengajarService
     /**
      * Apa saja yang memakai sebuah penugasan, sebagai label => jumlah,
      * dihitung dengan baca berkunci sesudah penugasannya dikunci: jam di
-     * roster (versi apa pun, draf atau terbit). Jurnal kelas kelak dihitung di
-     * sini juga.
+     * roster (versi apa pun, draf atau terbit) dan jurnal mengajar yang diisi
+     * lewat penugasan itu.
      *
      * @return array<string, int>
      */
@@ -529,6 +530,7 @@ class PenugasanMengajarService
     {
         return [
             'jam di roster' => EntriRoster::query()->where('penugasan_mengajar_id', $penugasan->getKey())->sharedLock()->count(),
+            'jurnal mengajar' => PertemuanKelas::query()->where('penugasan_mengajar_id', $penugasan->getKey())->sharedLock()->count(),
         ];
     }
 

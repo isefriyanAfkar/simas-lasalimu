@@ -158,6 +158,33 @@ class PertemuanGuruTest extends TestCase
         $this->assertSame('2026-12-07T08:30:00+07:00', $blok->selesaiPada->toIso8601String());
     }
 
+    /**
+     * Jam berurutan untuk rombel dan mapel yang sama tetapi dengan guru yang
+     * berganti (mapel dibagi dua guru) bukan team teaching: setiap guru
+     * mendapat bloknya sendiri.
+     */
+    public function test_jam_berurutan_dengan_guru_berganti_menjadi_blok_terpisah(): void
+    {
+        $xb = Rombel::query()->where('penanda', 'B')->sole();
+        $mtk = MataPelajaran::query()->where('kode', 'MTK')->sole();
+        EntriRoster::factory()->create([
+            'versi_roster_id' => VersiRoster::query()->sole()->id,
+            'hari' => Hari::Senin,
+            'jam_ke' => 4,
+            'penugasan_mengajar_id' => $this->penugasan($xb, $mtk, $this->darto)->id,
+        ]);
+
+        $this->assertSame([
+            ['Jam ke-1–2', '07.00–08.30', 'X-A · Matematika', ['Darto', 'Hafida']],
+            ['Jam ke-3', '08.30–09.15', 'X-B · Matematika', ['Hafida']],
+            ['Jam ke-4–5', '09.15–11.00', 'X-A · Matematika', ['Hafida']],
+        ], $this->ringkas($this->pertemuan()->pada($this->hafida, '2026-12-07')->blok));
+        $this->assertSame([
+            ['Jam ke-1–2', '07.00–08.30', 'X-A · Matematika', ['Darto', 'Hafida']],
+            ['Jam ke-4', '09.15–10.00', 'X-B · Matematika', ['Darto']],
+        ], $this->ringkas($this->pertemuan()->pada($this->darto, '2026-12-07')->blok));
+    }
+
     public function test_kelompok_menjadi_blok_dengan_kelompoknya(): void
     {
         $blok = $this->pertemuan()->pada($this->sari, '2026-12-07')->blok;

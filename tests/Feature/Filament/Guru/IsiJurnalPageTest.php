@@ -8,12 +8,15 @@ use App\Domains\Attendance\Enums\SumberPresensi;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Filament\Guru\Pages\HariIni;
 use App\Filament\Guru\Pages\IsiJurnal;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -198,6 +201,84 @@ class IsiJurnalPageTest extends TestCase
 
         Livewire::test(HariIni::class)
             ->assertSee('Sudah diisi · Terlaksana');
+    }
+
+    public function test_simpan_dari_halaman_basi_ditolak_dengan_nama_pengisinya(): void
+    {
+        $halaman = $this->halaman()->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()]);
+        app(JurnalMengajarService::class)->isi($this->darto->user, [
+            'tanggal' => '2026-12-07', 'blok' => $this->blokContoh($this->darto, 1)->kunci(), 'versi' => null,
+            'status' => 'tidak_terlaksana', 'alasan' => 'rapat',
+        ], null);
+
+        $halaman->call('simpan')
+            ->assertHasErrors(['blok' => 'Jurnal ini baru saja disimpan oleh Darto. Muat ulang untuk melihat isinya.'])
+            ->assertSee('Jurnal ini baru saja disimpan oleh Darto. Muat ulang untuk melihat isinya.');
+        $this->assertSame('tidak_terlaksana', PertemuanKelas::query()->sole()->status->value);
+    }
+
+    public function test_jurnal_yang_sudah_ada_bisa_diubah_dari_halaman_yang_baru_dibuka(): void
+    {
+        $this->halaman()->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()])->call('simpan');
+        $this->travel(1)->minutes();
+
+        $this->halaman()->set('materi', 'Rumus abc')->call('simpan')->assertHasNoErrors()->assertNotified('Jurnal tersimpan.');
+
+        $this->assertSame('Rumus abc', PertemuanKelas::query()->sole()->materi);
+    }
+
+    public function test_request_sesudah_dibuka_tidak_membaca_roster_lagi(): void
+    {
+        $halaman = $this->halaman();
+        $sql = [];
+        DB::listen(function (QueryExecuted $query) use (&$sql): void {
+            $sql[] = $query->sql;
+        });
+
+        $halaman->set('status', 'tidak_terlaksana')->set('status', 'terlaksana')->call('$refresh')->assertSee('Andi');
+
+        $this->assertSame([], array_values(array_filter($sql, fn (string $satu): bool => str_contains($satu, 'roster'))));
+    }
+
+    public function test_tautan_foto_tersimpan_dibuat_sekali_saat_halaman_dibuka(): void
+    {
+        $this->halaman()->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()])->call('simpan');
+        $halaman = $this->halaman();
+        $tautanAwal = $this->tautanFoto($halaman->html());
+
+        $this->travel(10)->minutes();
+        $halaman->call('$refresh');
+
+        $this->assertNotNull($tautanAwal);
+        $this->assertSame($tautanAwal, $this->tautanFoto($halaman->html()));
+    }
+
+    public function test_pilihan_kehadiran_tidak_dikirim_per_ketukan_dan_ringkasannya_dihitung_di_browser(): void
+    {
+        $this->halaman()
+            ->assertSeeHtml('wire:model="kehadiran.'.$this->andi->id.'"')
+            ->assertDontSeeHtml('wire:model.live="kehadiran')
+            ->assertSeeHtml('x-data="jurnalKehadiran()"')
+            ->assertSeeHtml('window.jurnalKehadiran');
+    }
+
+    public function test_terlaksana_sebelum_waktunya_ditolak_sebagai_notifikasi_dan_waktunya_tertulis(): void
+    {
+        $this->halaman()->assertSee('Terlaksana bisa disimpan mulai pukul 06.45 sampai 23.59 hari ini.');
+
+        Livewire::withQueryParams(['blok' => $this->blokContoh($this->hafida, 3)->kunci()])->test(IsiJurnal::class)
+            ->assertSee('Terlaksana bisa disimpan mulai pukul 08.15 sampai 23.59 hari ini.')
+            ->set('materi', 'Persamaan kuadrat')
+            ->upload('foto', [$this->fotoContoh()])
+            ->call('simpan')
+            ->assertNotified('Jurnal terlaksana bisa disimpan mulai pukul 08.15, 15 menit sebelum jam pelajaran dimulai, sampai pukul 23.59. Kalau pertemuan ini tidak terlaksana, pilih Tidak terlaksana.');
+
+        $this->assertSame(0, PertemuanKelas::query()->count());
+    }
+
+    private function tautanFoto(string $html): ?string
+    {
+        return preg_match('#/jurnal/foto/\d+\?[^"]+#', $html, $cocok) === 1 ? $cocok[0] : null;
     }
 
     private function halaman(): Testable

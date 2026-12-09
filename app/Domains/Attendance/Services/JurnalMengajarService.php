@@ -16,6 +16,7 @@ use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\Foundation\Services\PemrosesFoto;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Ptk;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +36,14 @@ use Throwable;
  *   salah satu penugasan team teaching, atau guru kelompok). Guru tidak
  *   memilih jam: blok dikenali dari kuncinya (BlokPertemuan::kunci);
  * - hanya pada hari pelajarannya menurut WaktuSekolah. Sesudah 23.59 jurnal
- *   terkunci; tanggal yang belum tiba ditolak;
+ *   terkunci; tanggal yang belum tiba ditolak. Terlaksana baru bisa
+ *   disimpan mulai 15 menit sebelum blok dimulai (terlaksanaMulai); tidak
+ *   terlaksana boleh kapan saja di hari itu;
+ * - form mengirim versi jurnal yang dibukanya (versi()). Kalau jurnal sudah
+ *   disimpan orang lain sesudah itu, simpan ditolak dengan nama pengisi
+ *   terakhirnya; setiap simpan memperbarui versinya, juga kalau hanya
+ *   kehadiran yang berubah;
+ * - penugasan blok yang sudah hilang saat dikunci membuat simpan ditolak;
  * - terlaksana: materi wajib, foto bukti wajib (foto baru, atau foto yang
  *   sudah tersimpan), dan kehadiran semua peserta tersimpan
  *   (PertemuanGuru::peserta): status yang dikirim guru, kalau tidak ada,
@@ -75,6 +83,8 @@ class JurnalMengajarService
      */
     private const int ATTEMPTS = 3;
 
+    private const int MENIT_SEBELUM_MULAI = 15;
+
     /**
      * @var array<string, array{string, string}>
      */
@@ -90,7 +100,7 @@ class JurnalMengajarService
     ) {}
 
     /**
-     * @param  array{tanggal?: mixed, blok?: mixed, status?: mixed, materi?: mixed, alasan?: mixed, keterangan_alasan?: mixed, kehadiran?: mixed}  $data
+     * @param  array{tanggal?: mixed, blok?: mixed, versi?: mixed, status?: mixed, materi?: mixed, alasan?: mixed, keterangan_alasan?: mixed, kehadiran?: mixed}  $data
      *
      * @throws PelanggaranAturanPresensi
      * @throws ValidationException
@@ -106,11 +116,17 @@ class JurnalMengajarService
         $blok = $this->blokGuru($guru, $data);
         $valid = $this->validasi($data);
         $status = StatusPertemuan::from($valid['status']);
+        $versi = is_string($data['versi'] ?? null) ? $data['versi'] : null;
+
+        if ($status === StatusPertemuan::Terlaksana && $this->waktuSekolah->sekarang()->lt(self::terlaksanaMulai($blok))) {
+            throw PelanggaranAturanPresensi::terlaksanaBelumBolehDisimpan(self::terlaksanaMulai($blok)->format('H.i'));
+        }
+
         $fotoBaru = $status === StatusPertemuan::Terlaksana && $foto !== null ? $this->simpanFoto($foto, $blok->tanggal) : null;
 
         try {
             [$jurnal, $fotoLama] = KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): array => DB::transaction(
-                fn (): array => $this->tulis($pelaku, $guru, $blok, $status, $valid, $fotoBaru),
+                fn (): array => $this->tulis($pelaku, $guru, $blok, $status, $valid, $versi, $fotoBaru),
                 self::ATTEMPTS,
             ));
         } catch (Throwable $exception) {
@@ -126,6 +142,24 @@ class JurnalMengajarService
         }
 
         return $jurnal;
+    }
+
+    /**
+     * Versi jurnal yang dikirim form bersama isiannya: waktu simpan
+     * terakhir sampai detik. Dua simpan di detik yang sama tidak terbedakan.
+     */
+    public static function versi(?PertemuanKelas $jurnal): ?string
+    {
+        return $jurnal?->updated_at?->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * Saat paling awal jurnal blok ini boleh disimpan terlaksana:
+     * MENIT_SEBELUM_MULAI menit sebelum jam pelajarannya dimulai.
+     */
+    public static function terlaksanaMulai(BlokPertemuan $blok): CarbonImmutable
+    {
+        return $blok->mulaiPada->subMinutes(self::MENIT_SEBELUM_MULAI);
     }
 
     /**
@@ -147,10 +181,15 @@ class JurnalMengajarService
      * @param  array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>}  $valid
      * @return array{PertemuanKelas, string|null} jurnal dan foto lamanya
      */
-    private function tulis(User $pelaku, Ptk $guru, BlokPertemuan $blok, StatusPertemuan $status, array $valid, ?string $fotoBaru): array
+    private function tulis(User $pelaku, Ptk $guru, BlokPertemuan $blok, StatusPertemuan $status, array $valid, ?string $versi, ?string $fotoBaru): array
     {
         $this->kunciSasaran($blok);
         $terkunci = $this->jurnalTerkunci($blok);
+
+        if ($terkunci !== null && $versi !== self::versi($terkunci)) {
+            throw ValidationException::withMessages(['blok' => "Jurnal ini baru saja disimpan oleh {$terkunci->ptk->nama_lengkap}. Muat ulang untuk melihat isinya."]);
+        }
+
         $kehadiran = $terkunci === null
             ? new EloquentCollection
             : KehadiranKelas::query()->where('pertemuan_kelas_id', $terkunci->getKey())->orderBy('id')->lockForUpdate()->get();
@@ -186,6 +225,7 @@ class JurnalMengajarService
             'diisi_oleh' => $pelaku->getKey(),
         ]);
 
+        $jurnal->updated_at = $jurnal->freshTimestamp();
         $jurnal->fill([
             'status' => $status,
             'alasan' => $terlaksana ? null : $valid['alasan'],
@@ -280,7 +320,10 @@ class JurnalMengajarService
 
     /**
      * Mengunci (bersama) semester blok, lalu penugasan atau kelompoknya,
-     * sehingga keduanya tidak terhapus sebelum jurnal tersimpan.
+     * sehingga keduanya tidak terhapus sebelum jurnal tersimpan. Penugasan
+     * yang sudah hilang saat dikunci membuat simpan ditolak.
+     *
+     * @throws PelanggaranAturanPresensi
      */
     private function kunciSasaran(BlokPertemuan $blok): void
     {
@@ -292,11 +335,15 @@ class JurnalMengajarService
             return;
         }
 
-        PenugasanMengajar::query()
+        $terkunci = PenugasanMengajar::query()
             ->whereKey(array_map(fn (PenugasanMengajar $penugasan): mixed => $penugasan->getKey(), $blok->penugasan))
             ->orderBy('id')
             ->sharedLock()
             ->get(['id']);
+
+        if ($terkunci->count() !== count($blok->penugasan)) {
+            throw PelanggaranAturanPresensi::penugasanBerubah();
+        }
     }
 
     private function jurnalTerkunci(BlokPertemuan $blok): ?PertemuanKelas
