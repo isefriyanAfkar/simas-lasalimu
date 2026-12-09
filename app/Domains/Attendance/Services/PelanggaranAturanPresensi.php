@@ -53,6 +53,24 @@ class PelanggaranAturanPresensi extends RuntimeException
         return new self("Jurnal terlaksana bisa disimpan mulai pukul {$pukul}, 15 menit sebelum jam pelajaran dimulai, sampai pukul 23.59. Kalau pertemuan ini tidak terlaksana, pilih Tidak terlaksana.");
     }
 
+    public static function diserahkanKePengganti(string $namaPengganti): self
+    {
+        return new self("Jam ini sudah diserahkan kepada guru pengganti {$namaPengganti}.");
+    }
+
+    /**
+     * @param  string  $tanggal  mis. "Senin, 7 Desember 2026"
+     */
+    public static function sudahDitukar(string $tanggal, int $jamKe): self
+    {
+        return new self("Jam ini sudah ditukar ke {$tanggal} jam ke-{$jamKe}.");
+    }
+
+    public static function penggantiSudahMengisi(): self
+    {
+        return new self('Guru pengganti sudah mengisi jurnal jam ini, jadi penunjukannya tidak bisa dibatalkan.');
+    }
+
     public static function penugasanBerubah(): self
     {
         return new self('Penugasan jam ini baru saja berubah. Muat ulang halaman, lalu simpan lagi.');

@@ -7,6 +7,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
 use App\Filament\Pages\KiosPresensi;
 use App\Filament\Resources\KartuPresensis\KartuPresensiResource;
+use App\Filament\Resources\PenggantianGurus\PenggantianGuruResource;
 use App\Filament\Resources\PresensiHarians\PresensiHarianResource;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Facades\Filament;
@@ -59,6 +60,7 @@ class AksesPanelPresensiTest extends TestCase
     private const array RESOURCE_PETUGAS = [
         KartuPresensiResource::class,
         PresensiHarianResource::class,
+        PenggantianGuruResource::class,
     ];
 
     public function test_a_petugas_opens_the_dashboard_the_profile_and_the_attendance_screens_but_no_master_data(): void

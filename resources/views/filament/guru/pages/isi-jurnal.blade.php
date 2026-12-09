@@ -39,19 +39,26 @@
             <div class="kepala">
                 <div class="sasaran">{{ $tampilan['label'] }}</div>
                 <div class="jam">{{ $tampilan['jam'] }} · {{ $tampilan['pukul'] }}</div>
+                @if ($tukar !== '')
+                    <div class="jam">Di luar jadwal · Ganti {{ $tampilan['asli'] ?? 'jam asli yang dipilih' }}</div>
+                @endif
             </div>
 
-            @error('blok') <div class="galat">{{ $message }}</div> @enderror
+            @foreach (['blok', 'sasaran', 'jam_mulai_ke', 'asli_tanggal', 'asli_blok'] as $isian)
+                @error($isian) <div class="galat">{{ $message }}</div> @enderror
+            @endforeach
 
             <form wire:submit="simpan" class="isi-jurnal">
-                <div class="bagian">
-                    <div class="judul-bagian">Pertemuan</div>
-                    <div class="pilihan">
-                        <label class="opsi"><input type="radio" wire:model.live="status" value="terlaksana"> Terlaksana</label>
-                        <label class="opsi"><input type="radio" wire:model.live="status" value="tidak_terlaksana"> Tidak terlaksana</label>
+                @if ($tukar === '')
+                    <div class="bagian">
+                        <div class="judul-bagian">Pertemuan</div>
+                        <div class="pilihan">
+                            <label class="opsi"><input type="radio" wire:model.live="status" value="terlaksana"> Terlaksana</label>
+                            <label class="opsi"><input type="radio" wire:model.live="status" value="tidak_terlaksana"> Tidak terlaksana</label>
+                        </div>
+                        @error('status') <div class="galat">{{ $message }}</div> @enderror
                     </div>
-                    @error('status') <div class="galat">{{ $message }}</div> @enderror
-                </div>
+                @endif
 
                 @if ($terlaksana)
                     <div class="bagian" x-data="jurnalKehadiran()" x-on:change="hitung()">
@@ -115,7 +122,11 @@
                 @endif
 
                 <button type="submit" class="tombol" wire:loading.attr="disabled" wire:target="simpan,foto">Simpan jurnal</button>
-                <div class="petunjuk">Terlaksana bisa disimpan mulai pukul {{ $tampilan['terlaksanaMulai'] }} sampai 23.59 hari ini. Tidak terlaksana bisa disimpan kapan saja hari ini.</div>
+                @if ($tukar === '')
+                    <div class="petunjuk">Terlaksana bisa disimpan mulai pukul {{ $tampilan['terlaksanaMulai'] }} sampai 23.59 hari ini. Tidak terlaksana bisa disimpan kapan saja hari ini.</div>
+                @else
+                    <div class="petunjuk">Bisa disimpan mulai pukul {{ $tampilan['terlaksanaMulai'] }} sampai 23.59 hari ini.</div>
+                @endif
             </form>
         @endif
     </div>

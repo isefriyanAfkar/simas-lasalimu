@@ -8,6 +8,7 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Models\WaliKelas;
 use App\Domains\Attendance\Models\KehadiranKelas;
+use App\Domains\Attendance\Models\PenggantianGuru;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Foundation\Enums\JenisKunciIdentitas;
@@ -159,6 +160,12 @@ class RombelService
 
             if ($jumlahKehadiran > 0) {
                 throw PelanggaranAturanAkademik::rombelDipakaiKehadiranKelas($terkunci->nama, $jumlahKehadiran);
+            }
+
+            $jumlahPenggantian = PenggantianGuru::query()->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahPenggantian > 0) {
+                throw PelanggaranAturanAkademik::rombelDipakaiPenggantian($terkunci->nama, $jumlahPenggantian);
             }
 
             $terkunci->delete();

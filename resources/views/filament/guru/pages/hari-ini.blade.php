@@ -44,7 +44,9 @@
                     <div class="keterangan">Bersama {{ $rekan($sekarang) }}</div>
                 @endif
                 <div class="keterangan">{{ $statusJurnal($sekarang) }}</div>
-                <a class="tombol" href="{{ $tautanJurnal($sekarang) }}" wire:navigate>{{ $sekarang->jurnal === null ? 'Isi presensi & jurnal' : 'Ubah jurnal' }}</a>
+                @if ($bisaDiisi($sekarang))
+                    <a class="tombol" href="{{ $tautanJurnal($sekarang) }}" wire:navigate>{{ $sekarang->jurnal === null ? 'Isi presensi & jurnal' : 'Ubah jurnal' }}</a>
+                @endif
             </div>
 
             @if ($lain !== [])
@@ -57,11 +59,20 @@
                             @if ($rekan($blok) !== '')
                                 <div class="keterangan">Bersama {{ $rekan($blok) }}</div>
                             @endif
-                            <div class="keterangan">{{ $statusJurnal($blok) }} · <a class="tautan" href="{{ $tautanJurnal($blok) }}" wire:navigate>{{ $blok->jurnal === null ? 'Isi jurnal' : 'Ubah jurnal' }}</a></div>
+                            <div class="keterangan">
+                                {{ $statusJurnal($blok) }}
+                                @if ($bisaDiisi($blok))
+                                    · <a class="tautan" href="{{ $tautanJurnal($blok) }}" wire:navigate>{{ $blok->jurnal === null ? 'Isi jurnal' : 'Ubah jurnal' }}</a>
+                                @endif
+                            </div>
                         </div>
                     @endforeach
                 </div>
             @endif
+        @endif
+
+        @if ($libur === null)
+            <a class="tautan" href="{{ $tautanTukar }}" wire:navigate>Mengajar di luar jadwal</a>
         @endif
     </div>
 </x-filament-panels::page>

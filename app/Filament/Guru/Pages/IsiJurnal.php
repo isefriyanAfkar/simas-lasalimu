@@ -12,6 +12,7 @@ use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PemrosesFoto;
 use App\Domains\Foundation\Services\WaktuSekolah;
+use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -31,6 +32,11 @@ use Livewire\Features\SupportFileUploads\WithFileUploads;
  * menulis apa pun sendiri. Pilihan kehadiran baru dikirim bersama request
  * berikutnya (tidak per ketukan); ringkasannya dihitung di browser
  * (isi-jurnal/skrip.blade.php).
+ *
+ * Mode tukar (dibuka dari Mengajar di luar jadwal dengan tukar, dari,
+ * sampai, dan asli di alamatnya): blok dibentuk PertemuanGuru::blokTukar,
+ * status selalu terlaksana, dan penyimpanan lewat
+ * JurnalMengajarService::tukar.
  *
  * Batas foto 15 MB (PemrosesFoto::MAKS_BYTE) berlaku dengan pesan yang sama
  * di tiga tempat: sebelum berkas dikirim (_startUpload membaca ukuran yang
@@ -55,6 +61,22 @@ class IsiJurnal extends Page
 
     #[Url]
     public string $blok = '';
+
+    /**
+     * Mode tukar (dari Mengajar di luar jadwal): kunci sasaran, jam ke- hari
+     * ini, dan jam asli ("tanggal|kunci blok"). Kosong untuk blok terjadwal.
+     */
+    #[Url]
+    public string $tukar = '';
+
+    #[Url]
+    public int $dari = 0;
+
+    #[Url]
+    public int $sampai = 0;
+
+    #[Url]
+    public string $asli = '';
 
     /**
      * Tanggal sekolah saat halaman dibuka. Penyimpanan sesudah 23.59 tetap
@@ -93,7 +115,7 @@ class IsiJurnal extends Page
      * kunci di alamat bukan blok guru ini. Request berikutnya tidak membaca
      * jadwal lagi, dan tautan foto tersimpan tetap sama.
      *
-     * @var array{}|array{label: string, jam: string, pukul: string, terlaksanaMulai: string, fotoTersimpan: string|null, peserta: list<array{id: int, nama: string, penanda: string|null}>}
+     * @var array{}|array{label: string, jam: string, pukul: string, terlaksanaMulai: string, fotoTersimpan: string|null, peserta: list<array{id: int, nama: string, penanda: string|null}>, asli: string|null}
      */
     #[Locked]
     public array $tampilan = [];
@@ -132,22 +154,27 @@ class IsiJurnal extends Page
             'terlaksanaMulai' => JurnalMengajarService::terlaksanaMulai($blok)->format('H.i'),
             'fotoTersimpan' => $jurnal?->foto_bukti === null ? null : Tautan::temporarySignedRoute('jurnal.foto', now()->addMinutes(30), ['pertemuanKelas' => $jurnal]),
             'peserta' => $peserta,
+            'asli' => $this->tukar === '' ? null : $this->labelAsli(),
         ];
     }
 
     public function simpan(): void
     {
         try {
-            app(JurnalMengajarService::class)->isi($this->pengguna(), [
-                'tanggal' => $this->tanggal,
-                'blok' => $this->blok,
-                'versi' => $this->versi,
-                'status' => $this->status,
-                'materi' => $this->materi,
-                'alasan' => $this->alasan,
-                'keterangan_alasan' => $this->keteranganAlasan,
-                'kehadiran' => $this->kehadiran,
-            ], $this->foto instanceof UploadedFile ? $this->foto : null);
+            if ($this->tukar !== '') {
+                [$asliTanggal, $asliBlok] = array_pad(explode('|', $this->asli, 2), 2, '');
+                app(JurnalMengajarService::class)->tukar($this->pengguna(), [
+                    'sasaran' => $this->tukar,
+                    'jam_mulai_ke' => $this->dari,
+                    'jam_selesai_ke' => $this->sampai,
+                    'asli_tanggal' => $asliTanggal,
+                    'asli_blok' => $asliBlok,
+                    'materi' => $this->materi,
+                    'kehadiran' => $this->kehadiran,
+                ], $this->foto instanceof UploadedFile ? $this->foto : null);
+            } else {
+                $this->simpanTerjadwal();
+            }
         } catch (PelanggaranAturanPresensi $exception) {
             Notification::make()->title($exception->getMessage())->danger()->send();
 
@@ -156,6 +183,41 @@ class IsiJurnal extends Page
 
         Notification::make()->title('Jurnal tersimpan.')->success()->send();
         $this->redirect(HariIni::getUrl(), navigate: true);
+    }
+
+    /**
+     * @throws PelanggaranAturanPresensi
+     * @throws ValidationException
+     */
+    private function simpanTerjadwal(): void
+    {
+        app(JurnalMengajarService::class)->isi($this->pengguna(), [
+            'tanggal' => $this->tanggal,
+            'blok' => $this->blok,
+            'versi' => $this->versi,
+            'status' => $this->status,
+            'materi' => $this->materi,
+            'alasan' => $this->alasan,
+            'keterangan_alasan' => $this->keteranganAlasan,
+            'kehadiran' => $this->kehadiran,
+        ], $this->foto instanceof UploadedFile ? $this->foto : null);
+    }
+
+    /**
+     * Jam asli mode tukar untuk kepala halaman ("Senin, 7 Desember 2026 ·
+     * Jam ke-3"), dari calon jam asli PertemuanGuru; null kalau bukan calon.
+     */
+    private function labelAsli(): ?string
+    {
+        $ptk = $this->pengguna()->ptk;
+
+        foreach ($ptk === null ? [] : app(PertemuanGuru::class)->calonJamAsli($ptk, $this->tukar) as $calon) {
+            if (MengajarDiLuarJadwal::kunciAsli($calon) === $this->asli) {
+                return CarbonImmutable::parse($calon->tanggal)->locale('id')->translatedFormat('l, j F Y').' · '.$calon->jam();
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -195,7 +257,7 @@ class IsiJurnal extends Page
 
     public function getHeading(): string
     {
-        return 'Isi jurnal';
+        return $this->tukar === '' ? 'Isi jurnal' : 'Mengajar di luar jadwal';
     }
 
     /**
@@ -224,6 +286,10 @@ class IsiJurnal extends Page
 
         if ($ptk === null || $this->tanggal === '') {
             return null;
+        }
+
+        if ($this->tukar !== '') {
+            return app(PertemuanGuru::class)->blokTukar($ptk, $this->tukar, $this->dari, $this->sampai);
         }
 
         foreach (app(PertemuanGuru::class)->pada($ptk, $this->tanggal)->blok as $blok) {

@@ -63,9 +63,9 @@ class JurnalMengajarServiceTest extends TestCase
 
         $this->assertSame([
             'semester_id' => $this->ganjil->id, 'tanggal' => '2026-12-07', 'jam_mulai_ke' => 1, 'jam_selesai_ke' => 2, 'mulai' => '07:00:00', 'selesai' => '08:30:00',
-            'rombel_id' => $this->xa->id, 'kelompok_mapel_pilihan_id' => null, 'mata_pelajaran_id' => $this->mtk->id,
+            'rombel_id' => $this->xa->id, 'kelompok_mapel_pilihan_id' => null, 'mata_pelajaran_id' => $this->mtk->id, 'jenis' => 'terjadwal',
             'status' => 'terlaksana', 'materi' => 'Persamaan kuadrat', 'ptk_id' => $this->hafida->id, 'penugasan_mengajar_id' => $this->penugasanDari($this->hafida)->id,
-            'diisi_oleh' => $this->hafida->user_id, 'diubah_oleh' => $this->hafida->user_id,
+            'diisi_oleh' => $this->hafida->user_id, 'diubah_oleh' => $this->hafida->user_id, 'ditukar_ke_id' => null, 'penggantian_guru_id' => null,
         ], $this->barisJurnal($jurnal));
         $this->assertSame([
             ['Andi', 'X-A', 'hadir', null],

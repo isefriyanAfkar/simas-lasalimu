@@ -4,6 +4,7 @@ declare(strict_types=1);
 use App\Domains\Foundation\Models\User;
 use App\Filament\Guru\Pages\HariIni;
 use App\Filament\Guru\Pages\IsiJurnal;
+use App\Filament\Guru\Pages\MengajarDiLuarJadwal;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\KelolaHariWajibPtk;
 use App\Filament\Pages\KelolaJadwalJamPelajaran;
@@ -23,6 +24,7 @@ use App\Filament\Resources\KartuPresensis\KartuPresensiResource;
 use App\Filament\Resources\KelompokMapelPilihans\KelompokMapelPilihanResource;
 use App\Filament\Resources\MataPelajarans\MataPelajaranResource;
 use App\Filament\Resources\PengecualianWaktuPresensis\PengecualianWaktuPresensiResource;
+use App\Filament\Resources\PenggantianGurus\PenggantianGuruResource;
 use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
 use App\Filament\Resources\PeriodeKhususes\PeriodeKhususResource;
 use App\Filament\Resources\PolaJams\PolaJamResource;
@@ -244,6 +246,7 @@ return [
             PengecualianWaktuPresensiResource::class,
             KartuPresensiResource::class,
             PresensiHarianResource::class,
+            PenggantianGuruResource::class,
         ],
     ],
 
@@ -278,6 +281,7 @@ return [
             // Panel guru: aksesnya dari data (User::canAccessPanel, Policy), bukan izin Shield.
             HariIni::class,
             IsiJurnal::class,
+            MengajarDiLuarJadwal::class,
         ],
     ],
 

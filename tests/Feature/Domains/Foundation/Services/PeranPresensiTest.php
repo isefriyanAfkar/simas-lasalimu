@@ -167,6 +167,7 @@ class PeranPresensiTest extends TestCase
             'Pindai:PresensiHarian',
             'ViewAny:PresensiHarian', 'View:PresensiHarian', 'Create:PresensiHarian', 'Update:PresensiHarian',
             'ViewAny:KartuPresensi', 'View:KartuPresensi', 'Create:KartuPresensi', 'Update:KartuPresensi',
+            'ViewAny:PenggantianGuru', 'Create:PenggantianGuru', 'Delete:PenggantianGuru',
         ], $petugas->getAllPermissions()->pluck('name')->all());
     }
 

@@ -229,9 +229,21 @@ class PeranDanIzinSeeder extends Seeder
     ];
 
     /**
-     * What a Petugas Presensi does: the kiosk (Pindai), daily attendance
-     * (manual entry is Create, a correction Update) and cards. The operator
-     * holds them too.
+     * Guru Pengganti: melihat, menunjuk (Create), dan membatalkan (Delete)
+     * penunjukan guru pengganti harian. Penunjukan tidak pernah diubah.
+     *
+     * @var list<string>
+     */
+    public const array PENGGANTIAN_GURU_PERMISSIONS = [
+        'ViewAny:PenggantianGuru',
+        'Create:PenggantianGuru',
+        'Delete:PenggantianGuru',
+    ];
+
+    /**
+     * Pekerjaan Petugas Presensi (piket): kios (Pindai), presensi harian
+     * (input manual adalah Create, koreksi Update), kartu, dan penunjukan
+     * guru pengganti. Operator juga memegangnya.
      *
      * @var list<string>
      */
@@ -245,6 +257,7 @@ class PeranDanIzinSeeder extends Seeder
         'View:KartuPresensi',
         'Create:KartuPresensi',
         'Update:KartuPresensi',
+        ...self::PENGGANTIAN_GURU_PERMISSIONS,
     ];
 
     /**

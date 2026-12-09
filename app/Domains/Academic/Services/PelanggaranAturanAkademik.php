@@ -289,6 +289,16 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} jurnal mengajar dan tidak bisa dihapus.");
     }
 
+    public static function kelompokDipakaiPenggantian(string $nama, int $jumlah): self
+    {
+        return new self("Kelompok {$nama} sudah dipakai oleh {$jumlah} penunjukan guru pengganti dan tidak bisa dihapus.");
+    }
+
+    public static function rombelDipakaiPenggantian(string $namaRombel, int $jumlah): self
+    {
+        return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} penunjukan guru pengganti dan tidak bisa dihapus.");
+    }
+
     public static function rombelDipakaiKehadiranKelas(string $namaRombel, int $jumlah): self
     {
         return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} catatan kehadiran di kelas dan tidak bisa dihapus.");

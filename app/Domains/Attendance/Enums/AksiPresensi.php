@@ -16,6 +16,9 @@ enum AksiPresensi: string
     case PresensiDikoreksi = 'presensi_dikoreksi';
     case AlpaOtomatisDihapus = 'alpa_otomatis_dihapus';
     case HariTertutupDibuka = 'hari_tertutup_dibuka';
+    case GuruPenggantiDitunjuk = 'guru_pengganti_ditunjuk';
+    case GuruPenggantiDibatalkan = 'guru_pengganti_dibatalkan';
+    case JamDitukar = 'jam_ditukar';
 
     public function label(): string
     {
@@ -28,6 +31,9 @@ enum AksiPresensi: string
             self::PresensiDikoreksi => 'Presensi dikoreksi',
             self::AlpaOtomatisDihapus => 'Alpa otomatis dihapus',
             self::HariTertutupDibuka => 'Hari tertutup dibuka tanpa alpa otomatis',
+            self::GuruPenggantiDitunjuk => 'Guru pengganti ditunjuk',
+            self::GuruPenggantiDibatalkan => 'Penunjukan guru pengganti dibatalkan',
+            self::JamDitukar => 'Jam mengajar ditukar',
         };
     }
 }

@@ -8,6 +8,7 @@ use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Attendance\Enums\AlasanTidakTerlaksana;
+use App\Domains\Attendance\Enums\JenisPertemuan;
 use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Policies\PertemuanKelasPolicy;
 use App\Domains\People\Models\Ptk;
@@ -46,11 +47,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $penugasan_mengajar_id
  * @property int|null $diisi_oleh
  * @property int|null $diubah_oleh
+ * @property JenisPertemuan $jenis
+ * @property int|null $ditukar_ke_id
+ * @property int|null $penggantian_guru_id
+ * @property PertemuanKelas|null $ditukarKe
+ * @property PenggantianGuru|null $penggantianGuru
  * @property Ptk $ptk
  * @property Collection<int, KehadiranKelas> $kehadiran
  */
 #[Table('pertemuan_kelas')]
-#[Fillable(['semester_id', 'tanggal', 'jam_mulai_ke', 'jam_selesai_ke', 'mulai', 'selesai', 'rombel_id', 'kelompok_mapel_pilihan_id', 'mata_pelajaran_id', 'status', 'alasan', 'keterangan_alasan', 'materi', 'foto_bukti', 'ptk_id', 'penugasan_mengajar_id', 'diisi_oleh', 'diubah_oleh'])]
+#[Fillable(['semester_id', 'tanggal', 'jam_mulai_ke', 'jam_selesai_ke', 'mulai', 'selesai', 'rombel_id', 'kelompok_mapel_pilihan_id', 'mata_pelajaran_id', 'jenis', 'status', 'alasan', 'keterangan_alasan', 'materi', 'foto_bukti', 'ptk_id', 'penugasan_mengajar_id', 'diisi_oleh', 'diubah_oleh', 'ditukar_ke_id', 'penggantian_guru_id'])]
 #[UseFactory(PertemuanKelasFactory::class)]
 #[UsePolicy(PertemuanKelasPolicy::class)]
 class PertemuanKelas extends Model
@@ -107,6 +113,24 @@ class PertemuanKelas extends Model
     }
 
     /**
+     * Jurnal tukar yang menggantikan jam asli ini (status ditukar).
+     *
+     * @return BelongsTo<PertemuanKelas, $this>
+     */
+    public function ditukarKe(): BelongsTo
+    {
+        return $this->belongsTo(PertemuanKelas::class, 'ditukar_ke_id');
+    }
+
+    /**
+     * @return BelongsTo<PenggantianGuru, $this>
+     */
+    public function penggantianGuru(): BelongsTo
+    {
+        return $this->belongsTo(PenggantianGuru::class);
+    }
+
+    /**
      * @return HasMany<KehadiranKelas, $this>
      */
     public function kehadiran(): HasMany
@@ -123,6 +147,7 @@ class PertemuanKelas extends Model
             'tanggal' => 'date',
             'jam_mulai_ke' => 'integer',
             'jam_selesai_ke' => 'integer',
+            'jenis' => JenisPertemuan::class,
             'status' => StatusPertemuan::class,
             'alasan' => AlasanTidakTerlaksana::class,
         ];

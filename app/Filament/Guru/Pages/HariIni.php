@@ -2,6 +2,7 @@
 
 namespace App\Filament\Guru\Pages;
 
+use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Services\BlokPertemuan;
 use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Foundation\Models\User;
@@ -18,7 +19,10 @@ use Filament\Support\Icons\Heroicon;
  * Halaman awal panel guru: jam mengajar guru yang masuk pada hari ini
  * (PertemuanGuru), dengan blok yang sedang berlangsung atau berikutnya di
  * kartu "Sekarang" dan blok lain di bawahnya. Setiap blok menyebut apakah
- * jurnalnya sudah diisi dan menautkan ke Isi jurnal. Hanya membaca.
+ * jurnalnya sudah diisi dan menautkan ke Isi jurnal, kecuali blok yang
+ * diserahkan kepada guru pengganti atau sudah ditukar. Blok yang guru ini
+ * gantikan dan blok di luar jadwal disebut begitu. Tautan Mengajar di luar
+ * jadwal membuka tukar jam. Hanya membaca.
  */
 class HariIni extends Page
 {
@@ -57,12 +61,43 @@ class HariIni extends Page
             'keadaanSekarang' => $sekarang === null ? null : $this->keadaan($sekarang),
             'lain' => array_values(array_filter($hari->blok, fn (BlokPertemuan $blok): bool => $blok !== $sekarang)),
             'tautanJurnal' => fn (BlokPertemuan $blok): string => IsiJurnal::getUrl(['blok' => $blok->kunci()]),
-            'statusJurnal' => fn (BlokPertemuan $blok): string => $blok->jurnal === null ? 'Belum diisi' : 'Sudah diisi · '.$blok->jurnal->status->label(),
+            'bisaDiisi' => fn (BlokPertemuan $blok): bool => ! $blok->digantikanBagi($ptk) && $blok->jurnal?->status !== StatusPertemuan::Ditukar,
+            'statusJurnal' => fn (BlokPertemuan $blok): string => $this->statusJurnal($blok, $ptk),
+            'tautanTukar' => MengajarDiLuarJadwal::getUrl(),
             'rekan' => fn (BlokPertemuan $blok): string => implode(', ', array_map(
                 fn (Ptk $guru): string => $guru->nama_lengkap,
                 array_filter($blok->guru, fn (Ptk $guru): bool => $guru->getKey() !== $ptk->getKey()),
             )),
         ];
+    }
+
+    /**
+     * Keadaan jurnal blok bagi guru ini, misalnya "Belum diisi",
+     * "Digantikan oleh Sari", "Menggantikan Hafida · Belum diisi", "Di luar
+     * jadwal · Sudah diisi · Terlaksana", atau "Ditukar ke Senin, 7
+     * Desember 2026 jam ke-6".
+     */
+    private function statusJurnal(BlokPertemuan $blok, Ptk $ptk): string
+    {
+        if ($blok->digantikanBagi($ptk)) {
+            return 'Digantikan oleh '.$blok->penggantian?->ptkPengganti->nama_lengkap;
+        }
+
+        $jurnal = $blok->jurnal;
+
+        if ($jurnal?->status === StatusPertemuan::Ditukar) {
+            $ke = $jurnal->ditukarKe;
+
+            return $ke === null ? 'Ditukar' : 'Ditukar ke '.$ke->tanggal->locale('id')->translatedFormat('l, j F Y').' jam ke-'.$ke->jam_mulai_ke;
+        }
+
+        $keadaan = $jurnal === null ? 'Belum diisi' : 'Sudah diisi · '.$jurnal->status->label();
+
+        return match (true) {
+            $blok->menggantikanBagi($ptk) => 'Menggantikan '.$blok->penggantian?->ptkAsal->nama_lengkap.' · '.$keadaan,
+            $blok->diLuarJadwal() => 'Di luar jadwal · '.$keadaan,
+            default => $keadaan,
+        };
     }
 
     /**

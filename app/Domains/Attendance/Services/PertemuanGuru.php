@@ -2,7 +2,10 @@
 
 namespace App\Domains\Attendance\Services;
 
+use App\Domains\Academic\Enums\JenisSlotJam;
 use App\Domains\Academic\Enums\SumberJamPelajaran;
+use App\Domains\Academic\Models\KelompokMapelPilihan;
+use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Services\JadwalPelajaran;
@@ -10,14 +13,21 @@ use App\Domains\Academic\Services\JamPelajaran;
 use App\Domains\Academic\Services\KejadianPelajaran;
 use App\Domains\Academic\Services\PenugasanGuru;
 use App\Domains\Academic\Services\RombelSiswa;
+use App\Domains\Academic\Services\SlotJamPelajaran;
+use App\Domains\Attendance\Enums\JenisPertemuan;
 use App\Domains\Attendance\Enums\PenandaKehadiran;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
+use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Models\PenggantianGuru;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Foundation\Services\WaktuSekolah;
+use App\Domains\People\Enums\JenisPtk;
+use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 
@@ -48,6 +58,12 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  */
 class PertemuanGuru
 {
+    /**
+     * Jam asli yang ditukar paling jauh sekian hari sebelum atau sesudah
+     * hari ini.
+     */
+    public const int BATAS_HARI_TUKAR = 6;
+
     public function __construct(
         private JadwalPelajaran $jadwalPelajaran,
         private JamPelajaran $jamPelajaran,
@@ -65,12 +81,24 @@ class PertemuanGuru
     public function pada(Ptk $ptk, string $tanggal): HariMengajar
     {
         $hari = $this->jamPelajaran->untuk($tanggal);
-        $blok = array_values(array_filter(
-            $this->blok($this->jadwalPelajaran->untuk($tanggal)),
-            fn (BlokPertemuan $satu): bool => in_array($ptk->getKey(), array_map(fn (Ptk $guru): mixed => $guru->getKey(), $satu->guru), true),
-        ));
+        $penggantian = $this->penggantian($tanggal);
+        $id = (int) $ptk->getKey();
+        $blok = [];
+
+        foreach ($this->blok($this->jadwalPelajaran->untuk($tanggal)) as $satu) {
+            $ganti = $penggantian[$satu->kunci()] ?? null;
+
+            if (self::diajar($satu, $id) || ($ganti !== null && (int) $ganti->ptk_pengganti_id === $id)) {
+                $blok[] = $satu->denganPenggantian($ganti);
+            }
+        }
+
         $jurnal = $this->jurnal($tanggal, $blok);
-        $blok = array_map(fn (BlokPertemuan $satu): BlokPertemuan => $satu->denganJurnal($jurnal[$satu->kunci()] ?? null), $blok);
+        $blok = [
+            ...array_map(fn (BlokPertemuan $satu): BlokPertemuan => $satu->denganJurnal($jurnal[$satu->kunci()] ?? null), $blok),
+            ...$this->blokDiLuarJadwal($ptk, $tanggal),
+        ];
+        usort($blok, fn (BlokPertemuan $a, BlokPertemuan $b): int => [$a->jamMulaiKe, $a->label()] <=> [$b->jamMulaiKe, $b->label()]);
 
         return new HariMengajar(
             $tanggal,
@@ -78,6 +106,295 @@ class PertemuanGuru
             $blok,
             $tanggal === $this->waktuSekolah->hariIni() ? $this->sekarang($blok) : null,
         );
+    }
+
+    /**
+     * Guru yang punya blok terjadwal pada tanggal itu, urut nama, untuk
+     * memilih guru yang berhalangan.
+     *
+     * @return list<Ptk>
+     */
+    public function guruBerjadwal(string $tanggal): array
+    {
+        $guru = [];
+
+        foreach ($this->blok($this->jadwalPelajaran->untuk($tanggal)) as $blok) {
+            foreach ($blok->guru as $satu) {
+                $guru[(int) $satu->getKey()] = $satu;
+            }
+        }
+
+        return self::urutNama(array_values($guru));
+    }
+
+    /**
+     * Blok terjadwal $asal pada tanggal itu yang masih bisa diserahkan
+     * kepada guru pengganti: belum berjurnal, belum punya pengganti, dan
+     * bukan blok yang $asal sendiri gantikan.
+     *
+     * @return list<BlokPertemuan>
+     */
+    public function blokBisaDigantikan(Ptk $asal, string $tanggal): array
+    {
+        return array_values(array_filter(
+            $this->pada($asal, $tanggal)->blok,
+            fn (BlokPertemuan $blok): bool => $blok->jurnal === null && $blok->penggantian === null,
+        ));
+    }
+
+    /**
+     * Guru yang boleh ditunjuk menggantikan blok ini, urut nama: guru
+     * aktif yang bukan guru blok itu dan tidak sedang mengajar di jam itu
+     * (guruSibuk).
+     *
+     * @return list<Ptk>
+     */
+    public function calonPengganti(BlokPertemuan $blok): array
+    {
+        $tidakBoleh = [
+            ...array_map(fn (Ptk $guru): int => (int) $guru->getKey(), $blok->guru),
+            ...$this->guruSibuk($blok->tanggal, $blok->jamMulaiKe, $blok->jamSelesaiKe),
+        ];
+
+        return self::urutNama(Ptk::query()
+            ->with('user')
+            ->where('jenis_ptk', JenisPtk::Guru)
+            ->where('status', StatusPtk::Aktif)
+            ->whereKeyNot($tidakBoleh)
+            ->get()
+            ->all());
+    }
+
+    /**
+     * Id guru yang mengajar pada tanggal itu di salah satu jam ke-
+     * $jamMulaiKe sampai $jamSelesaiKe: menurut roster, sebagai guru
+     * pengganti, atau di luar jadwal (jurnal tukar).
+     *
+     * @return list<int>
+     */
+    public function guruSibuk(string $tanggal, int $jamMulaiKe, int $jamSelesaiKe): array
+    {
+        $id = [];
+
+        foreach ($this->jadwalPelajaran->untuk($tanggal) as $kejadian) {
+            if ($kejadian->ptk !== null && $kejadian->jamKe >= $jamMulaiKe && $kejadian->jamKe <= $jamSelesaiKe) {
+                $id[] = (int) $kejadian->ptk->getKey();
+            }
+        }
+
+        $bertumpang = fn (Builder $query): Builder => $query->where('tanggal', $tanggal)->where('jam_mulai_ke', '<=', $jamSelesaiKe)->where('jam_selesai_ke', '>=', $jamMulaiKe);
+        $id = [
+            ...$id,
+            ...PenggantianGuru::query()->tap($bertumpang)->pluck('ptk_pengganti_id')->map(fn (mixed $satu): int => (int) $satu)->all(),
+            ...PertemuanKelas::query()->tap($bertumpang)->where('jenis', JenisPertemuan::Tukar)->pluck('ptk_id')->map(fn (mixed $satu): int => (int) $satu)->all(),
+        ];
+
+        return array_values(array_unique($id));
+    }
+
+    /**
+     * Kelas yang boleh dipilih guru untuk mengajar di luar jadwal: rombel
+     * dan mapel penugasannya, lalu kelompoknya, di semester aktif, sebagai
+     * kunci sasaran ("r12-m5" atau "k4") => label.
+     *
+     * @return array<string, string>
+     */
+    public function pilihanSasaranTukar(Ptk $ptk): array
+    {
+        $pilihan = [];
+
+        foreach ($this->penugasanGuru->penugasanSemesterAktif($ptk) as $penugasan) {
+            $pilihan['r'.$penugasan->rombel_id.'-m'.$penugasan->mata_pelajaran_id] = "{$penugasan->rombel->nama} · {$penugasan->mataPelajaran->nama}";
+        }
+
+        foreach ($this->penugasanGuru->kelompokSemesterAktif($ptk) as $kelompok) {
+            $pilihan['k'.$kelompok->getKey()] = "Kelompok {$kelompok->nama} · {$kelompok->mataPelajaran->nama}";
+        }
+
+        return $pilihan;
+    }
+
+    /**
+     * Jam pelajaran hari ini yang bisa dipakai guru ini untuk mengajar di
+     * luar jadwal: jam ke- yang tidak bertabrakan dengan bloknya yang lain
+     * (blok yang ia serahkan kepada pengganti tidak dihitung), sebagai
+     * jam ke- => "Jam ke-4 · 09.15–10.00".
+     *
+     * @return array<int, string>
+     */
+    public function pilihanJamTukar(Ptk $ptk): array
+    {
+        $hari = $this->jamPelajaran->hariIni();
+        $terpakai = array_filter($this->pada($ptk, $hari->tanggal)->blok, fn (BlokPertemuan $blok): bool => ! $blok->digantikanBagi($ptk));
+        $pilihan = [];
+
+        foreach ($hari->slot as $slot) {
+            if ($slot->jenis !== JenisSlotJam::Pelajaran || $slot->jamKe === null) {
+                continue;
+            }
+
+            foreach ($terpakai as $blok) {
+                if ($blok->jamMulaiKe <= $slot->jamKe && $slot->jamKe <= $blok->jamSelesaiKe) {
+                    continue 2;
+                }
+            }
+
+            $pilihan[$slot->jamKe] = 'Jam ke-'.$slot->jamKe.' · '.str_replace(':', '.', $slot->mulai).'–'.str_replace(':', '.', $slot->selesai);
+        }
+
+        return $pilihan;
+    }
+
+    /**
+     * Jam asli yang boleh ditukar ke hari ini untuk sasaran itu: blok
+     * terjadwal guru ini (tidak sedang digantikan) paling jauh
+     * BATAS_HARI_TUKAR hari sebelum atau sesudah hari ini, yang belum
+     * punya jurnal atau jurnalnya tidak terlaksana. Urut tanggal lalu jam.
+     *
+     * @return list<BlokPertemuan>
+     */
+    public function calonJamAsli(Ptk $ptk, string $sasaran): array
+    {
+        $hariIni = CarbonImmutable::parse($this->waktuSekolah->hariIni());
+        $calon = [];
+
+        foreach ($this->jamPelajaran->antara($hariIni->subDays(self::BATAS_HARI_TUKAR)->toDateString(), $hariIni->addDays(self::BATAS_HARI_TUKAR)->toDateString()) as $hari) {
+            if (! $hari->adaPelajaran()) {
+                continue;
+            }
+
+            foreach ($this->pada($ptk, $hari->tanggal)->blok as $blok) {
+                if (self::sasaranBlok($blok) === $sasaran && self::bolehJadiJamAsli($blok, $ptk)) {
+                    $calon[] = $blok;
+                }
+            }
+        }
+
+        return $calon;
+    }
+
+    /**
+     * Jam asli bisa ditukar: blok terjadwal yang diajar guru ini sendiri
+     * dan jurnalnya belum ada atau tidak terlaksana.
+     */
+    public static function bolehJadiJamAsli(BlokPertemuan $blok, Ptk $ptk): bool
+    {
+        return ! $blok->diLuarJadwal()
+            && self::diajar($blok, (int) $ptk->getKey())
+            && ! $blok->digantikanBagi($ptk)
+            && ($blok->jurnal === null || $blok->jurnal->status === StatusPertemuan::TidakTerlaksana);
+    }
+
+    /**
+     * Kunci sasaran blok: "r12-m5" atau "k4" (kunci blok tanpa jam ke-).
+     */
+    public static function sasaranBlok(BlokPertemuan $blok): string
+    {
+        return $blok->kelompok !== null ? 'k'.$blok->kelompok->getKey() : 'r'.$blok->rombel?->getKey().'-m'.$blok->mataPelajaran->getKey();
+    }
+
+    /**
+     * Blok mengajar di luar jadwal hari ini untuk sasaran guru ini
+     * (pilihanSasaranTukar) di jam ke- $jamMulaiKe sampai $jamSelesaiKe,
+     * atau null kalau sasarannya bukan miliknya atau jam itu bukan jam
+     * pelajaran berurutan hari ini. Bentrokan tidak diperiksa di sini.
+     */
+    public function blokTukar(Ptk $ptk, string $sasaran, int $jamMulaiKe, int $jamSelesaiKe): ?BlokPertemuan
+    {
+        $hari = $this->jamPelajaran->hariIni();
+        $slot = array_values(array_filter($hari->slot, fn (SlotJamPelajaran $satu): bool => $satu->jenis === JenisSlotJam::Pelajaran && $satu->jamKe >= $jamMulaiKe && $satu->jamKe <= $jamSelesaiKe));
+
+        if ($jamMulaiKe > $jamSelesaiKe || count($slot) !== $jamSelesaiKe - $jamMulaiKe + 1) {
+            return null;
+        }
+
+        $penugasan = $this->penugasanGuru->penugasanSemesterAktif($ptk)->first(fn (PenugasanMengajar $satu): bool => 'r'.$satu->rombel_id.'-m'.$satu->mata_pelajaran_id === $sasaran);
+        $kelompok = $this->penugasanGuru->kelompokSemesterAktif($ptk)->first(fn (KelompokMapelPilihan $satu): bool => 'k'.$satu->getKey() === $sasaran);
+
+        if ($penugasan === null && $kelompok === null) {
+            return null;
+        }
+
+        $pertama = $slot[0];
+        $terakhir = $slot[count($slot) - 1];
+
+        return new BlokPertemuan(
+            tanggal: $hari->tanggal,
+            jamMulaiKe: $jamMulaiKe,
+            jamSelesaiKe: $jamSelesaiKe,
+            mulai: $pertama->mulai,
+            selesai: $terakhir->selesai,
+            mulaiPada: $pertama->mulaiPada,
+            selesaiPada: $terakhir->selesaiPada,
+            mataPelajaran: $kelompok !== null ? $kelompok->mataPelajaran : $penugasan->mataPelajaran,
+            rombel: $kelompok !== null ? null : $penugasan->rombel,
+            kelompok: $kelompok,
+            guru: [$ptk],
+            penugasan: $penugasan !== null ? [$penugasan] : [],
+        );
+    }
+
+    /**
+     * Jurnal tukar guru ini pada tanggal itu sebagai blok, masing-masing
+     * dengan jurnalnya.
+     *
+     * @return list<BlokPertemuan>
+     */
+    private function blokDiLuarJadwal(Ptk $ptk, string $tanggal): array
+    {
+        return PertemuanKelas::query()
+            ->with(['rombel', 'kelompokMapelPilihan', 'mataPelajaran', 'penugasanMengajar'])
+            ->where('tanggal', $tanggal)
+            ->where('jenis', JenisPertemuan::Tukar)
+            ->where('ptk_id', $ptk->getKey())
+            ->get()
+            ->map(fn (PertemuanKelas $jurnal): BlokPertemuan => new BlokPertemuan(
+                tanggal: $tanggal,
+                jamMulaiKe: $jurnal->jam_mulai_ke,
+                jamSelesaiKe: $jurnal->jam_selesai_ke,
+                mulai: substr($jurnal->mulai, 0, 5),
+                selesai: substr($jurnal->selesai, 0, 5),
+                mulaiPada: $this->waktuSekolah->pada($tanggal, $jurnal->mulai),
+                selesaiPada: $this->waktuSekolah->pada($tanggal, $jurnal->selesai),
+                mataPelajaran: $jurnal->mataPelajaran,
+                rombel: $jurnal->rombel,
+                kelompok: $jurnal->kelompokMapelPilihan,
+                guru: [$ptk],
+                penugasan: $jurnal->penugasanMengajar !== null ? [$jurnal->penugasanMengajar] : [],
+                jurnal: $jurnal,
+            ))
+            ->all();
+    }
+
+    /**
+     * Penunjukan pengganti tanggal itu, per kunci blok.
+     *
+     * @return array<string, PenggantianGuru>
+     */
+    private function penggantian(string $tanggal): array
+    {
+        return PenggantianGuru::query()
+            ->with(['ptkAsal.user', 'ptkPengganti.user'])
+            ->where('tanggal', $tanggal)
+            ->get()
+            ->mapWithKeys(fn (PenggantianGuru $satu): array => [($satu->kelompok_mapel_pilihan_id !== null ? 'k'.$satu->kelompok_mapel_pilihan_id : 'r'.$satu->rombel_id.'-m'.$satu->mata_pelajaran_id).'-j'.$satu->jam_mulai_ke => $satu])
+            ->all();
+    }
+
+    private static function diajar(BlokPertemuan $blok, int $ptkId): bool
+    {
+        return in_array($ptkId, array_map(fn (Ptk $guru): int => (int) $guru->getKey(), $blok->guru), true);
+    }
+
+    /**
+     * @param  list<Ptk>  $guru
+     * @return list<Ptk>
+     */
+    private static function urutNama(array $guru): array
+    {
+        usort($guru, fn (Ptk $a, Ptk $b): int => strcasecmp($a->user->name, $b->user->name));
+
+        return $guru;
     }
 
     /**
@@ -187,6 +504,7 @@ class PertemuanGuru
         $kelompokId = array_values(array_filter(array_map(fn (BlokPertemuan $satu): mixed => $satu->kelompok?->getKey(), $blok)));
 
         return PertemuanKelas::query()
+            ->with('ditukarKe')
             ->where('tanggal', $tanggal)
             ->where(fn (Builder $query): Builder => $query->whereIn('rombel_id', $rombelId)->orWhereIn('kelompok_mapel_pilihan_id', $kelompokId))
             ->get()

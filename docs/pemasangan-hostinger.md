@@ -116,12 +116,13 @@ PHP Options), pastikan:
 | `upload_max_filesize` | `16M` |
 | `post_max_size` | `20M` |
 | `memory_limit` | `512M` (GD membuka foto 40 megapiksel di memori) |
+| `max_execution_time` | `30` detik (atau `0`, tanpa batas) |
 
 Nilai untuk web dibaca di hPanel. Nilai untuk PHP baris perintah bisa
 dicek dengan perintah berikut, tetapi angkanya bisa berbeda dari web:
 
 ```bash
-/opt/alt/php84/usr/bin/php -i | grep -E "^(upload_max_filesize|post_max_size|memory_limit) "
+/opt/alt/php84/usr/bin/php -i | grep -E "^(upload_max_filesize|post_max_size|memory_limit|max_execution_time) "
 ```
 
 Kalau batas PHP lebih kecil, foto di bawah 15 MB bisa ditolak dengan pesan

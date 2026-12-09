@@ -5,10 +5,13 @@ namespace App\Domains\Attendance\Services;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Semester;
+use App\Domains\Attendance\Enums\AksiPresensi;
 use App\Domains\Attendance\Enums\AlasanTidakTerlaksana;
+use App\Domains\Attendance\Enums\JenisPertemuan;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
 use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Models\KehadiranKelas;
+use App\Domains\Attendance\Models\PenggantianGuru;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\FotoTidakSah;
@@ -55,7 +58,13 @@ use Throwable;
  *   keterangan); materi, foto, dan kehadiran dibuang;
  * - jam, mapel, dan sasaran disalin dari blok saat jurnal dibuat. ptk_id
  *   dan penugasan_mengajar_id adalah pengisi terakhir; diisi_oleh tetap
- *   akun yang pertama mengisi, diubah_oleh akun terakhir.
+ *   akun yang pertama mengisi, diubah_oleh akun terakhir;
+ * - blok yang diserahkan kepada guru pengganti (tunjukPengganti) tidak bisa
+ *   diisi guru asalnya; penggantinya mengisi tanpa penugasan, dengan
+ *   penggantian_guru_id. Rekan team teaching guru asal tetap bisa mengisi;
+ * - tukar jam (tukar) menyimpan jurnal di luar jadwal hari ini (jenis
+ *   tukar, selalu terlaksana) dan jam aslinya berstatus ditukar, yang tidak
+ *   bisa diisi lagi.
  *
  * Foto diproses PemrosesFoto (tegak, dikecilkan, tanpa metadata) sebelum
  * transaksi, disimpan di FOTO_FOLDER pada disk privat FOTO_DISK, dan
@@ -63,9 +72,11 @@ use Throwable;
  * dihapus sesudah transaksi selesai, dan hanya di dalam FOTO_FOLDER.
  *
  * Urutan kunci: semester (bersama), penugasan blok atau kelompoknya
- * (bersama), baris pertemuan_kelas blok itu (eksklusif, ditambah indeks
- * unik yang menjadi galat field lewat KeunikanDatabase), lalu baris
- * kehadiran_kelas-nya (eksklusif). Siswa, rombel, anggota, dan
+ * (bersama), penunjukan pengganti blok itu (bersama, hanya kalau pengisinya
+ * pengganti), baris pertemuan_kelas blok itu (eksklusif, ditambah indeks
+ * unik yang menjadi galat field lewat KeunikanDatabase), baris
+ * kehadiran_kelas-nya (eksklusif), lalu pada tukar jam baris
+ * pertemuan_kelas jam aslinya (eksklusif). Siswa, rombel, anggota, dan
  * presensi_harian hanya dibaca tanpa kunci. Modul ini tidak mengambil
  * kunci identitas dan tidak pernah menulis presensi_harian.
  */
@@ -93,6 +104,16 @@ class JurnalMengajarService
         'pertemuan_kelas_unik_kelompok' => ['blok', self::PESAN_BERSAMAAN],
     ];
 
+    private const string PESAN_SUDAH_ADA_PENGGANTI = 'Jam ini sudah punya guru pengganti.';
+
+    /**
+     * @var array<string, array{string, string}>
+     */
+    private const array INDEKS_UNIK_PENGGANTIAN = [
+        'penggantian_guru_unik_rombel' => ['blok', self::PESAN_SUDAH_ADA_PENGGANTI],
+        'penggantian_guru_unik_kelompok' => ['blok', self::PESAN_SUDAH_ADA_PENGGANTI],
+    ];
+
     public function __construct(
         private PertemuanGuru $pertemuanGuru,
         private WaktuSekolah $waktuSekolah,
@@ -114,10 +135,220 @@ class JurnalMengajarService
         }
 
         $blok = $this->blokGuru($guru, $data);
+
+        if ($blok->digantikanBagi($guru)) {
+            throw PelanggaranAturanPresensi::diserahkanKePengganti($blok->penggantian?->ptkPengganti->nama_lengkap ?? '');
+        }
+
         $valid = $this->validasi($data);
         $status = StatusPertemuan::from($valid['status']);
-        $versi = is_string($data['versi'] ?? null) ? $data['versi'] : null;
 
+        if ($blok->diLuarJadwal() && $status !== StatusPertemuan::Terlaksana) {
+            throw ValidationException::withMessages(['status' => 'Pertemuan di luar jadwal hanya bisa disimpan terlaksana.']);
+        }
+
+        return $this->simpan($pelaku, $guru, $blok, $status, $valid, is_string($data['versi'] ?? null) ? $data['versi'] : null, $foto, null);
+    }
+
+    /**
+     * Mengajar di luar jadwal hari ini sebagai ganti satu jam asli
+     * (tukar jam). Sasaran dipilih dari kelas guru sendiri
+     * (PertemuanGuru::pilihanSasaranTukar), jam ke- dari jam pelajaran hari
+     * ini dan tidak boleh bertabrakan dengan blok guru itu yang lain. Jam
+     * asli adalah blok terjadwal guru itu untuk sasaran yang sama, paling
+     * jauh PertemuanGuru::BATAS_HARI_TUKAR hari dari hari ini, yang belum
+     * terlaksana atau ditukar (PertemuanGuru::bolehJadiJamAsli).
+     *
+     * Satu transaksi menyimpan jurnal hari ini (jenis tukar, selalu
+     * terlaksana, dengan aturan isi() yang sama: materi, foto, kehadiran,
+     * dan batas 15 menit) dan jam asli berstatus ditukar dengan
+     * ditukar_ke_id ke jurnal itu. Jurnal tidak terlaksana di jam asli
+     * berubah menjadi ditukar; alasannya dibuang. Dicatat di log aktivitas.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws PelanggaranAturanPresensi
+     * @throws ValidationException
+     */
+    public function tukar(User $pelaku, array $data, ?UploadedFile $foto): PertemuanKelas
+    {
+        $guru = $pelaku->ptk;
+
+        if (! $pelaku->status_aktif || $guru === null || ! $guru->adalahGuruAktif()) {
+            throw PelanggaranAturanPresensi::bukanGuruAktif();
+        }
+
+        $sasaran = is_string($data['sasaran'] ?? null) ? $data['sasaran'] : '';
+
+        if (! array_key_exists($sasaran, $this->pertemuanGuru->pilihanSasaranTukar($guru))) {
+            throw ValidationException::withMessages(['sasaran' => 'Pilih kelas yang Anda ajar.']);
+        }
+
+        $blok = $this->pertemuanGuru->blokTukar($guru, $sasaran, (int) ($data['jam_mulai_ke'] ?? 0), (int) ($data['jam_selesai_ke'] ?? 0));
+
+        if ($blok === null) {
+            throw ValidationException::withMessages(['jam_mulai_ke' => 'Pilih jam pelajaran hari ini.']);
+        }
+
+        foreach ($this->pertemuanGuru->pada($guru, $blok->tanggal)->blok as $lain) {
+            if (! $lain->digantikanBagi($guru) && $lain->jamMulaiKe <= $blok->jamSelesaiKe && $lain->jamSelesaiKe >= $blok->jamMulaiKe) {
+                throw ValidationException::withMessages(['jam_mulai_ke' => 'Jam itu bertabrakan dengan jam mengajar Anda yang lain.']);
+            }
+        }
+
+        $asli = $this->jamAsli($guru, $sasaran, $data);
+        $valid = $this->validasi(['status' => StatusPertemuan::Terlaksana->value, ...array_intersect_key($data, ['materi' => true, 'kehadiran' => true])]);
+
+        return $this->simpan($pelaku, $guru, $blok, StatusPertemuan::Terlaksana, $valid, null, $foto, $asli);
+    }
+
+    /**
+     * Menunjuk guru pengganti untuk satu blok terjadwal guru yang
+     * berhalangan, hari ini atau sesudahnya. Blok dikenali dari guru asal,
+     * tanggal, dan kuncinya (PertemuanGuru::pada); blok yang sudah punya
+     * pengganti atau jurnal ditolak. Pengganti harus guru aktif selain guru
+     * asal yang tidak sedang mengajar di jam itu (guru blok itu sendiri,
+     * PertemuanGuru::guruSibuk). Alasan dari daftar AlasanTidakTerlaksana
+     * (lainnya dengan keterangan). Dicatat di log aktivitas.
+     *
+     * Urutan kunci: semester dan penugasan atau kelompok blok (bersama),
+     * lalu baris pertemuan_kelas blok itu (eksklusif), lalu baris baru
+     * penggantian_guru (indeks unik per blok menjadi galat field blok).
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws ValidationException
+     */
+    public function tunjukPengganti(User $pelaku, array $data): PenggantianGuru
+    {
+        /** @var array{tanggal: string, alasan: string, keterangan_alasan?: string|null} $valid */
+        $valid = Validator::make($data, [
+            'tanggal' => ['required', 'date_format:Y-m-d'],
+            'alasan' => ['required', Rule::enum(AlasanTidakTerlaksana::class)],
+            'keterangan_alasan' => ['nullable', 'required_if:alasan,'.AlasanTidakTerlaksana::Lainnya->value, 'string', 'max:500'],
+        ], [
+            'tanggal.required' => 'Pilih tanggal.',
+            'tanggal.date_format' => 'Pilih tanggal.',
+            'alasan.required' => 'Pilih alasan guru berhalangan.',
+            'alasan.enum' => 'Pilih alasan guru berhalangan.',
+            'keterangan_alasan.required_if' => 'Tulis keterangan alasannya.',
+            'keterangan_alasan.max' => 'Keterangan paling banyak 500 karakter.',
+        ])->validate();
+
+        if ($valid['tanggal'] < $this->waktuSekolah->hariIni()) {
+            throw ValidationException::withMessages(['tanggal' => 'Guru pengganti hanya bisa ditunjuk untuk hari ini atau sesudahnya.']);
+        }
+
+        $asal = Ptk::query()->find($data['ptk_asal_id'] ?? null);
+        $blok = null;
+
+        foreach ($asal === null ? [] : $this->pertemuanGuru->pada($asal, $valid['tanggal'])->blok as $satu) {
+            if ($satu->kunci() === ($data['blok'] ?? null) && ! $satu->diLuarJadwal() && ! $satu->menggantikanBagi($asal)) {
+                $blok = $satu;
+            }
+        }
+
+        if ($asal === null || $blok === null) {
+            throw ValidationException::withMessages(['blok' => 'Pilih jam mengajar guru yang berhalangan.']);
+        }
+
+        if ($blok->penggantian !== null) {
+            throw ValidationException::withMessages(['blok' => self::PESAN_SUDAH_ADA_PENGGANTI]);
+        }
+
+        if ($blok->jurnal !== null) {
+            throw ValidationException::withMessages(['blok' => 'Jurnal jam ini sudah diisi, jadi gurunya tidak bisa diganti.']);
+        }
+
+        $pengganti = Ptk::query()->with('user')->find($data['ptk_pengganti_id'] ?? null);
+
+        if ($pengganti === null || ! $pengganti->adalahGuruAktif() || (int) $pengganti->getKey() === (int) $asal->getKey()) {
+            throw ValidationException::withMessages(['ptk_pengganti_id' => 'Pilih guru aktif sebagai pengganti.']);
+        }
+
+        $sibuk = [
+            ...array_map(fn (Ptk $guru): int => (int) $guru->getKey(), $blok->guru),
+            ...$this->pertemuanGuru->guruSibuk($blok->tanggal, $blok->jamMulaiKe, $blok->jamSelesaiKe),
+        ];
+
+        if (in_array((int) $pengganti->getKey(), $sibuk, true)) {
+            throw ValidationException::withMessages(['ptk_pengganti_id' => "{$pengganti->nama_lengkap} sedang mengajar di jam itu."]);
+        }
+
+        return KeunikanDatabase::jaga(self::INDEKS_UNIK_PENGGANTIAN, fn (): PenggantianGuru => DB::transaction(function () use ($pelaku, $blok, $asal, $pengganti, $valid): PenggantianGuru {
+            $this->kunciSasaran($blok);
+
+            if ($this->jurnalTerkunci($blok) !== null) {
+                throw ValidationException::withMessages(['blok' => 'Jurnal jam ini sudah diisi, jadi gurunya tidak bisa diganti.']);
+            }
+
+            $penggantian = PenggantianGuru::query()->create([
+                'semester_id' => $this->semesterId($blok),
+                'tanggal' => $blok->tanggal,
+                'jam_mulai_ke' => $blok->jamMulaiKe,
+                'jam_selesai_ke' => $blok->jamSelesaiKe,
+                'rombel_id' => $blok->kelompok === null ? $blok->rombel?->getKey() : null,
+                'kelompok_mapel_pilihan_id' => $blok->kelompok?->getKey(),
+                'mata_pelajaran_id' => $blok->mataPelajaran->getKey(),
+                'ptk_asal_id' => $asal->getKey(),
+                'ptk_pengganti_id' => $pengganti->getKey(),
+                'alasan' => $valid['alasan'],
+                'keterangan_alasan' => ($valid['keterangan_alasan'] ?? null) ?: null,
+                'ditunjuk_oleh' => $pelaku->getKey(),
+            ]);
+
+            activity('presensi')
+                ->causedBy($pelaku)
+                ->performedOn($penggantian)
+                ->event(AksiPresensi::GuruPenggantiDitunjuk->value)
+                ->withChanges(['attributes' => ['tanggal' => $blok->tanggal, 'jam' => $blok->jam(), 'kelas' => $blok->label(), 'guru_asal' => $asal->nama_lengkap, 'guru_pengganti' => $pengganti->nama_lengkap, 'alasan' => $valid['alasan']]])
+                ->log(AksiPresensi::GuruPenggantiDitunjuk->label());
+
+            return $penggantian;
+        }, self::ATTEMPTS));
+    }
+
+    /**
+     * Membatalkan penunjukan guru pengganti selama penggantinya belum
+     * mengisi jurnal blok itu. Dicatat di log aktivitas.
+     *
+     * @throws PelanggaranAturanPresensi
+     */
+    public function batalkanPengganti(User $pelaku, PenggantianGuru $penggantian): void
+    {
+        DB::transaction(function () use ($pelaku, $penggantian): void {
+            $terkunci = PenggantianGuru::query()->with(['ptkAsal.user', 'ptkPengganti.user', 'rombel', 'kelompokMapelPilihan', 'mataPelajaran'])->lockForUpdate()->find($penggantian->getKey());
+
+            if ($terkunci === null) {
+                return;
+            }
+
+            if (PertemuanKelas::query()->where('penggantian_guru_id', $terkunci->getKey())->sharedLock()->exists()) {
+                throw PelanggaranAturanPresensi::penggantiSudahMengisi();
+            }
+
+            activity('presensi')
+                ->causedBy($pelaku)
+                ->event(AksiPresensi::GuruPenggantiDibatalkan->value)
+                ->withChanges(['attributes' => ['tanggal' => $terkunci->tanggal->toDateString(), 'jam' => $terkunci->jam(), 'kelas' => $terkunci->label(), 'guru_asal' => $terkunci->ptkAsal->nama_lengkap, 'guru_pengganti' => $terkunci->ptkPengganti->nama_lengkap]])
+                ->log(AksiPresensi::GuruPenggantiDibatalkan->label());
+
+            $terkunci->delete();
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * Pemeriksaan sebelum transaksi, foto, lalu transaksi tulis() untuk
+     * isi() dan tukar(). Foto baru dihapus lagi kalau transaksi gagal;
+     * foto lama yang diganti dihapus sesudahnya.
+     *
+     * @param  array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>}  $valid
+     *
+     * @throws PelanggaranAturanPresensi
+     * @throws ValidationException
+     */
+    private function simpan(User $pelaku, Ptk $guru, BlokPertemuan $blok, StatusPertemuan $status, array $valid, ?string $versi, ?UploadedFile $foto, ?BlokPertemuan $asli): PertemuanKelas
+    {
         if ($status === StatusPertemuan::Terlaksana && $this->waktuSekolah->sekarang()->lt(self::terlaksanaMulai($blok))) {
             throw PelanggaranAturanPresensi::terlaksanaBelumBolehDisimpan(self::terlaksanaMulai($blok)->format('H.i'));
         }
@@ -126,7 +357,7 @@ class JurnalMengajarService
 
         try {
             [$jurnal, $fotoLama] = KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): array => DB::transaction(
-                fn (): array => $this->tulis($pelaku, $guru, $blok, $status, $valid, $versi, $fotoBaru),
+                fn (): array => $this->tulis($pelaku, $guru, $blok, $status, $valid, $versi, $fotoBaru, $asli),
                 self::ATTEMPTS,
             ));
         } catch (Throwable $exception) {
@@ -142,6 +373,53 @@ class JurnalMengajarService
         }
 
         return $jurnal;
+    }
+
+    /**
+     * Jam asli yang dikirim untuk tukar(): blok guru itu pada asli_tanggal
+     * dengan kunci asli_blok.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws ValidationException
+     */
+    private function jamAsli(Ptk $guru, string $sasaran, array $data): BlokPertemuan
+    {
+        $tanggal = is_string($data['asli_tanggal'] ?? null) ? $data['asli_tanggal'] : '';
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal) !== 1) {
+            throw ValidationException::withMessages(['asli_blok' => 'Pilih jam asli yang ditukar.']);
+        }
+
+        if (abs(CarbonImmutable::parse($this->waktuSekolah->hariIni())->diffInDays(CarbonImmutable::parse($tanggal))) > PertemuanGuru::BATAS_HARI_TUKAR) {
+            throw ValidationException::withMessages(['asli_tanggal' => 'Jam asli paling jauh 6 hari sebelum atau sesudah hari ini.']);
+        }
+
+        foreach ($this->pertemuanGuru->pada($guru, $tanggal)->blok as $blok) {
+            if ($blok->kunci() !== ($data['asli_blok'] ?? null) || PertemuanGuru::sasaranBlok($blok) !== $sasaran || $blok->diLuarJadwal() || $blok->digantikanBagi($guru) || $blok->menggantikanBagi($guru)) {
+                continue;
+            }
+
+            self::periksaJamAsli($blok->jurnal);
+
+            return $blok;
+        }
+
+        throw ValidationException::withMessages(['asli_blok' => 'Pilih jam asli dari kelas dan mapel yang sama.']);
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private static function periksaJamAsli(?PertemuanKelas $jurnal): void
+    {
+        if ($jurnal?->status === StatusPertemuan::Terlaksana) {
+            throw ValidationException::withMessages(['asli_blok' => 'Jam asli itu sudah terlaksana.']);
+        }
+
+        if ($jurnal?->status === StatusPertemuan::Ditukar) {
+            throw ValidationException::withMessages(['asli_blok' => 'Jam asli itu sudah ditukar.']);
+        }
     }
 
     /**
@@ -181,10 +459,26 @@ class JurnalMengajarService
      * @param  array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>}  $valid
      * @return array{PertemuanKelas, string|null} jurnal dan foto lamanya
      */
-    private function tulis(User $pelaku, Ptk $guru, BlokPertemuan $blok, StatusPertemuan $status, array $valid, ?string $versi, ?string $fotoBaru): array
+    private function tulis(User $pelaku, Ptk $guru, BlokPertemuan $blok, StatusPertemuan $status, array $valid, ?string $versi, ?string $fotoBaru, ?BlokPertemuan $asli): array
     {
         $this->kunciSasaran($blok);
+        $menggantikan = $blok->menggantikanBagi($guru);
+
+        if ($menggantikan && ! PenggantianGuru::query()->whereKey($blok->penggantian?->getKey())->sharedLock()->exists()) {
+            throw PelanggaranAturanPresensi::penugasanBerubah();
+        }
+
         $terkunci = $this->jurnalTerkunci($blok);
+
+        if ($asli !== null && $terkunci !== null) {
+            throw ValidationException::withMessages(['jam_mulai_ke' => 'Jam itu bertabrakan dengan jam mengajar Anda yang lain.']);
+        }
+
+        if ($terkunci?->status === StatusPertemuan::Ditukar) {
+            $ke = $terkunci->ditukarKe;
+
+            throw PelanggaranAturanPresensi::sudahDitukar($ke === null ? '' : $ke->tanggal->locale('id')->translatedFormat('l, j F Y'), (int) $ke?->jam_mulai_ke);
+        }
 
         if ($terkunci !== null && $versi !== self::versi($terkunci)) {
             throw ValidationException::withMessages(['blok' => "Jurnal ini baru saja disimpan oleh {$terkunci->ptk->nama_lengkap}. Muat ulang untuk melihat isinya."]);
@@ -222,10 +516,12 @@ class JurnalMengajarService
             'rombel_id' => $blok->kelompok === null ? $blok->rombel?->getKey() : null,
             'kelompok_mapel_pilihan_id' => $blok->kelompok?->getKey(),
             'mata_pelajaran_id' => $blok->mataPelajaran->getKey(),
+            'jenis' => $asli !== null ? JenisPertemuan::Tukar : JenisPertemuan::Terjadwal,
             'diisi_oleh' => $pelaku->getKey(),
         ]);
 
         $jurnal->updated_at = $jurnal->freshTimestamp();
+        $jurnal->penggantian_guru_id = $menggantikan ? $blok->penggantian?->getKey() : null;
         $jurnal->fill([
             'status' => $status,
             'alasan' => $terlaksana ? null : $valid['alasan'],
@@ -252,7 +548,61 @@ class JurnalMengajarService
             $baris->fill(['status' => $statusSiswa, 'penanda' => $satu->penanda])->save();
         }
 
+        if ($asli !== null) {
+            $this->tandaiDitukar($pelaku, $guru, $asli, $jurnal);
+        }
+
         return [$jurnal, $fotoLama];
+    }
+
+    /**
+     * Jam asli tukar(): dibuat atau diubah menjadi berstatus ditukar,
+     * menunjuk jurnal tukar $tukar, sesudah diperiksa lagi dengan kunci.
+     *
+     * @throws ValidationException
+     */
+    private function tandaiDitukar(User $pelaku, Ptk $guru, BlokPertemuan $asli, PertemuanKelas $tukar): void
+    {
+        $terkunci = $this->jurnalTerkunci($asli);
+        self::periksaJamAsli($terkunci);
+
+        $baris = $terkunci ?? new PertemuanKelas([
+            'semester_id' => $this->semesterId($asli),
+            'tanggal' => $asli->tanggal,
+            'jam_mulai_ke' => $asli->jamMulaiKe,
+            'jam_selesai_ke' => $asli->jamSelesaiKe,
+            'mulai' => $asli->mulai,
+            'selesai' => $asli->selesai,
+            'rombel_id' => $asli->kelompok === null ? $asli->rombel?->getKey() : null,
+            'kelompok_mapel_pilihan_id' => $asli->kelompok?->getKey(),
+            'mata_pelajaran_id' => $asli->mataPelajaran->getKey(),
+            'jenis' => JenisPertemuan::Terjadwal,
+            'diisi_oleh' => $pelaku->getKey(),
+        ]);
+
+        $baris->fill([
+            'status' => StatusPertemuan::Ditukar,
+            'alasan' => null,
+            'keterangan_alasan' => null,
+            'materi' => null,
+            'foto_bukti' => null,
+            'ptk_id' => $guru->getKey(),
+            'penugasan_mengajar_id' => $this->penugasanPengisi($asli, $guru)?->getKey(),
+            'diubah_oleh' => $pelaku->getKey(),
+            'ditukar_ke_id' => $tukar->getKey(),
+        ])->save();
+
+        activity('presensi')
+            ->causedBy($pelaku)
+            ->performedOn($tukar)
+            ->event(AksiPresensi::JamDitukar->value)
+            ->withChanges(['attributes' => ['kelas' => $asli->label(), 'jam_asli' => $asli->tanggal.' '.$asli->jam(), 'diajar' => $tukar->tanggal->toDateString().' '.$this->labelJam($tukar)]])
+            ->log(AksiPresensi::JamDitukar->label());
+    }
+
+    private function labelJam(PertemuanKelas $jurnal): string
+    {
+        return 'Jam ke-'.$jurnal->jam_mulai_ke.($jurnal->jam_selesai_ke > $jurnal->jam_mulai_ke ? '–'.$jurnal->jam_selesai_ke : '');
     }
 
     /**
@@ -298,7 +648,7 @@ class JurnalMengajarService
     {
         /** @var array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>} */
         return Validator::make($data, [
-            'status' => ['required', Rule::enum(StatusPertemuan::class)],
+            'status' => ['required', Rule::in([StatusPertemuan::Terlaksana->value, StatusPertemuan::TidakTerlaksana->value])],
             'materi' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, 'required', 'string', 'max:2000'],
             'kehadiran' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, 'array'],
             'kehadiran.*' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, Rule::in(array_keys(StatusKehadiranKelas::pilihanGuru()))],
@@ -306,7 +656,7 @@ class JurnalMengajarService
             'keterangan_alasan' => ['exclude_unless:status,'.StatusPertemuan::TidakTerlaksana->value, 'nullable', 'required_if:alasan,'.AlasanTidakTerlaksana::Lainnya->value, 'string', 'max:500'],
         ], [
             'status.required' => 'Pilih apakah pertemuan terlaksana.',
-            'status.enum' => 'Pilih apakah pertemuan terlaksana.',
+            'status.in' => 'Pilih apakah pertemuan terlaksana.',
             'materi.required' => 'Tulis materi yang diajarkan.',
             'materi.max' => 'Materi paling banyak 2000 karakter.',
             'kehadiran.array' => 'Kehadiran tidak terbaca. Muat ulang halaman, lalu simpan lagi.',
