@@ -88,6 +88,15 @@ class Ptk extends Model
     }
 
     /**
+     * Guru (bukan tendik) yang berstatus aktif: yang boleh membuka panel
+     * guru.
+     */
+    public function adalahGuruAktif(): bool
+    {
+        return $this->jenis_ptk === JenisPtk::Guru && $this->status === StatusPtk::Aktif;
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo

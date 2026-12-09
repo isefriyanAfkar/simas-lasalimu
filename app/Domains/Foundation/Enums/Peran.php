@@ -3,22 +3,25 @@
 namespace App\Domains\Foundation\Enums;
 
 /**
- * Kinds of role:
- * - panel roles (super_admin, operator, petugas_presensi,
- *   perangkat_presensi) open the admin panel and are managed in Kelola
- *   Pengguna, at most one per user. petugas_presensi is given to a
- *   teacher's own account (next to its guru role) and opens only the
- *   attendance screens; perangkat_presensi is the account of the gate
- *   laptop and opens only the kiosk. A staff account may hold any panel
- *   role but perangkat_presensi;
- * - staff roles (guru, tendik) follow the staff record (PTK), never open the
- *   admin panel, and are never touched by Kelola Pengguna;
- * - the student role (siswa) follows the student record, never opens the
- *   admin panel, and is never touched by Kelola Pengguna. Students will sign
- *   in later through a panel of their own, with the NIS as username;
- * - the parent role (wali) follows the parent record, never opens the admin
- *   panel, and is never touched by Kelola Pengguna. Parent accounts stay
- *   inactive until the parent portal exists.
+ * Jenis peran:
+ * - peran panel (super_admin, operator, petugas_presensi,
+ *   perangkat_presensi) membuka panel admin dan diatur di Kelola Pengguna,
+ *   paling banyak satu per akun. petugas_presensi diberikan ke akun guru
+ *   sendiri (di samping peran guru-nya) dan hanya membuka layar presensi;
+ *   perangkat_presensi adalah akun laptop gerbang dan hanya membuka kios.
+ *   Akun guru dan staf boleh memegang peran panel apa pun kecuali
+ *   perangkat_presensi;
+ * - peran staf (guru, tendik) mengikuti data guru dan staf (PTK), tidak
+ *   pernah membuka panel admin, dan tidak pernah diubah Kelola Pengguna.
+ *   Panel guru (/guru) tidak ditentukan peran ini, tetapi data PTK-nya:
+ *   akun aktif dengan PTK berjenis guru yang berstatus aktif
+ *   (User::canAccessPanel);
+ * - peran siswa mengikuti data siswa, tidak pernah membuka panel admin, dan
+ *   tidak pernah diubah Kelola Pengguna. Siswa kelak masuk lewat panelnya
+ *   sendiri, dengan NIS sebagai nama pengguna;
+ * - peran wali mengikuti data wali murid, tidak pernah membuka panel admin,
+ *   dan tidak pernah diubah Kelola Pengguna. Akun wali tetap nonaktif
+ *   sampai portal wali ada.
  */
 enum Peran: string
 {

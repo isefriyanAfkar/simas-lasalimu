@@ -72,7 +72,22 @@ class NavigasiPanelTest extends TestCase
     }
 
     /**
-     * Halaman dan resource panel admin yang tampil di menu.
+     * Panel guru: menu pendek tanpa grup, Hari ini paling depan.
+     */
+    public function test_menu_panel_guru(): void
+    {
+        Filament::setCurrentPanel('guru');
+
+        $this->assertSame([], Filament::getCurrentPanel()->getNavigationGroups());
+        $this->assertSame(['Hari ini'], $this->layarMenu()
+            ->sortBy(fn (string $layar): int => $layar::getNavigationSort() ?? PHP_INT_MAX)
+            ->map(fn (string $layar): string => (string) $layar::getNavigationLabel())
+            ->values()
+            ->all());
+    }
+
+    /**
+     * Halaman dan resource panel yang sedang dipakai yang tampil di menu.
      *
      * @return Collection<int, class-string<Page>|class-string<resource>>
      */

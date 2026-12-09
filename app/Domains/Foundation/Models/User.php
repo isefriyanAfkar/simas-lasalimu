@@ -74,11 +74,20 @@ class User extends Authenticatable implements FilamentUser
     }
 
     /**
-     * Only active users holding a panel role may enter a Filament panel.
+     * Hanya akun aktif yang masuk panel:
+     * - panel guru: akun yang punya data PTK berjenis guru dan berstatus
+     *   aktif;
+     * - panel admin (dan panel lain): akun yang punya peran panel.
      */
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->status_aktif && $this->hasAnyRole(Peran::nilaiPanel());
+        if (! $this->status_aktif) {
+            return false;
+        }
+
+        return $panel->getId() === 'guru'
+            ? $this->ptk?->adalahGuruAktif() === true
+            : $this->hasAnyRole(Peran::nilaiPanel());
     }
 
     /**

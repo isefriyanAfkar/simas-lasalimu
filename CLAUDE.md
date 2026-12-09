@@ -156,9 +156,10 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   pola jam pelajaran, jadwal mingguannya, periode khusus, dan roster
   pelajaran),
   People (guru, siswa, wali murid), dan Attendance (presensi gerbang masuk
-  dan pulang: jadwal, kalender, kartu, scan, rekap harian, laporan). Jangan
-  membuat tabel atau kode untuk presensi kegiatan, presensi kelas, jurnal,
-  poin, perpustakaan, atau notifikasi.
+  dan pulang: jadwal, kalender, kartu, scan, rekap harian, laporan; serta
+  presensi kelas per mapel dan jurnal mengajar yang terbentuk darinya,
+  dengan panel guru /guru). Jangan membuat tabel atau kode untuk presensi
+  kegiatan, poin, perpustakaan, notifikasi, atau halaman jurnal publik.
 - Struktur: app/Domains/{Foundation,Academic,People,Attendance}/{Models,Services,Enums}.
   Kelas pengaturan (spatie/laravel-settings) di app/Domains/Foundation/Settings;
   settings migration di database/settings.
@@ -251,6 +252,18 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   PengenalKartu. Modul yang menulis presensi tidak pernah mengambil kunci
   identitas (KunciIdentitas). Berlaku untuk portal, notifikasi wali, dan
   modul lain.
+- Pertemuan seorang guru pada suatu tanggal (blok jam ke- berurutan untuk
+  rombel dan mapel atau kelompok yang sama, team teaching, guru pengganti
+  harian) tidak pernah dirakit sendiri dari JadwalPelajaran. Selalu baca
+  lewat App\Domains\Attendance\Services\PertemuanGuru (pada, hariIni).
+  Jurnal mengajar dan presensi kelas (pertemuan, kehadiran siswa per
+  pertemuan) tidak pernah di-query sendiri dari tabelnya; bacalah lewat
+  PertemuanGuru dan pembaca rekap presensi kelas di Attendance. Menulis
+  jurnal, kehadiran, tukar jam, penunjukan guru pengganti, alasan jam
+  tidak terisi, dan buka kunci hanya lewat JurnalMengajarService (dan
+  Service penutupan jurnal untuk jam tidak terisi). Modul ini tidak pernah
+  mengambil kunci identitas (KunciIdentitas) dan tidak pernah menulis
+  presensi_harian; status gerbang siswa dibaca lewat PresensiGerbang.
 - Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
   disimpan atau dirakit sendiri. Selalu
   baca lewat $rombel->nama, atau App\Domains\Academic\Models\Rombel::namaDari()

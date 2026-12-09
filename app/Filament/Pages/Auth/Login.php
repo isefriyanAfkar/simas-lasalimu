@@ -4,22 +4,34 @@ namespace App\Filament\Pages\Auth;
 
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Filament\Support\ArahkanKePanel;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\Pages\Login as BaseLogin;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
+use Filament\Panel;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
 /**
- * Signing in by username. An attendance device account (Perangkat Presensi)
- * is always remembered, whatever the "Ingat saya" box says, so the gate
- * kiosk signs itself in again after its session runs out. The look-up is
- * one query, run the same way whatever the username (empty, unknown,
- * known), so this look-up adds no difference between them; the rest of the
- * sign-in is Filament's own.
+ * Masuk dengan nama pengguna, dipakai panel admin dan panel guru.
+ *
+ * - Akun Perangkat Presensi selalu diingat, apa pun isi kotak "Ingat saya",
+ *   supaya kios gerbang masuk lagi sendiri sesudah sesinya habis.
+ *   Pencariannya satu query yang dijalankan sama untuk nama pengguna apa
+ *   pun (kosong, tidak dikenal, dikenal), jadi tidak menambah perbedaan di
+ *   antara ketiganya.
+ * - Akun yang tidak boleh membuka panel tempat ia masuk, tetapi boleh
+ *   membuka panel lain, tetap masuk dan dibawa ke panel itu (guru yang
+ *   masuk lewat /admin ke /guru, operator yang masuk lewat /guru ke
+ *   /admin). Akun yang tidak boleh membuka panel mana pun ditolak dengan
+ *   pesan login biasa.
+ *
+ * Selebihnya alur masuk milik Filament.
  */
 class Login extends BaseLogin
 {
@@ -35,7 +47,40 @@ class Login extends BaseLogin
             $this->data['remember'] = true;
         }
 
-        return parent::authenticate();
+        $respons = parent::authenticate();
+        $pengguna = Filament::auth()->user();
+
+        if ($respons === null || ! $pengguna instanceof User) {
+            return $respons;
+        }
+
+        $panel = $this->panelYangBolehDibuka($pengguna);
+
+        return $panel === null || $panel->getId() === Filament::getCurrentOrDefaultPanel()->getId()
+            ? $respons
+            : new ArahkanKePanel($panel->getUrl());
+    }
+
+    protected function isUserAllowedToAccessPanel(Authenticatable $user): bool
+    {
+        return $user instanceof User && $this->panelYangBolehDibuka($user) !== null;
+    }
+
+    /**
+     * Panel yang boleh dibuka akun itu: panel halaman login ini lebih dulu,
+     * lalu panel lain menurut urutan pendaftarannya.
+     */
+    private function panelYangBolehDibuka(User $user): ?Panel
+    {
+        $sekarang = Filament::getCurrentOrDefaultPanel();
+
+        foreach ([$sekarang, ...Filament::getPanels()] as $panel) {
+            if ($user->canAccessPanel($panel)) {
+                return $panel;
+            }
+        }
+
+        return null;
     }
 
     public function form(Schema $schema): Schema
