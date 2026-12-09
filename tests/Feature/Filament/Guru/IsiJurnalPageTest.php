@@ -5,6 +5,7 @@ namespace Tests\Feature\Filament\Guru;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Enums\SumberPresensi;
+use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
@@ -84,6 +85,32 @@ class IsiJurnalPageTest extends TestCase
         $this->assertSame('Persamaan kuadrat', $jurnal->materi);
         $this->assertSame('izin', KehadiranKelas::query()->where('siswa_id', $this->budi->id)->sole()->status->value);
         $this->assertNotNull($jurnal->foto_bukti);
+    }
+
+    public function test_kartu_peserta_yang_dipindai_ditandai_hadir(): void
+    {
+        KartuPresensi::factory()->create(['siswa_id' => $this->budi->id, 'kode' => 'A1B2C3D4']);
+
+        $this->halaman()
+            ->set('kehadiran.'.$this->budi->id, 'tidak_hadir')
+            ->call('pindaiKartu', 'a1:b2:c3:d4')
+            ->assertReturned($this->budi->id)
+            ->assertSet('kehadiran.'.$this->budi->id, 'hadir')
+            ->assertNotified('Budi ditandai hadir.')
+            ->assertSee('3 hadir · 0 tidak');
+    }
+
+    public function test_kartu_di_luar_pertemuan_ditolak_dan_isian_tidak_berubah(): void
+    {
+        KartuPresensi::factory()->create(['siswa_id' => $this->eka->id, 'kode' => 'E1E2E3E4']);
+
+        $this->halaman()
+            ->set('kehadiran.'.$this->budi->id, 'tidak_hadir')
+            ->call('pindaiKartu', 'E1E2E3E4')
+            ->assertReturned(null)
+            ->assertSet('kehadiran.'.$this->budi->id, 'tidak_hadir')
+            ->assertNotSet('kehadiran.'.$this->eka->id, 'hadir')
+            ->assertNotified('Kartu Eka bukan untuk peserta pertemuan ini.');
     }
 
     public function test_galat_field_tampil_di_isiannya(): void
@@ -260,6 +287,23 @@ class IsiJurnalPageTest extends TestCase
             ->assertDontSeeHtml('wire:model.live="kehadiran')
             ->assertSeeHtml('x-data="jurnalKehadiran()"')
             ->assertSeeHtml('window.jurnalKehadiran');
+    }
+
+    public function test_draf_lokal_dikunci_per_pengguna_tanggal_dan_blok_beserta_versinya(): void
+    {
+        $blok = $this->blokContoh($this->hafida, 1)->kunci();
+        $this->halaman()
+            ->assertSeeHtml('data-draf="jurnal-draf:'.$this->hafida->user->id.':2026-12-07:'.$blok.'"')
+            ->assertSeeHtml('data-versi=""')
+            ->assertSeeHtml('x-data="jurnalGuru($el.dataset)"')
+            ->assertSeeHtml('window.jurnalGuru');
+
+        $this->halaman()->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()])->call('simpan');
+        $this->actingAs($this->darto->user);
+
+        $this->halaman()
+            ->assertSeeHtml('data-draf="jurnal-draf:'.$this->darto->user->id.':2026-12-07:'.$blok.'"')
+            ->assertSeeHtml('data-versi="'.JurnalMengajarService::versi(PertemuanKelas::query()->sole()).'"');
     }
 
     public function test_terlaksana_sebelum_waktunya_ditolak_sebagai_notifikasi_dan_waktunya_tertulis(): void

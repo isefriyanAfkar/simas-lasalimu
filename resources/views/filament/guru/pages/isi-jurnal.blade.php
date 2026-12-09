@@ -3,9 +3,13 @@
     satu kolom. Semua siswa dianggap hadir; siswa bertanda (sakit, izin,
     belum masuk gerbang) di atas. Isi blok dari $tampilan (dibaca sekali
     saat halaman dibuka). Logika dan penyimpanan di IsiJurnal dan
-    JurnalMengajarService; ringkasan kehadiran di isi-jurnal/skrip.
+    JurnalMengajarService; ringkasan kehadiran, draf lokal, kirim ulang, dan
+    pindai kartu di isi-jurnal/skrip (kamera dari kamera kios).
 --}}
 <x-filament-panels::page>
+    {{-- Pembaca QR kamera, dilayani server ini (public/vendor/kios-qr/README.md). --}}
+    <script src="{{ asset('vendor/kios-qr/barcode-detector-3.2.5.ponyfill.iife.js') }}" data-navigate-once></script>
+    @include('filament.pages.kios-presensi.kamera')
     @include('filament.guru.pages.isi-jurnal.skrip')
 
     <style>
@@ -28,6 +32,11 @@
         .isi-jurnal .foto-tersimpan { max-width: 12rem; border-radius: 0.5rem; }
         .isi-jurnal .tombol { background: rgb(217 119 6); color: white; font-weight: 600; border-radius: 0.5rem; padding: 0.7rem 1rem; width: 100%; }
         .isi-jurnal .tombol[disabled] { opacity: 0.6; }
+        .isi-jurnal .tombol-kedua { border: 1px solid rgb(217 119 6); color: rgb(180 83 9); font-weight: 600; border-radius: 0.5rem; padding: 0.55rem 1rem; background: white; }
+        .isi-jurnal .tombol-kedua[disabled] { opacity: 0.6; }
+        .isi-jurnal .pemberitahuan { border-color: rgb(252 211 77); background: rgb(255 251 235); }
+        .isi-jurnal .kamera-jurnal { width: 100%; max-height: 16rem; border-radius: 0.5rem; background: black; object-fit: cover; }
+        .isi-jurnal [x-cloak] { display: none !important; }
     </style>
 
     <div class="isi-jurnal">
@@ -48,7 +57,19 @@
                 @error($isian) <div class="galat">{{ $message }}</div> @enderror
             @endforeach
 
-            <form wire:submit="simpan" class="isi-jurnal">
+            <form wire:submit="simpan" class="isi-jurnal"
+                data-draf="{{ $kunciDraf }}"
+                data-versi="{{ $versi }}"
+                data-wasm="{{ asset('vendor/kios-qr/zxing-wasm-3.1.8.reader.wasm') }}"
+                x-data="jurnalGuru($el.dataset)"
+                x-on:input.debounce.400ms="simpanDraf()"
+                x-on:change="simpanDraf()"
+            >
+                <div class="bagian pemberitahuan" x-show="draf !== null" x-cloak>
+                    <div x-text="draf"></div>
+                    <button type="button" class="tombol-kedua" x-on:click="buangDraf()">Buang draf</button>
+                </div>
+
                 @if ($tukar === '')
                     <div class="bagian">
                         <div class="judul-bagian">Pertemuan</div>
@@ -61,7 +82,18 @@
                 @endif
 
                 @if ($terlaksana)
-                    <div class="bagian" x-data="jurnalKehadiran()" x-on:change="hitung()">
+                    <div class="bagian">
+                        <div class="judul-bagian">Pindai kartu siswa</div>
+                        <div class="petunjuk">Arahkan kamera ke QR kartu siswa; pemiliknya ditandai hadir.</div>
+                        <button type="button" class="tombol-kedua" x-on:click="tombolKamera()" x-text="kamera.status === 'mati' ? 'Nyalakan kamera' : 'Matikan kamera'">Nyalakan kamera</button>
+                        <div class="galat" x-show="kamera.pesan" x-text="kamera.pesan" x-cloak></div>
+                        <div class="galat" x-show="pesanPindai" x-text="pesanPindai" x-cloak></div>
+                        <div wire:ignore>
+                            <video class="kamera-jurnal" x-ref="video" x-show="kamera.status === 'menyala' || kamera.status === 'memuat'" playsinline muted x-cloak></video>
+                        </div>
+                    </div>
+
+                    <div class="bagian" x-data="jurnalKehadiran()" x-on:change="hitung()" x-on:jurnal-hitung-ulang.window="hitung()">
                         <div class="judul-bagian">Kehadiran · <span x-text="ringkasan">{{ $ringkasanAwal }}</span></div>
                         <div class="petunjuk">Semua siswa dianggap hadir. Ubah siswa yang tidak hadir.</div>
                         @error('kehadiran') <div class="galat">{{ $message }}</div> @enderror
@@ -75,7 +107,7 @@
                                         @endif
                                         @error('kehadiran.'.$satu['id']) <div class="galat">{{ $message }}</div> @enderror
                                     </div>
-                                    <select data-kehadiran wire:model="kehadiran.{{ $satu['id'] }}" aria-label="Kehadiran {{ $satu['nama'] }}">
+                                    <select data-kehadiran data-siswa="{{ $satu['id'] }}" wire:model="kehadiran.{{ $satu['id'] }}" aria-label="Kehadiran {{ $satu['nama'] }}">
                                         @foreach ($pilihanStatus as $nilai => $label)
                                             <option value="{{ $nilai }}" @selected(($kehadiran[$satu['id']] ?? null) === $nilai)>{{ $label }}</option>
                                         @endforeach
@@ -121,6 +153,10 @@
                     </div>
                 @endif
 
+                <div class="bagian pemberitahuan" x-show="belumTerkirim !== null" x-cloak>
+                    <div x-text="belumTerkirim"></div>
+                    <button type="button" class="tombol-kedua" x-on:click="kirimUlang()" wire:loading.attr="disabled" wire:target="simpan,foto">Kirim ulang</button>
+                </div>
                 <button type="submit" class="tombol" wire:loading.attr="disabled" wire:target="simpan,foto">Simpan jurnal</button>
                 @if ($tukar === '')
                     <div class="petunjuk">Terlaksana bisa disimpan mulai pukul {{ $tampilan['terlaksanaMulai'] }} sampai 23.59 hari ini. Tidak terlaksana bisa disimpan kapan saja hari ini.</div>

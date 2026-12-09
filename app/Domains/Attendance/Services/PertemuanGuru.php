@@ -71,6 +71,7 @@ class PertemuanGuru
         private RombelSiswa $rombelSiswa,
         private PenugasanGuru $penugasanGuru,
         private PresensiGerbang $presensiGerbang,
+        private PengenalKartu $pengenalKartu,
     ) {}
 
     public function hariIni(Ptk $ptk): HariMengajar
@@ -167,6 +168,44 @@ class PertemuanGuru
         }
 
         return $hasil;
+    }
+
+    /**
+     * Siswa pemilik kartu yang dipindai guru di Isi jurnal, kalau ia salah
+     * satu $pesertaId (peserta blok yang sedang diisi). Kartu dikenali lewat
+     * PengenalKartu. Ditolak dengan pesan: kode yang tidak dikenali, kartu
+     * yang sudah nonaktif, kartu guru atau staf, dan kartu siswa yang bukan
+     * peserta pertemuan ini. Hanya membaca; menandai hadir dilakukan
+     * halaman pada isian yang baru disimpan lewat JurnalMengajarService.
+     *
+     * @param  list<int>  $pesertaId
+     * @return array{id: int, nama: string}
+     *
+     * @throws PelanggaranAturanPresensi
+     */
+    public function pesertaDariKartu(string $kode, array $pesertaId): array
+    {
+        $kartu = $this->pengenalKartu->kenali($kode)->kartu;
+
+        if ($kartu === null) {
+            throw PelanggaranAturanPresensi::kartuTidakDikenali();
+        }
+
+        if ($kartu->dinonaktifkan_pada !== null) {
+            throw PelanggaranAturanPresensi::kartuSudahNonaktif();
+        }
+
+        $siswa = $kartu->siswa;
+
+        if ($siswa === null) {
+            throw PelanggaranAturanPresensi::bukanKartuSiswa();
+        }
+
+        if (! in_array((int) $siswa->getKey(), $pesertaId, true)) {
+            throw PelanggaranAturanPresensi::bukanPesertaPertemuan($siswa->user->name);
+        }
+
+        return ['id' => (int) $siswa->getKey(), 'nama' => $siswa->user->name];
     }
 
     /**

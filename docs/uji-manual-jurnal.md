@@ -1,14 +1,19 @@
 # Uji manual isi jurnal (panel guru)
 
 Logika browser halaman Isi jurnal ada di satu tempat,
-`resources/views/filament/guru/pages/isi-jurnal/skrip.blade.php`
-(`window.jurnalKehadiran`): ringkasan "N hadir · M tidak" dihitung di
-browser dari pilihan kehadiran di layar. Pilihan kehadiran memakai
-`wire:model` tanpa `.live`, jadi baru dikirim bersama request berikutnya.
+`resources/views/filament/guru/pages/isi-jurnal/skrip.blade.php`:
+
+- `window.jurnalKehadiran`: ringkasan "N hadir · M tidak" dihitung di
+  browser dari pilihan kehadiran di layar. Pilihan kehadiran memakai
+  `wire:model` tanpa `.live`, jadi baru dikirim bersama request berikutnya.
+- `window.jurnalGuru`: draf lokal di localStorage, pesan "Jurnal belum
+  terkirim" dengan tombol Kirim ulang, dan pindai kartu siswa dengan kamera
+  HP (memakai `window.kiosKamera` dari kamera kios tanpa mengubahnya).
+
 PHPUnit sudah memeriksa sisi server (peserta, status awal, simpan, versi
-jurnal, batas waktu, foto). Yang tidak bisa diperiksa PHPUnit adalah
-perilaku di browser. Jalankan daftar ini setiap kali skrip atau tampilan
-Isi jurnal diubah.
+jurnal, batas waktu, foto, kunci draf, kartu yang dipindai). Yang tidak bisa
+diperiksa PHPUnit adalah perilaku di browser. Jalankan daftar ini setiap
+kali skrip atau tampilan Isi jurnal, atau kamera kios, diubah.
 
 ## Persiapan
 
@@ -41,6 +46,49 @@ Isi jurnal diubah.
 | 10 | Buka blok yang mulai lebih dari 15 menit lagi, pilih Terlaksana, isi materi dan foto, lalu simpan | Notifikasi "Jurnal terlaksana bisa disimpan mulai pukul HH.MM, …". Pilih Tidak terlaksana dengan alasan: tersimpan |
 | 11 | Biarkan halaman dengan foto tersimpan terbuka lebih dari 30 menit, lalu ganti status bolak-balik | Foto tersimpan tetap tampil (tautannya tidak dibuat ulang) |
 
+## Draf lokal
+
+Siapkan seperti di atas. Buka alat pengembang, tab **Application** →
+**Local storage**; kunci draf berbentuk
+`jurnal-draf:<id pengguna>:<tanggal>:<kunci blok>`.
+
+| No | Langkah | Hasil yang diharapkan |
+|----|---------|-----------------------|
+| 12 | Ubah satu siswa menjadi **Izin**, ketik materi, tunggu sebentar | Kunci draf muncul di Local storage, berisi status, materi, dan kehadiran (tanpa foto) |
+| 13 | Kembalikan siswa itu ke **Hadir** dan kosongkan materi | Kunci draf hilang (isian sama dengan isi dari server) |
+| 14 | Ulangi langkah 12, lalu muat ulang halaman | Pemberitahuan kuning "Isian yang belum terkirim dipulihkan dari perangkat ini (pukul HH.MM). Foto tidak ikut tersimpan; pilih foto lagi." Siswa itu tetap Izin, materi terisi, ringkasan sesuai. Tab Network: satu request `$refresh` |
+| 15 | Tekan **Buang draf** | Halaman dimuat ulang dengan isi dari server, tanpa pemberitahuan; kunci draf hilang |
+| 16 | Ulangi langkah 12, lalu simpan jurnal sampai berhasil | Kembali ke Hari ini; kunci draf hilang |
+| 17 | Buat draf di blok yang jurnalnya sudah tersimpan, lalu dari perangkat lain (guru team teaching) simpan ulang jurnal itu; muat ulang halaman di perangkat pertama | Draf tidak dipasang (versinya berbeda) dan kuncinya hilang; isian menunjukkan jurnal yang tersimpan |
+| 18 | Keluar akun, masuk sebagai guru team teaching di perangkat yang sama, buka blok yang sama | Draf guru pertama tidak dipasang (kuncinya memuat id pengguna) |
+
+## Kirim ulang saat sambungan putus
+
+| No | Langkah | Hasil yang diharapkan |
+|----|---------|-----------------------|
+| 19 | Isi kehadiran, materi, dan foto (tunggu "Foto baru terlampir."). Matikan jaringan (DevTools → Offline, atau matikan WiFi dan data di HP), tekan **Simpan jurnal** | Pesan kuning "Jurnal belum terkirim karena perangkat tidak tersambung ke internet. Isian tetap tersimpan di perangkat ini. Tekan Kirim ulang setelah sambungan kembali." dengan tombol **Kirim ulang**. Isian di layar tidak berubah; kunci draf ada |
+| 20 | Hidupkan jaringan lagi | Pesan berganti "Sambungan internet kembali. Tekan Kirim ulang untuk mengirim jurnal." Tidak ada kiriman otomatis (tab Network kosong) |
+| 21 | Tekan **Kirim ulang** | Jurnal tersimpan dengan foto yang tadi terlampir; kembali ke Hari ini; kunci draf hilang |
+| 22 | Ulangi langkah 19, tetapi sesudah jaringan hidup muat ulang halaman, lalu tekan Simpan | Draf dipulihkan (langkah 14). Simpan ditolak dengan "Lampirkan foto bukti mengajar." sampai foto dipilih lagi |
+| 23 | Server mati atau galat 500 saat Simpan | Pesan "Jurnal belum terkirim. Isian tetap tersimpan di perangkat ini. Periksa sambungan internet, lalu tekan Kirim ulang." |
+
+## Pindai kartu dengan kamera
+
+Siapkan kartu QR untuk satu peserta blok dan satu siswa rombel lain. Buka
+halaman lewat https (atau `localhost`), karena kamera hanya bisa dipakai di
+halaman aman.
+
+| No | Langkah | Hasil yang diharapkan |
+|----|---------|-----------------------|
+| 24 | Ubah peserta itu menjadi Tidak hadir, tekan **Nyalakan kamera**, izinkan kamera | Kamera belakang menyala di bagian "Pindai kartu siswa"; tombol menjadi **Matikan kamera** |
+| 25 | Arahkan kamera ke QR kartu peserta | Notifikasi "&lt;nama&gt; ditandai hadir.", pilihannya menjadi Hadir, ringkasan bertambah satu hadir. Kartu yang tetap di depan kamera tidak dikirim lagi |
+| 26 | Arahkan ke QR kartu siswa rombel lain | Notifikasi merah "Kartu &lt;nama&gt; bukan untuk peserta pertemuan ini."; isian tidak berubah |
+| 27 | Arahkan ke QR kartu guru, kartu yang sudah dinonaktifkan, atau QR yang bukan kartu | "Ini kartu guru atau staf, bukan kartu siswa.", "Kartu ini sudah nonaktif.", atau "Kartu tidak dikenali." |
+| 28 | Matikan jaringan, arahkan ke QR kartu peserta lain | Pesan "Kartu belum terkirim. Periksa sambungan internet, lalu pindai lagi." di bagian kamera |
+| 29 | Pilih **Tidak terlaksana**; atau pindah ke aplikasi lain; atau tekan ← Hari ini | Kamera mati (lampu kamera padam) |
+| 30 | Tolak izin kamera di browser, tekan Nyalakan kamera | "Izin kamera ditolak. … lalu tekan Nyalakan kamera lagi. Kehadiran tetap bisa diubah lewat daftar siswa." |
+| 31 | Buka kios presensi di perangkat yang sama sesudah memakai kamera di Isi jurnal | Pilihan kamera kios (nyala/mati) tidak berubah oleh Isi jurnal |
+
 ## Uji otomatis di Edge headless
 
 Selain daftar di atas, `window.jurnalKehadiran` diuji di Edge headless
@@ -48,3 +96,13 @@ dengan halaman uji yang memuat hasil render partial skrip dan Alpine dari
 `vendor/livewire/livewire/dist/livewire.js`: ringkasan awal dari pilihan
 yang dirender server, perubahan pilihan, select tanpa `data-kehadiran`
 tidak dihitung, dan bagian yang dirender ulang dihitung dari awal.
+
+`window.jurnalGuru` diuji di Edge headless terhadap server sungguhan
+(data fixture `JadwalMengajarContoh` di database test, jam aplikasi
+dipalsukan ke Senin 7 Desember 2026), dengan kamera palsu yang memutar
+video QR kartu peserta dan jaringan yang diputus lewat DevTools Protocol:
+langkah 12, 14–16, 19–21 (Kirim ulang tanpa foto ditolak, lalu dengan foto
+tersimpan), 17 (draf versi lama dipasang langsung di localStorage),
+pembersihan draf berumur lebih dari 3 hari, 24–26, 28–30, dan 31 (kunci
+localStorage `kios-kamera` tetap kosong). Langkah 13, 18, 22, 23, dan 27
+hanya diuji manual.

@@ -15,6 +15,21 @@ class PelanggaranAturanPresensi extends RuntimeException
         return new self('Kartu ini sudah nonaktif.');
     }
 
+    public static function kartuTidakDikenali(): self
+    {
+        return new self('Kartu tidak dikenali.');
+    }
+
+    public static function bukanKartuSiswa(): self
+    {
+        return new self('Ini kartu guru atau staf, bukan kartu siswa.');
+    }
+
+    public static function bukanPesertaPertemuan(string $namaSiswa): self
+    {
+        return new self("Kartu {$namaSiswa} bukan untuk peserta pertemuan ini.");
+    }
+
     public static function versiSudahBerlaku(): self
     {
         return new self('Versi ini sudah berlaku, jadi tidak bisa dibatalkan. Jadwalkan waktu baru kalau perlu diubah.');

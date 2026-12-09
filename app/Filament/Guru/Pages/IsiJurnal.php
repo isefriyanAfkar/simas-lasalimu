@@ -203,6 +203,29 @@ class IsiJurnal extends Page
     }
 
     /**
+     * Kartu siswa yang dipindai dengan kamera HP (isi-jurnal/skrip):
+     * pemiliknya, kalau peserta blok ini, ditandai hadir di isian (belum
+     * disimpan; tersimpan bersama jurnal). Kartu yang ditolak
+     * PertemuanGuru::pesertaDariKartu tampil sebagai notifikasi dan isian
+     * tidak berubah. Mengembalikan id siswa yang ditandai, atau null.
+     */
+    public function pindaiKartu(string $kode): ?int
+    {
+        try {
+            $siswa = app(PertemuanGuru::class)->pesertaDariKartu($kode, array_column($this->tampilan['peserta'] ?? [], 'id'));
+        } catch (PelanggaranAturanPresensi $exception) {
+            Notification::make()->title($exception->getMessage())->danger()->send();
+
+            return null;
+        }
+
+        $this->kehadiran[$siswa['id']] = StatusKehadiranKelas::Hadir->value;
+        Notification::make()->title("{$siswa['nama']} ditandai hadir.")->success()->send();
+
+        return $siswa['id'];
+    }
+
+    /**
      * @throws PelanggaranAturanPresensi
      * @throws ValidationException
      */
@@ -290,7 +313,21 @@ class IsiJurnal extends Page
             'terlaksana' => $this->status === StatusPertemuan::Terlaksana->value,
             'ringkasanAwal' => $hadir.' hadir · '.(count($this->kehadiran) - $hadir).' tidak',
             'kembali' => HariIni::getUrl(),
+            'kunciDraf' => $this->kunciDraf(),
         ];
+    }
+
+    /**
+     * Kunci localStorage draf isian halaman ini (isi-jurnal/skrip): per
+     * pengguna, tanggal, dan blok, atau per sasaran, jam ke-, dan jam asli
+     * untuk mode tukar. Dua guru team teaching di satu perangkat tidak
+     * berbagi draf.
+     */
+    private function kunciDraf(): string
+    {
+        $pertemuan = $this->tukar === '' ? $this->blok : "tukar:{$this->tukar}:{$this->dari}-{$this->sampai}:{$this->asli}";
+
+        return 'jurnal-draf:'.$this->pengguna()->getKey().':'.$this->tanggal.':'.$pertemuan;
     }
 
     /**

@@ -85,10 +85,12 @@ class TukarDanPenggantiPanelGuruTest extends TestCase
     {
         $this->actingAs($this->hafida->user);
         $sasaran = 'r'.$this->xb->id.'-m'.$this->mtk->id;
+        $asli = '2026-12-07|'.$this->blokContoh($this->hafida, 3)->kunci();
 
-        Livewire::withQueryParams(['tukar' => $sasaran, 'dari' => 6, 'sampai' => 6, 'asli' => '2026-12-07|'.$this->blokContoh($this->hafida, 3)->kunci()])
+        Livewire::withQueryParams(['tukar' => $sasaran, 'dari' => 6, 'sampai' => 6, 'asli' => $asli])
             ->test(IsiJurnal::class)
             ->assertSeeText(['Mengajar di luar jadwal', 'X-B · Matematika', 'Jam ke-6 · 11.00–11.45', 'Ganti Senin, 7 Desember 2026 · Jam ke-3', 'Eka'])
+            ->assertSeeHtml('data-draf="jurnal-draf:'.$this->hafida->user->id.':2026-12-07:tukar:'.$sasaran.':6-6:'.$asli.'"')
             ->assertDontSeeText('Tidak terlaksana')
             ->set('materi', 'Persamaan kuadrat')
             ->upload('foto', [$this->fotoContoh()])
