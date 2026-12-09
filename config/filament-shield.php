@@ -13,6 +13,7 @@ use App\Filament\Pages\KelolaRosterPelajaran;
 use App\Filament\Pages\KiosPresensi;
 use App\Filament\Pages\LaporanPresensiHarian;
 use App\Filament\Pages\LihatJadwal;
+use App\Filament\Pages\LihatKesehatanServer;
 use App\Filament\Pages\RekapBebanMengajar;
 use App\Filament\Pages\RekapPresensi;
 use App\Filament\Pages\SusunRoster;
@@ -273,6 +274,7 @@ return [
             KiosPresensi::class,
             LaporanPresensiHarian::class,
             RekapPresensi::class,
+            LihatKesehatanServer::class,
             // Panel guru: aksesnya dari data (User::canAccessPanel, Policy), bukan izin Shield.
             HariIni::class,
             IsiJurnal::class,

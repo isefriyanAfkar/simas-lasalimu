@@ -6,6 +6,7 @@ use App\Domains\Academic\Services\HariLiburPelajaran;
 use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
 use App\Domains\Foundation\Policies\ActivityPolicy;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
+use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\People\Services\KepalaSekolahDariPtk;
 use App\Filament\Support\GalatKonkurensi;
@@ -13,6 +14,8 @@ use App\Filament\Support\GalatTanpaField;
 use App\Filament\Support\PesanPilihan;
 use App\Filament\Support\ResponsLogin;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
+use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\ParallelTesting;
 use Illuminate\Support\ServiceProvider;
@@ -41,6 +44,20 @@ class AppServiceProvider extends ServiceProvider
         PesanPilihan::daftarkan();
         $this->folderSementaraPerProsesTest();
         $this->app->booted(fn () => app(PengaturanSekolahService::class)->terapkanZonaWaktu());
+        $this->catatPenjadwalBerjalan();
+    }
+
+    /**
+     * Setiap kali schedule:run dimulai (cron setiap menit), waktunya dicatat
+     * untuk halaman Kesehatan Server (KesehatanServer::catatJadwalBerjalan).
+     */
+    private function catatPenjadwalBerjalan(): void
+    {
+        Event::listen(CommandStarting::class, function (CommandStarting $event): void {
+            if ($event->command === 'schedule:run') {
+                app(KesehatanServer::class)->catatJadwalBerjalan();
+            }
+        });
     }
 
     /**

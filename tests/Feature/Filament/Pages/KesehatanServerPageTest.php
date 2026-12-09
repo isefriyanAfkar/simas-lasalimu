@@ -1,0 +1,71 @@
+<?php
+
+namespace Tests\Feature\Filament\Pages;
+
+use App\Domains\Foundation\Models\User;
+use App\Filament\Pages\LihatKesehatanServer;
+use Database\Seeders\PeranDanIzinSeeder;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/**
+ * Halaman Kesehatan Server di panel admin: hanya super_admin, di grup
+ * Pengaturan, menampilkan nilai PHP web dengan tanda cukup atau kurang,
+ * tanpa isi .env, kunci, atau path server.
+ */
+class KesehatanServerPageTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(PeranDanIzinSeeder::class);
+        Filament::setCurrentPanel('admin');
+    }
+
+    public function test_super_admin_melihat_setiap_baris_dengan_tanda_dan_alasannya(): void
+    {
+        $this->actingAs(User::factory()->superAdmin()->create())
+            ->get(LihatKesehatanServer::getUrl())
+            ->assertOk()
+            ->assertSeeText('Kesehatan Server')
+            ->assertSeeText('Versi PHP')
+            ->assertSeeText(PHP_VERSION)
+            ->assertSeeText('upload_max_filesize')
+            ->assertSeeText('Penjadwal (schedule:run)')
+            ->assertSeeText('belum pernah tercatat')
+            ->assertSeeText('Kurang')
+            ->assertSeeText('Cron menjalankan schedule:run setiap menit. Lebih dari 5 menit tanpa catatan berarti cron tidak berjalan.')
+            ->assertSeeText('Nilai dibaca dari PHP yang melayani halaman web ini, bukan dari PHP baris perintah.');
+    }
+
+    public function test_tidak_menampilkan_path_server_kunci_atau_isi_env(): void
+    {
+        $this->actingAs(User::factory()->superAdmin()->create())
+            ->get(LihatKesehatanServer::getUrl())
+            ->assertOk()
+            ->assertDontSee(base_path())
+            ->assertDontSee(str_replace('\\', '/', base_path()))
+            ->assertDontSee((string) config('app.key'))
+            ->assertDontSee('APP_KEY')
+            ->assertDontSee('DB_PASSWORD');
+    }
+
+    public function test_ada_di_grup_pengaturan(): void
+    {
+        $this->assertSame('Pengaturan', LihatKesehatanServer::getNavigationGroup());
+    }
+
+    public function test_operator_mendapat_403(): void
+    {
+        $this->actingAs(User::factory()->operator()->create())
+            ->get(LihatKesehatanServer::getUrl())
+            ->assertForbidden();
+
+        Livewire::test(LihatKesehatanServer::class)->assertForbidden();
+    }
+}

@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Domains\Foundation\Services;
+
+use App\Domains\Foundation\Settings\PengaturanSekolah;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
+
+/**
+ * Pemeriksaan kesehatan server untuk halaman Kesehatan Server (hanya
+ * super_admin). Nilainya dibaca dari PHP yang sedang berjalan; dipanggil
+ * dari halaman web, jadi yang terbaca adalah PHP web (misalnya PHP 8.4
+ * lewat .htaccess), bukan PHP baris perintah atau pengaturan paket di
+ * hPanel.
+ *
+ * Setiap baris diberi tanda cukup atau kurang dengan alasannya. Batasnya
+ * sama dengan docs/pemasangan-hostinger.md:
+ * - PHP 8.4 atau lebih baru;
+ * - upload_max_filesize minimal 16M, post_max_size minimal 20M,
+ *   memory_limit minimal 512M (atau -1), max_execution_time minimal 30
+ *   detik (atau 0, tanpa batas);
+ * - ekstensi gd dan exif aktif;
+ * - zona waktu aplikasi sama dengan zona waktu sekolah;
+ * - schedule:run tercatat berjalan paling lama 5 menit yang lalu
+ *   (catatJadwalBerjalan, dipanggil setiap kali perintah itu dimulai);
+ * - batas foto PemrosesFoto sama dengan batas unggahan sementara Livewire.
+ *
+ * Tidak ada nilai .env, kunci, atau path server yang dikembalikan.
+ */
+class KesehatanServer
+{
+    public const string KUNCI_JADWAL = 'simas.kesehatan.jadwal_terakhir';
+
+    private const int MENIT_JADWAL_MAKS = 5;
+
+    public function __construct(private WaktuSekolah $waktuSekolah) {}
+
+    /**
+     * Pemeriksaan atas PHP yang sedang berjalan.
+     *
+     * @return list<array{nama: string, nilai: string, cukup: bool, alasan: string}>
+     */
+    public function periksa(): array
+    {
+        $tercatat = Cache::get(self::KUNCI_JADWAL);
+        $aturan = (array) config('livewire.temporary_file_upload.rules', []);
+        $batasLivewire = null;
+
+        foreach ($aturan as $satu) {
+            if (is_string($satu) && preg_match('/^max:(\d+)$/', $satu, $cocok) === 1) {
+                $batasLivewire = (int) $cocok[1];
+            }
+        }
+
+        return $this->nilai([
+            'versi_php' => PHP_VERSION,
+            'upload_max_filesize' => ini_get('upload_max_filesize'),
+            'post_max_size' => ini_get('post_max_size'),
+            'memory_limit' => ini_get('memory_limit'),
+            'max_execution_time' => ini_get('max_execution_time'),
+            'gd' => extension_loaded('gd'),
+            'exif' => extension_loaded('exif'),
+            'zona_aplikasi' => date_default_timezone_get(),
+            'zona_sekolah' => app(PengaturanSekolah::class)->zona_waktu->value,
+            'jadwal_terakhir' => is_int($tercatat) ? CarbonImmutable::createFromTimestamp($tercatat, date_default_timezone_get()) : null,
+            'sekarang' => $this->waktuSekolah->sekarang(),
+            'batas_livewire_kb' => $batasLivewire,
+        ]);
+    }
+
+    /**
+     * Menilai satu bacaan server.
+     *
+     * @param  array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null}  $bacaan
+     * @return list<array{nama: string, nilai: string, cukup: bool, alasan: string}>
+     */
+    public function nilai(array $bacaan): array
+    {
+        $memori = (string) $bacaan['memory_limit'];
+        $waktuEksekusi = (int) $bacaan['max_execution_time'];
+        $jadwal = $bacaan['jadwal_terakhir'];
+        $batasFotoMb = intdiv(PemrosesFoto::MAKS_BYTE, 1024 * 1024);
+        $batasLivewireMb = $bacaan['batas_livewire_kb'] === null ? null : intdiv($bacaan['batas_livewire_kb'], 1024);
+
+        return [
+            self::baris('Versi PHP', $bacaan['versi_php'], version_compare($bacaan['versi_php'], '8.4.0', '>='), 'SIMAS memerlukan PHP 8.4 atau lebih baru.'),
+            self::baris('upload_max_filesize', (string) $bacaan['upload_max_filesize'], self::keByte($bacaan['upload_max_filesize']) >= 16 * 1024 * 1024, 'Minimal 16M, supaya foto 15 MB tidak dibuang PHP sebelum sampai ke SIMAS.'),
+            self::baris('post_max_size', (string) $bacaan['post_max_size'], self::keByte($bacaan['post_max_size']) >= 20 * 1024 * 1024, 'Minimal 20M, supaya kiriman foto beserta isian form tidak ditolak.'),
+            self::baris('memory_limit', $memori === '-1' ? 'tanpa batas' : $memori, $memori === '-1' || self::keByte($memori) >= 512 * 1024 * 1024, 'Minimal 512M, supaya foto sampai 40 megapiksel bisa dibuka GD.'),
+            self::baris('max_execution_time', $waktuEksekusi === 0 ? 'tanpa batas' : $waktuEksekusi.' detik', $waktuEksekusi === 0 || $waktuEksekusi >= 30, 'Minimal 30 detik (atau tanpa batas), supaya pemrosesan foto dan cetak roster selesai.'),
+            self::baris('Ekstensi gd', $bacaan['gd'] ? 'aktif' : 'tidak aktif', $bacaan['gd'], 'Dipakai untuk mengecilkan foto bukti mengajar.'),
+            self::baris('Ekstensi exif', $bacaan['exif'] ? 'aktif' : 'tidak aktif', $bacaan['exif'], 'Dipakai untuk membaca arah foto dari kamera ponsel.'),
+            self::baris('Zona waktu', "aplikasi {$bacaan['zona_aplikasi']}, sekolah {$bacaan['zona_sekolah']}", $bacaan['zona_aplikasi'] === $bacaan['zona_sekolah'], 'Zona waktu aplikasi harus sama dengan zona waktu sekolah di Pengaturan Sekolah.'),
+            self::baris(
+                'Penjadwal (schedule:run)',
+                $jadwal === null ? 'belum pernah tercatat' : 'terakhir berjalan '.$jadwal->setTimezone($bacaan['sekarang']->getTimezone())->format('d/m/Y H.i'),
+                $jadwal !== null && $jadwal->greaterThanOrEqualTo($bacaan['sekarang']->subMinutes(self::MENIT_JADWAL_MAKS)),
+                'Cron menjalankan schedule:run setiap menit. Lebih dari 5 menit tanpa catatan berarti cron tidak berjalan.',
+            ),
+            self::baris(
+                'Batas foto',
+                "{$batasFotoMb} MB (unggahan sementara Livewire ".($batasLivewireMb === null ? 'tanpa batas' : "{$batasLivewireMb} MB").')',
+                $bacaan['batas_livewire_kb'] !== null && $bacaan['batas_livewire_kb'] * 1024 === PemrosesFoto::MAKS_BYTE,
+                'Batas PemrosesFoto dan unggahan sementara Livewire harus sama, supaya guru selalu melihat pesan yang sama.',
+            ),
+        ];
+    }
+
+    /**
+     * Mencatat bahwa schedule:run baru saja dimulai (dipanggil dari
+     * pendengar CommandStarting di AppServiceProvider).
+     */
+    public function catatJadwalBerjalan(): void
+    {
+        Cache::forever(self::KUNCI_JADWAL, $this->waktuSekolah->sekarang()->getTimestamp());
+    }
+
+    /**
+     * @return array{nama: string, nilai: string, cukup: bool, alasan: string}
+     */
+    private static function baris(string $nama, string $nilai, bool $cukup, string $alasan): array
+    {
+        return ['nama' => $nama, 'nilai' => $nilai, 'cukup' => $cukup, 'alasan' => $alasan];
+    }
+
+    /**
+     * Ukuran ini PHP ("16M", "16384K", "1G", atau angka byte) dalam byte;
+     * nilai yang tidak terbaca menjadi 0.
+     */
+    private static function keByte(string|false $ukuran): int
+    {
+        if ($ukuran === false || preg_match('/^\s*(\d+)\s*([KMG]?)\s*$/i', $ukuran, $cocok) !== 1) {
+            return 0;
+        }
+
+        return (int) $cocok[1] * match (strtoupper($cocok[2])) {
+            'K' => 1024,
+            'M' => 1024 * 1024,
+            'G' => 1024 * 1024 * 1024,
+            default => 1,
+        };
+    }
+}
