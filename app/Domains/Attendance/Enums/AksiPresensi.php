@@ -21,6 +21,7 @@ enum AksiPresensi: string
     case JamDitukar = 'jam_ditukar';
     case KunciJurnalDibuka = 'kunci_jurnal_dibuka';
     case AlasanTidakTerisiDiisi = 'alasan_tidak_terisi_diisi';
+    case KehadiranKelasDisesuaikan = 'kehadiran_kelas_disesuaikan';
 
     public function label(): string
     {
@@ -38,6 +39,7 @@ enum AksiPresensi: string
             self::JamDitukar => 'Jam mengajar ditukar',
             self::KunciJurnalDibuka => 'Kunci jurnal dibuka',
             self::AlasanTidakTerisiDiisi => 'Alasan jam tidak terisi diisi',
+            self::KehadiranKelasDisesuaikan => 'Kehadiran kelas disesuaikan dengan gerbang',
         };
     }
 }

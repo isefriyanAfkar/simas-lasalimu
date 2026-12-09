@@ -4,6 +4,7 @@ namespace Tests\Feature\Domains\Attendance\Services;
 
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PenutupanJurnal;
@@ -12,6 +13,7 @@ use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\BlokPertemuan;
 use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Domains\Attendance\Services\PenutupanJurnalService;
+use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
@@ -21,6 +23,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
 use Tests\TestCase;
 
@@ -156,6 +159,100 @@ class PenutupanJurnalTest extends TestCase
         $this->assertSame([2, 2], [$penutupan->jumlah_alpa, $penutupan->jumlah_bolos]);
     }
 
+    public function test_tidak_hadir_yang_sakit_atau_izin_di_gerbang_menjadi_sakit_atau_izin_dari_penutupan(): void
+    {
+        $this->gerbangStatus($this->andi, StatusPresensi::Sakit);
+        $this->gerbangStatus($this->budi, StatusPresensi::Izin);
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->andi->id => 'tidak_hadir', $this->budi->id => 'tidak_hadir', $this->citra->id => 'tidak_hadir']);
+
+        $hasil = $this->tutup('2026-12-08 00:10:00');
+
+        $this->assertSame([[1, 0]], array_map(fn (array $hari): array => [$hari['alpa'], $hari['bolos']], $hasil));
+        $this->assertSame(['Andi sakit penutupan', 'Budi izin penutupan', 'Citra alpa penutupan'], $this->kehadiranJam(1));
+    }
+
+    public function test_status_yang_dipilih_guru_tercatat_berasal_dari_guru(): void
+    {
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->andi->id => 'sakit', $this->budi->id => 'dispensasi']);
+
+        $this->assertSame(['Andi sakit guru', 'Budi dispensasi guru', 'Citra hadir guru'], $this->kehadiranJam(1));
+    }
+
+    public function test_jurnal_yang_dibuka_lagi_hanya_mengubah_asal_status_yang_diubah_guru(): void
+    {
+        $this->gerbangStatus($this->andi, StatusPresensi::Sakit);
+        $this->gerbangStatus($this->budi, StatusPresensi::Izin);
+        $blok = $this->blokContoh($this->hafida, 1);
+        $this->isi($this->hafida, $blok, [$this->andi->id => 'tidak_hadir', $this->budi->id => 'tidak_hadir']);
+        $this->tutup('2026-12-08 00:10:00');
+        $jurnal = PertemuanKelas::query()->where('jam_mulai_ke', 1)->sole();
+        app(JurnalMengajarService::class)->bukaKunci($this->operator, $jurnal, ['alasan' => 'Guru salah isi.']);
+
+        app(JurnalMengajarService::class)->isi($this->hafida->user, [
+            'tanggal' => '2026-12-07',
+            'blok' => $blok->kunci(),
+            'versi' => JurnalMengajarService::versi($jurnal->refresh()),
+            'status' => 'terlaksana',
+            'materi' => 'Persamaan kuadrat',
+            'kehadiran' => [$this->andi->id => 'sakit', $this->budi->id => 'hadir'],
+        ], null);
+
+        $this->assertSame(['Andi sakit penutupan', 'Budi hadir guru', 'Citra hadir guru'], $this->kehadiranJam(1));
+    }
+
+    public function test_gerbang_yang_dikoreksi_menjadi_sakit_atau_izin_sesudah_penutupan_mengubah_alpa_dari_penutupan(): void
+    {
+        $this->gerbang($this->andi, '07:30:00');
+        $citra = $this->gerbangStatus($this->citra, StatusPresensi::Alpa);
+        $andi = PresensiHarian::query()->where('siswa_id', $this->andi->id)->sole();
+        $budi = $this->gerbangStatus($this->budi, StatusPresensi::Alpa);
+        $eka = $this->gerbangStatus($this->eka, StatusPresensi::Alpa);
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->andi->id => 'tidak_hadir', $this->budi->id => 'dispensasi', $this->citra->id => 'tidak_hadir']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 08:20:00', 'Asia/Jakarta'));
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 3), [$this->eka->id => 'tidak_hadir']);
+        $this->tutup('2026-12-08 00:10:00');
+        KehadiranKelas::query()->where('siswa_id', $this->citra->id)->update(['asal_status' => null]);
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 09:00:00', 'Asia/Jakarta'));
+        foreach ([[$citra, 'sakit'], [$eka, 'izin'], [$andi, 'sakit'], [$budi, 'izin']] as [$rekap, $status]) {
+            app(PresensiGerbangService::class)->koreksi($this->operator, $rekap, ['status' => $status, 'alasan' => 'Surat dokter datang.']);
+        }
+
+        $this->assertSame(['Andi bolos penutupan', 'Budi dispensasi guru', 'Citra sakit penutupan'], $this->kehadiranJam(1));
+        $this->assertSame(['Eka izin penutupan'], $this->kehadiranJam(3));
+        $this->assertSame(
+            [['Citra', 'X-A · Matematika · Jam ke-1–2', 'alpa', 'sakit'], ['Eka', 'X-B · Matematika · Jam ke-3', 'alpa', 'izin']],
+            Activity::query()->where('event', 'kehadiran_kelas_disesuaikan')->orderBy('id')->get()->map(fn (Activity $log): array => [
+                $log->properties['siswa'], $log->properties['pertemuan'], $log->attribute_changes['old']['status'], $log->attribute_changes['attributes']['status'],
+            ])->all(),
+        );
+        $this->assertSame($this->operator->id, Activity::query()->where('event', 'kehadiran_kelas_disesuaikan')->value('causer_id'));
+    }
+
+    public function test_presensi_manual_sakit_sesudah_penutupan_mengubah_alpa_dari_penutupan(): void
+    {
+        $this->mulaiPresensi('2026-11-30');
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->citra->id => 'tidak_hadir']);
+        $this->tutup('2026-12-08 00:10:00');
+
+        app(PresensiGerbangService::class)->catatManual($this->operator, ['kelompok' => 'siswa', 'orang_id' => $this->citra->id, 'tanggal' => '2026-12-07', 'status' => 'sakit']);
+
+        $this->assertSame(['Andi hadir guru', 'Budi hadir guru', 'Citra sakit penutupan'], $this->kehadiranJam(1));
+    }
+
+    public function test_gerbang_tidak_mengubah_kehadiran_kelas_sesudah_semesternya_berakhir(): void
+    {
+        $citra = $this->gerbangStatus($this->citra, StatusPresensi::Alpa);
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->citra->id => 'tidak_hadir']);
+        $this->tutup('2026-12-08 00:10:00');
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-04 09:00:00', 'Asia/Jakarta'));
+        app(PresensiGerbangService::class)->koreksi($this->operator, $citra, ['status' => 'sakit', 'alasan' => 'Surat dokter datang.']);
+
+        $this->assertSame(['Andi hadir guru', 'Budi hadir guru', 'Citra alpa penutupan'], $this->kehadiranJam(1));
+        $this->assertSame(0, Activity::query()->where('event', 'kehadiran_kelas_disesuaikan')->count());
+    }
+
     public function test_perintah_menutup_dan_dijadwalkan_setiap_15_menit(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-07 23:00:00', 'Asia/Jakarta'));
@@ -200,6 +297,37 @@ class PenutupanJurnalTest extends TestCase
     private function gerbang(Siswa $siswa, ?string $jamMasuk): void
     {
         PresensiHarian::factory()->create(['siswa_id' => $siswa->id, 'tanggal' => '2026-12-07', 'jam_masuk' => $jamMasuk]);
+    }
+
+    /**
+     * Catatan gerbang Senin dengan status tanpa jam masuk (sakit, izin,
+     * alpa).
+     */
+    private function gerbangStatus(Siswa $siswa, StatusPresensi $status): PresensiHarian
+    {
+        return PresensiHarian::factory()->create(['siswa_id' => $siswa->id, 'tanggal' => '2026-12-07', 'status' => $status, 'jam_masuk' => null, 'menit_terlambat' => null]);
+    }
+
+    private function mulaiPresensi(string $tanggal): void
+    {
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->mulai_berlaku = $tanggal;
+        $pengaturan->save();
+    }
+
+    /**
+     * "Nama status asal" setiap kehadiran di jurnal yang dimulai jam ke-$jamKe,
+     * urut nama.
+     *
+     * @return list<string>
+     */
+    private function kehadiranJam(int $jamKe): array
+    {
+        return KehadiranKelas::query()->with('siswa.user')
+            ->whereIn('pertemuan_kelas_id', PertemuanKelas::query()->where('jam_mulai_ke', $jamKe)->select('id'))
+            ->get()
+            ->map(fn (KehadiranKelas $baris): string => $baris->siswa->user->name.' '.$baris->status->value.' '.($baris->asal_status->value ?? '-'))
+            ->sort()->values()->all();
     }
 
     /**

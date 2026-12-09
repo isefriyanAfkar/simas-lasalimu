@@ -3,6 +3,9 @@
 namespace App\Domains\Attendance\Services;
 
 use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Models\Semester;
+use App\Domains\Attendance\Enums\AksiPresensi;
+use App\Domains\Attendance\Enums\AsalStatusKehadiran;
 use App\Domains\Attendance\Enums\JenisPertemuan;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
 use App\Domains\Attendance\Enums\StatusPertemuan;
@@ -10,6 +13,7 @@ use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PenutupanJurnal;
 use App\Domains\Attendance\Models\PertemuanKelas;
+use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Ptk;
@@ -44,8 +48,12 @@ use Illuminate\Support\Facades\DB;
  *   terhitung bagi setiap gurunya; blok yang punya guru pengganti dihitung
  *   untuk penggantinya;
  * - kehadiran "tidak hadir" semua jurnal tanggal itu ditetapkan menjadi
- *   bolos atau alpa (tetapkanAlpaBolos);
- * - jumlahnya disimpan di baris penutupan.
+ *   sakit, izin, bolos, atau alpa menurut gerbang (tetapkanAlpaBolos);
+ * - jumlah alpa dan bolosnya disimpan di baris penutupan.
+ *
+ * Sesudah tanggal itu ditutup, gerbang yang menjadi sakit atau izin
+ * (surat datang kemudian) mengubah alpa dari penutupan menjadi sakit atau
+ * izin juga (sesuaikanDenganGerbang, dipanggil PresensiGerbangService).
  *
  * Jadwal dan presensi gerbang dibaca tanpa kunci; baris kehadiran_kelas
  * yang diubah dikunci. Modul ini tidak mengambil kunci identitas dan tidak
@@ -107,12 +115,16 @@ class PenutupanJurnalService
     }
 
     /**
-     * Kehadiran "tidak hadir" pada jurnal-jurnal ini menjadi bolos kalau
-     * siswa itu tercatat masuk gerbang (PresensiGerbang::statusSiswaPada,
-     * hadir atau bolos) sebelum blok jurnalnya berakhir, atau tercatat
-     * masuk tanpa jam masuk (catatan lama). Selain itu, termasuk yang
-     * masuk tepat saat atau sesudah blok berakhir, menjadi alpa. Baris
-     * yang diubah dikunci. Dipanggil di dalam transaksi pemanggil.
+     * Kehadiran "tidak hadir" pada jurnal-jurnal ini ditetapkan menurut
+     * status gerbang siswa itu (PresensiGerbang::statusSiswaPada):
+     * - sakit atau izin di gerbang menjadi sakit atau izin;
+     * - bolos kalau siswa itu tercatat masuk gerbang (hadir atau bolos)
+     *   sebelum blok jurnalnya berakhir, atau tercatat masuk tanpa jam masuk
+     *   (catatan lama);
+     * - selain itu, termasuk yang masuk tepat saat atau sesudah blok
+     *   berakhir, menjadi alpa.
+     * Semuanya berasal dari penutupan (asal_status penutupan). Baris yang
+     * diubah dikunci. Dipanggil di dalam transaksi pemanggil.
      *
      * @param  list<int>  $pertemuanId
      * @return array{alpa: int, bolos: int}
@@ -141,14 +153,80 @@ class PenutupanJurnalService
 
         foreach ($baris as $satu) {
             $masuk = $gerbang[(int) $satu->siswa_id] ?? null;
-            $bolos = $masuk !== null
-                && in_array($masuk['status'], [StatusPresensi::Hadir, StatusPresensi::Bolos], true)
-                && ($masuk['jam_masuk'] === null || self::jam($masuk['jam_masuk']) < self::jam((string) $selesai[$satu->pertemuan_kelas_id]));
-            $satu->update(['status' => $bolos ? StatusKehadiranKelas::Bolos : StatusKehadiranKelas::Alpa]);
-            $jumlah[$bolos ? 'bolos' : 'alpa']++;
+            $status = match (true) {
+                $masuk !== null && $masuk['status'] === StatusPresensi::Sakit => StatusKehadiranKelas::Sakit,
+                $masuk !== null && $masuk['status'] === StatusPresensi::Izin => StatusKehadiranKelas::Izin,
+                $masuk !== null
+                    && in_array($masuk['status'], [StatusPresensi::Hadir, StatusPresensi::Bolos], true)
+                    && ($masuk['jam_masuk'] === null || self::jam($masuk['jam_masuk']) < self::jam((string) $selesai[$satu->pertemuan_kelas_id])) => StatusKehadiranKelas::Bolos,
+                default => StatusKehadiranKelas::Alpa,
+            };
+            $satu->update(['status' => $status, 'asal_status' => AsalStatusKehadiran::Penutupan]);
+
+            if ($status === StatusKehadiranKelas::Alpa || $status === StatusKehadiranKelas::Bolos) {
+                $jumlah[$status === StatusKehadiranKelas::Bolos ? 'bolos' : 'alpa']++;
+            }
         }
 
         return $jumlah;
+    }
+
+    /**
+     * Status gerbang seorang siswa pada $tanggal baru saja menjadi sakit
+     * atau izin (presensi manual atau koreksi di PresensiGerbangService,
+     * dipanggil di dalam transaksinya). Kalau tanggal itu sudah ditutup,
+     * kehadiran kelas siswa itu yang berstatus alpa dari penutupan
+     * (asal_status penutupan, atau kosong pada baris lama, karena alpa
+     * selalu dari penutupan) ikut menjadi sakit atau izin. Status yang
+     * dipilih guru dan bolos tidak disentuh. Hanya selama semester jurnal
+     * itu belum berakhir menurut WaktuSekolah. Setiap baris yang berubah
+     * dicatat di log aktivitas atas nama $pelaku. Status gerbang lain tidak
+     * mengubah apa pun. Mengembalikan jumlah baris yang berubah.
+     *
+     * Baris penutupan tanggal itu dibaca dengan kunci bersama: penutupan
+     * yang sedang berjalan ditunggu sampai selesai, sehingga alpa yang baru
+     * ditetapkannya juga ikut disesuaikan; sebaliknya penutupan yang mulai
+     * sesudahnya menunggu transaksi pemanggil dan membaca status gerbang
+     * yang baru.
+     */
+    public function sesuaikanDenganGerbang(User $pelaku, string $tanggal, int $siswaId, StatusPresensi $statusGerbang): int
+    {
+        $status = match ($statusGerbang) {
+            StatusPresensi::Sakit => StatusKehadiranKelas::Sakit,
+            StatusPresensi::Izin => StatusKehadiranKelas::Izin,
+            default => null,
+        };
+
+        if ($status === null || ! PenutupanJurnal::query()->where('tanggal', $tanggal)->sharedLock()->exists()) {
+            return 0;
+        }
+
+        $baris = KehadiranKelas::query()
+            ->with(['siswa.user', 'pertemuan.rombel', 'pertemuan.kelompokMapelPilihan', 'pertemuan.mataPelajaran'])
+            ->where('siswa_id', $siswaId)
+            ->where('status', StatusKehadiranKelas::Alpa->value)
+            ->where(fn ($kueri) => $kueri->where('asal_status', AsalStatusKehadiran::Penutupan->value)->orWhereNull('asal_status'))
+            ->whereIn('pertemuan_kelas_id', PertemuanKelas::query()
+                ->where('tanggal', $tanggal)
+                ->whereIn('semester_id', Semester::query()->where('tanggal_selesai', '>=', $this->waktuSekolah->hariIni())->select('id'))
+                ->select('id'))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($baris as $satu) {
+            $satu->update(['status' => $status, 'asal_status' => AsalStatusKehadiran::Penutupan]);
+
+            activity('presensi')
+                ->causedBy($pelaku)
+                ->performedOn($satu)
+                ->event(AksiPresensi::KehadiranKelasDisesuaikan->value)
+                ->withChanges(['attributes' => ['status' => $status->value], 'old' => ['status' => StatusKehadiranKelas::Alpa->value]])
+                ->withProperties(['siswa' => $satu->siswa->user->name, 'tanggal' => $tanggal, 'pertemuan' => $satu->pertemuan->label().' · '.$satu->pertemuan->jam()])
+                ->log(AksiPresensi::KehadiranKelasDisesuaikan->label());
+        }
+
+        return $baris->count();
     }
 
     /**

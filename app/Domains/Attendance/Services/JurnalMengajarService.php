@@ -7,6 +7,7 @@ use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Attendance\Enums\AksiPresensi;
 use App\Domains\Attendance\Enums\AlasanTidakTerlaksana;
+use App\Domains\Attendance\Enums\AsalStatusKehadiran;
 use App\Domains\Attendance\Enums\JenisPertemuan;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
 use App\Domains\Attendance\Enums\StatusPertemuan;
@@ -44,7 +45,7 @@ use Throwable;
  *   dibuka_sampai belum lewat; diperiksa lagi pada baris yang dikunci.
  *   Tanggal yang belum tiba ditolak. Pada tanggal yang sudah ditutup
  *   (PenutupanJurnalService), "tidak hadir" langsung ditetapkan menjadi
- *   alpa atau bolos. Terlaksana baru bisa
+ *   alpa, bolos, sakit, atau izin (tetapkanAlpaBolos). Terlaksana baru bisa
  *   disimpan mulai 15 menit sebelum blok dimulai (terlaksanaMulai); tidak
  *   terlaksana boleh kapan saja di hari itu;
  * - form mengirim versi jurnal yang dibukanya (versi()). Kalau jurnal sudah
@@ -58,7 +59,9 @@ use Throwable;
  *   status yang tersimpan atau status awal. Status yang boleh dikirim hanya
  *   pilihan guru (hadir, sakit, izin, dispensasi, tidak hadir), dan hanya
  *   untuk peserta. Siswa yang sudah tercatat tetap tercatat dengan rombel
- *   lamanya; anggota baru ditambahkan;
+ *   lamanya; anggota baru ditambahkan. Status yang berubah atau baru
+ *   tercatat berasal dari guru (asal_status guru); status yang tidak
+ *   berubah tetap dengan asalnya (misalnya sakit dari penutupan);
  * - tidak terlaksana: alasan wajib dari daftar (lainnya dengan
  *   keterangan); materi, foto, dan kehadiran dibuang;
  * - jam, mapel, dan sasaran disalin dari blok saat jurnal dibuat. ptk_id
@@ -679,7 +682,8 @@ class JurnalMengajarService
             $id = (int) $satu->siswa->getKey();
             $statusSiswa = isset($valid['kehadiran'][$id]) ? StatusKehadiranKelas::from($valid['kehadiran'][$id]) : $satu->status;
             $baris = $tersimpan->get($id) ?? new KehadiranKelas(['pertemuan_kelas_id' => $jurnal->getKey(), 'siswa_id' => $id, 'rombel_id' => $satu->rombel->getKey()]);
-            $baris->fill(['status' => $statusSiswa, 'penanda' => $satu->penanda])->save();
+            $asal = $baris->exists && $baris->status === $statusSiswa ? $baris->asal_status : AsalStatusKehadiran::Guru;
+            $baris->fill(['status' => $statusSiswa, 'asal_status' => $asal, 'penanda' => $satu->penanda])->save();
         }
 
         if ($tanggalLewat && $this->penutupanJurnal->sudahDitutup($blok->tanggal)) {

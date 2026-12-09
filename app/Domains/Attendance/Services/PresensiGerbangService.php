@@ -88,6 +88,7 @@ class PresensiGerbangService
         private PengenalKartu $pengenalKartu,
         private JadwalPresensi $jadwalPresensi,
         private RombelSiswa $rombelSiswa,
+        private PenutupanJurnalService $penutupanJurnal,
     ) {}
 
     public function pindai(User $perangkat, string $dibaca): HasilPindai
@@ -208,8 +209,11 @@ class PresensiGerbangService
      * - orang yang sudah punya catatan hari itu ditolak; itu lewat koreksi.
      *
      * Dicatat di log atas nama petugas (event presensi_manual) dan diumumkan
-     * dengan PresensiTercatat (manual) sesudah commit. Hanya mengunci
-     * catatan orang itu pada tanggal itu.
+     * dengan PresensiTercatat (manual) sesudah commit. Siswa yang dicatat
+     * sakit atau izin pada tanggal yang jurnalnya sudah ditutup: alpa kelas
+     * dari penutupan ikut berubah, di transaksi yang sama
+     * (PenutupanJurnalService::sesuaikanDenganGerbang). Mengunci catatan
+     * orang itu pada tanggal itu, dan baris kehadiran kelas yang berubah.
      *
      * @param  array<string, mixed>  $data  kelompok, orang_id, tanggal, status, jam_masuk, keterangan
      *
@@ -300,6 +304,10 @@ class PresensiGerbangService
                 ->withProperties(['label' => $this->labelRekap($rekap)])
                 ->log(AksiPresensi::PresensiManual->label());
 
+            if ($kelompok === KelompokPresensi::Siswa) {
+                $this->penutupanJurnal->sesuaikanDenganGerbang($petugas, $tanggal, (int) $orang['model']->getKey(), $status);
+            }
+
             PresensiTercatat::dispatch((int) $rekap->getKey(), JenisKejadianPresensi::Manual);
 
             return $rekap;
@@ -321,7 +329,11 @@ class PresensiGerbangService
      * sumber catatan menjadi koreksi dan diubah_oleh petugas itu. Dicatat di
      * log (event presensi_dikoreksi) dengan nilai lama, nilai baru, dan
      * alasannya, lalu diumumkan dengan PresensiTercatat (koreksi) sesudah
-     * commit. Hanya mengunci catatan itu.
+     * commit. Status siswa yang dikoreksi menjadi sakit atau izin pada
+     * tanggal yang jurnalnya sudah ditutup ikut mengubah alpa kelas dari
+     * penutupan, di transaksi yang sama
+     * (PenutupanJurnalService::sesuaikanDenganGerbang). Mengunci catatan itu
+     * dan baris kehadiran kelas yang berubah.
      *
      * @param  array<string, mixed>  $data  status, jam_masuk, jam_pulang, alasan
      *
@@ -397,6 +409,10 @@ class PresensiGerbangService
                 ->withChanges(['attributes' => $berubah, 'old' => array_intersect_key($lama, $berubah)])
                 ->withProperties(['alasan' => $data['alasan'], 'label' => $this->labelRekap($terkunci)])
                 ->log(AksiPresensi::PresensiDikoreksi->label());
+
+            if ($terkunci->siswa_id !== null && array_key_exists('status', $berubah)) {
+                $this->penutupanJurnal->sesuaikanDenganGerbang($petugas, $terkunci->tanggal->toDateString(), (int) $terkunci->siswa_id, $terkunci->status);
+            }
 
             PresensiTercatat::dispatch((int) $terkunci->getKey(), JenisKejadianPresensi::Koreksi);
 
