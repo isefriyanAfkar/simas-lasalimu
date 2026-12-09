@@ -182,6 +182,8 @@ class RekapPresensiKelasTest extends TestCase
             [$this->andi, '2026-11-03', StatusPresensi::Izin],
             [$this->andi, '2026-11-04', StatusPresensi::Alpa],
             [$this->andi, '2026-11-05', StatusPresensi::Hadir],
+            [$this->andi, '2026-11-06', StatusPresensi::Bolos],
+            [$this->andi, '2026-11-09', StatusPresensi::Bolos],
             [$this->budi, '2026-11-02', StatusPresensi::Sakit],
             [$this->eka, '2026-11-02', StatusPresensi::Alpa],
         ] as [$siswa, $tanggal, $status]) {
@@ -189,9 +191,9 @@ class RekapPresensiKelasTest extends TestCase
         }
 
         $this->assertSame([
-            [$this->andi->id, 1, 1, 1],
-            [$this->budi->id, 1, 0, 0],
-        ], array_map(fn (array $baris): array => [$baris['siswa_id'], $baris['sakit'], $baris['izin'], $baris['alpa']], $this->rekap()->gerbangSemester($this->xa)));
+            [$this->andi->id, 1, 1, 1, 2],
+            [$this->budi->id, 1, 0, 0, 0],
+        ], array_map(fn (array $baris): array => [$baris['siswa_id'], $baris['sakit'], $baris['izin'], $baris['alpa'], $baris['bolos'] ?? null], $this->rekap()->gerbangSemester($this->xa)));
     }
 
     private function pukul(string $jam): void

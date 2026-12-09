@@ -92,6 +92,7 @@ class RekapKelasPageTest extends TestCase
             ->assertSeeText('Pertemuan')
             ->assertViewHas('pertemuan', fn (?array $baris): bool => $baris !== null && array_column($baris, 'jam') === ['Jam ke-1–2', 'Jam ke-4'])
             ->assertSeeText('Kehadiran harian (gerbang) semester ini')
+            ->assertSeeHtml('<th class="angka">Bolos</th></tr></thead>')
             ->assertViewHas('gerbang', fn (?array $gerbang): bool => $gerbang !== null && $gerbang[0]['siswa_id'] === $this->citra->id && $gerbang[0]['sakit'] === 1)
             ->assertDontSeeText('Semua rombel')
             ->assertDontSeeText('Jam tidak terisi per guru');

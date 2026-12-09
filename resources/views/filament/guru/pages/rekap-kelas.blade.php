@@ -164,10 +164,10 @@
                 @else
                     <div class="gulir">
                         <table>
-                            <thead><tr><th>Nama</th><th class="angka">Sakit</th><th class="angka">Izin</th><th class="angka">Alpa</th></tr></thead>
+                            <thead><tr><th>Nama</th><th class="angka">Sakit</th><th class="angka">Izin</th><th class="angka">Alpa</th><th class="angka">Bolos</th></tr></thead>
                             <tbody>
                                 @foreach ($gerbang as $baris)
-                                    <tr><td>{{ $baris['nama'] }}</td><td class="angka">{{ $baris['sakit'] }}</td><td class="angka">{{ $baris['izin'] }}</td><td class="angka">{{ $baris['alpa'] }}</td></tr>
+                                    <tr><td>{{ $baris['nama'] }}</td><td class="angka">{{ $baris['sakit'] }}</td><td class="angka">{{ $baris['izin'] }}</td><td class="angka">{{ $baris['alpa'] }}</td><td class="angka">{{ $baris['bolos'] }}</td></tr>
                                 @endforeach
                             </tbody>
                         </table>
