@@ -91,6 +91,23 @@ menolak menimpa file ini. Di saat seperti itu, cabut tandanya dulu dengan
 `git update-index --no-skip-worktree public/.htaccess`. Setelah itu gabungkan
 perubahannya, pastikan blok `FilesMatch` tetap di awal, lalu pasang tandanya lagi.
 
+**Ekstensi foto.** Foto bukti jurnal mengajar dikecilkan dengan ekstensi
+`gd`, dan arah foto dari kamera ponsel dibaca dengan ekstensi `exif`.
+Periksa keduanya untuk PHP web dan PHP baris perintah:
+
+```bash
+/opt/alt/php84/usr/bin/php -m | grep -i -E "^(gd|exif)$"
+```
+
+Keluarannya harus memuat dua baris, `exif` dan `gd`. Kalau salah satu tidak
+ada, aktifkan di hPanel (Advanced → PHP Configuration → PHP Extensions).
+Tanpa `exif`, foto JPEG ditolak dengan pesan "Server belum bisa membaca arah
+foto (ekstensi PHP exif belum aktif). Hubungi admin." Tanpa `gd`, foto tidak
+bisa diproses sama sekali.
+
+Sesudah situs berjalan, unggah satu foto yang diambil dengan ponsel dalam
+posisi tegak. Foto yang tersimpan harus tetap tegak, tidak terbaring.
+
 ### 5. Dependensi dan `.env`
 
 ```bash
