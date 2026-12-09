@@ -241,9 +241,21 @@ class PeranDanIzinSeeder extends Seeder
     ];
 
     /**
+     * Jurnal Mengajar untuk piket: melihat jurnal hari yang sudah lewat dan
+     * mengisi alasan jam tidak terisi. Membuka kunci (BukaKunci) hanya
+     * untuk operator, lihat OPERATOR_PERMISSIONS.
+     *
+     * @var list<string>
+     */
+    public const array JURNAL_MENGAJAR_PIKET_PERMISSIONS = [
+        'ViewAny:PertemuanKelas',
+        'IsiAlasan:PertemuanKelas',
+    ];
+
+    /**
      * Pekerjaan Petugas Presensi (piket): kios (Pindai), presensi harian
-     * (input manual adalah Create, koreksi Update), kartu, dan penunjukan
-     * guru pengganti. Operator juga memegangnya.
+     * (input manual adalah Create, koreksi Update), kartu, penunjukan guru
+     * pengganti, dan alasan jam tidak terisi. Operator juga memegangnya.
      *
      * @var list<string>
      */
@@ -258,6 +270,7 @@ class PeranDanIzinSeeder extends Seeder
         'Create:KartuPresensi',
         'Update:KartuPresensi',
         ...self::PENGGANTIAN_GURU_PERMISSIONS,
+        ...self::JURNAL_MENGAJAR_PIKET_PERMISSIONS,
     ];
 
     /**
@@ -302,6 +315,7 @@ class PeranDanIzinSeeder extends Seeder
         ...self::HARI_LIBUR_PERMISSIONS,
         ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS,
         ...self::PETUGAS_PRESENSI_PERMISSIONS,
+        'BukaKunci:PertemuanKelas',
     ];
 
     public function run(): void
@@ -312,7 +326,7 @@ class PeranDanIzinSeeder extends Seeder
             Role::findOrCreate($peran->value, 'web');
         }
 
-        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::POLA_JAM_PERMISSIONS, ...self::PERIODE_KHUSUS_PERMISSIONS, ...self::ROSTER_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS, ...self::PETUGAS_PRESENSI_PERMISSIONS] as $permission) {
+        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::POLA_JAM_PERMISSIONS, ...self::PERIODE_KHUSUS_PERMISSIONS, ...self::ROSTER_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS, ...self::PETUGAS_PRESENSI_PERMISSIONS, 'BukaKunci:PertemuanKelas'] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }
 

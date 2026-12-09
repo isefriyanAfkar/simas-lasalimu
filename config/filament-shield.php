@@ -27,6 +27,7 @@ use App\Filament\Resources\PengecualianWaktuPresensis\PengecualianWaktuPresensiR
 use App\Filament\Resources\PenggantianGurus\PenggantianGuruResource;
 use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
 use App\Filament\Resources\PeriodeKhususes\PeriodeKhususResource;
+use App\Filament\Resources\PertemuanKelas\PertemuanKelasResource;
 use App\Filament\Resources\PolaJams\PolaJamResource;
 use App\Filament\Resources\PresensiHarians\PresensiHarianResource;
 use App\Filament\Resources\Ptks\PtkResource;
@@ -247,6 +248,7 @@ return [
             KartuPresensiResource::class,
             PresensiHarianResource::class,
             PenggantianGuruResource::class,
+            PertemuanKelasResource::class,
         ],
     ],
 

@@ -126,6 +126,33 @@ class TukarJamTest extends TestCase
         $this->assertSame(['ditukar', $tukarLagi->id, null], [$jurnalTiga->status->value, $jurnalTiga->ditukar_ke_id, $jurnalTiga->alasan]);
     }
 
+    public function test_jam_asli_yang_sudah_tertutup_tidak_terisi_bisa_ditukar_dan_menjadi_ditukar(): void
+    {
+        $tidakTerisi = PertemuanKelas::factory()->create([
+            'semester_id' => $this->ganjil->id,
+            'tanggal' => '2026-12-07',
+            'jam_mulai_ke' => 3,
+            'jam_selesai_ke' => 3,
+            'mulai' => '08:30:00',
+            'selesai' => '09:15:00',
+            'rombel_id' => $this->xb->id,
+            'mata_pelajaran_id' => $this->mtk->id,
+            'status' => 'tidak_terisi',
+            'materi' => null,
+            'alasan' => 'rapat',
+            'ptk_id' => $this->hafida->id,
+            'penugasan_mengajar_id' => $this->penugasanHafida($this->xb->id)->id,
+        ]);
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 10:50:00', 'Asia/Jakarta'));
+
+        $this->assertSame(['2026-12-07 jam 3', '2026-12-08 jam 2', '2026-12-14 jam 3'], $this->calon());
+
+        $tukar = $this->tukar(['asli_tanggal' => '2026-12-07', 'asli_blok' => $this->kunciAsli($this->xb->id, 3)]);
+
+        $tidakTerisi->refresh();
+        $this->assertSame(['ditukar', $tukar->id, null], [$tidakTerisi->status->value, $tidakTerisi->ditukar_ke_id, $tidakTerisi->alasan]);
+    }
+
     public function test_jam_hari_ini_yang_bentrok_tidak_ada_atau_kelas_yang_bukan_miliknya_ditolak(): void
     {
         $this->assertValidationError('jam_mulai_ke', 'Jam itu bertabrakan dengan jam mengajar Anda yang lain.', fn () => $this->tukar(['jam_mulai_ke' => 3, 'jam_selesai_ke' => 3]));

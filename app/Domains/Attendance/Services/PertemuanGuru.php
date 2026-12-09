@@ -109,6 +109,52 @@ class PertemuanGuru
     }
 
     /**
+     * Semua blok terjadwal pada tanggal itu, masing-masing dengan
+     * penunjukan pengganti dan jurnalnya, untuk penutupan jurnal. Tanggal
+     * libur tidak punya blok.
+     *
+     * @return list<BlokPertemuan>
+     */
+    public function blokTerjadwal(string $tanggal): array
+    {
+        $penggantian = $this->penggantian($tanggal);
+        $blok = array_map(fn (BlokPertemuan $satu): BlokPertemuan => $satu->denganPenggantian($penggantian[$satu->kunci()] ?? null), $this->blok($this->jadwalPelajaran->untuk($tanggal)));
+        $jurnal = $this->jurnal($tanggal, $blok);
+
+        return array_map(fn (BlokPertemuan $satu): BlokPertemuan => $satu->denganJurnal($jurnal[$satu->kunci()] ?? null), $blok);
+    }
+
+    /**
+     * Blok guru ini pada tanggal yang sudah lewat yang jurnalnya sedang
+     * dibuka operator (dibuka_sampai belum lewat), urut tanggal lalu jam.
+     *
+     * @return list<BlokPertemuan>
+     */
+    public function jurnalDibuka(Ptk $ptk): array
+    {
+        $sekarang = $this->waktuSekolah->sekarang();
+        $tanggal = PertemuanKelas::query()
+            ->where('dibuka_sampai', '>', $sekarang->format('Y-m-d H:i:s'))
+            ->where('tanggal', '<', $this->waktuSekolah->hariIni())
+            ->orderBy('tanggal')
+            ->distinct()
+            ->pluck('tanggal')
+            ->map(fn (mixed $satu): string => CarbonImmutable::parse($satu)->toDateString())
+            ->unique();
+        $blok = [];
+
+        foreach ($tanggal as $satu) {
+            foreach ($this->pada($ptk, $satu)->blok as $kandidat) {
+                if ($kandidat->jurnal !== null && $kandidat->jurnal->masihDibukaPada($sekarang) && ! $kandidat->digantikanBagi($ptk)) {
+                    $blok[] = $kandidat;
+                }
+            }
+        }
+
+        return $blok;
+    }
+
+    /**
      * Guru yang punya blok terjadwal pada tanggal itu, urut nama, untuk
      * memilih guru yang berhalangan.
      *
@@ -248,8 +294,8 @@ class PertemuanGuru
     /**
      * Jam asli yang boleh ditukar ke hari ini untuk sasaran itu: blok
      * terjadwal guru ini (tidak sedang digantikan) paling jauh
-     * BATAS_HARI_TUKAR hari sebelum atau sesudah hari ini, yang belum
-     * punya jurnal atau jurnalnya tidak terlaksana. Urut tanggal lalu jam.
+     * BATAS_HARI_TUKAR hari sebelum atau sesudah hari ini yang boleh
+     * menjadi jam asli (bolehJadiJamAsli). Urut tanggal lalu jam.
      *
      * @return list<BlokPertemuan>
      */
@@ -275,14 +321,15 @@ class PertemuanGuru
 
     /**
      * Jam asli bisa ditukar: blok terjadwal yang diajar guru ini sendiri
-     * dan jurnalnya belum ada atau tidak terlaksana.
+     * dan jurnalnya belum ada, tidak terlaksana, atau sudah ditutup tidak
+     * terisi.
      */
     public static function bolehJadiJamAsli(BlokPertemuan $blok, Ptk $ptk): bool
     {
         return ! $blok->diLuarJadwal()
             && self::diajar($blok, (int) $ptk->getKey())
             && ! $blok->digantikanBagi($ptk)
-            && ($blok->jurnal === null || $blok->jurnal->status === StatusPertemuan::TidakTerlaksana);
+            && ($blok->jurnal === null || in_array($blok->jurnal->status, [StatusPertemuan::TidakTerlaksana, StatusPertemuan::TidakTerisi], true));
     }
 
     /**

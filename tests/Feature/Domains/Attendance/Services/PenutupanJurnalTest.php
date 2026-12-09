@@ -1,0 +1,238 @@
+<?php
+
+namespace Tests\Feature\Domains\Attendance\Services;
+
+use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Attendance\Models\HariLibur;
+use App\Domains\Attendance\Models\KehadiranKelas;
+use App\Domains\Attendance\Models\PenutupanJurnal;
+use App\Domains\Attendance\Models\PertemuanKelas;
+use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Attendance\Services\BlokPertemuan;
+use App\Domains\Attendance\Services\JurnalMengajarService;
+use App\Domains\Attendance\Services\PenutupanJurnalService;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
+use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\Siswa;
+use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
+use Tests\TestCase;
+
+/**
+ * Penutupan jurnal (PenutupanJurnalService, simas:tutup-jurnal) dengan
+ * jadwal contoh JadwalMengajarContoh: Senin 7 Desember 2026 ditutup sesudah
+ * harinya lewat. Jurnal mulai berlaku 7 Desember 2026. Selasa tidak punya
+ * roster.
+ */
+class PenutupanJurnalTest extends TestCase
+{
+    use JadwalMengajarContoh;
+    use LazilyRefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('local');
+        $this->siapkanJadwalMengajar();
+        $this->jurnalMulaiBerlaku('2026-12-07');
+    }
+
+    public function test_blok_terjadwal_tanpa_jurnal_menjadi_tidak_terisi_sesudah_harinya_lewat(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 08:20:00', 'Asia/Jakarta'));
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 3));
+        $penggantian = app(JurnalMengajarService::class)->tunjukPengganti($this->operator, [
+            'tanggal' => '2026-12-07',
+            'ptk_asal_id' => $this->sari->id,
+            'blok' => $this->blokContoh($this->sari, 5)->kunci(),
+            'ptk_pengganti_id' => $this->hafida->id,
+            'alasan' => 'dinas',
+        ]);
+
+        $hasil = $this->tutup('2026-12-08 00:10:00');
+
+        $this->assertSame([['tanggal' => '2026-12-07', 'ada_pelajaran' => true, 'tidak_terisi' => 4, 'alpa' => 0, 'bolos' => 0]], $hasil);
+        $this->assertSame([
+            [1, 2, '07:00:00', '08:30:00', $this->xa->id, null, $this->mtk->id, 'terjadwal', $this->darto->id, $this->penugasan($this->darto, $this->xa->id, $this->mtk->id), null, null, null, null],
+            [4, 4, '09:15:00', '10:00:00', $this->xa->id, null, $this->mapel('P5'), 'terjadwal', $this->darto->id, $this->penugasan($this->darto, $this->xa->id, $this->mapel('P5')), null, null, null, null],
+            [5, 5, '10:15:00', '11:00:00', $this->xb->id, null, $this->mapel('BK'), 'terjadwal', $this->hafida->id, null, $penggantian->id, null, null, null],
+            [6, 6, '11:00:00', '11:45:00', null, $this->pjok->id, $this->pjok->mata_pelajaran_id, 'terjadwal', $this->sari->id, null, null, null, null, null],
+        ], PertemuanKelas::query()->where('status', 'tidak_terisi')->orderBy('jam_mulai_ke')->get()->map(fn (PertemuanKelas $jurnal): array => [
+            $jurnal->jam_mulai_ke, $jurnal->jam_selesai_ke, $jurnal->mulai, $jurnal->selesai, $jurnal->rombel_id, $jurnal->kelompok_mapel_pilihan_id, $jurnal->mata_pelajaran_id,
+            $jurnal->jenis->value, $jurnal->ptk_id, $jurnal->penugasan_mengajar_id, $jurnal->penggantian_guru_id, $jurnal->alasan, $jurnal->diisi_oleh, $jurnal->materi,
+        ])->all());
+        $this->assertSame(['terlaksana'], PertemuanKelas::query()->where('jam_mulai_ke', 3)->pluck('status')->map->value->all());
+        $this->assertSame($this->ganjil->id, PertemuanKelas::query()->where('status', 'tidak_terisi')->value('semester_id'));
+
+        $penutupan = PenutupanJurnal::query()->sole();
+        $this->assertSame(['2026-12-07', true, 4, 0, 0, '2026-12-08 00:10:00'], [$penutupan->tanggal->toDateString(), $penutupan->ada_pelajaran, $penutupan->jumlah_tidak_terisi, $penutupan->jumlah_alpa, $penutupan->jumlah_bolos, $penutupan->ditutup_pada->format('Y-m-d H:i:s')]);
+    }
+
+    public function test_tanggal_ditutup_sesudah_harinya_lewat_dan_mulai_tanggal_berlaku(): void
+    {
+        $this->assertSame([], $this->tutup('2026-12-07 23:55:00'));
+
+        $this->jurnalMulaiBerlaku(null);
+        $this->assertSame([], $this->tutup('2026-12-08 00:10:00'));
+
+        $this->jurnalMulaiBerlaku('2026-12-08');
+        $this->assertSame([['tanggal' => '2026-12-08', 'ada_pelajaran' => false, 'tidak_terisi' => 0, 'alpa' => 0, 'bolos' => 0]], $this->tutup('2026-12-09 00:10:00'));
+        $this->assertSame(0, PertemuanKelas::query()->count());
+
+        $this->jurnalMulaiBerlaku('2026-12-07');
+        $this->assertSame(['2026-12-07', '2026-12-09', '2026-12-10'], array_column($this->tutup('2026-12-11 06:00:00'), 'tanggal'));
+    }
+
+    public function test_tanggal_yang_terlewat_ditutup_urut_dari_yang_terlama(): void
+    {
+        $hasil = $this->tutup('2026-12-10 06:00:00');
+
+        $this->assertSame(['2026-12-07', '2026-12-08', '2026-12-09'], array_column($hasil, 'tanggal'));
+        $this->assertSame([true, false, false], array_column($hasil, 'ada_pelajaran'));
+    }
+
+    public function test_dijalankan_dua_kali_tetap_satu_baris(): void
+    {
+        $this->tutup('2026-12-08 00:10:00');
+        $this->assertSame([], $this->tutup('2026-12-08 00:25:00'));
+
+        $this->assertSame(5, PertemuanKelas::query()->where('status', 'tidak_terisi')->count());
+        $this->assertSame(1, PenutupanJurnal::query()->count());
+    }
+
+    public function test_hari_libur_tidak_dihitung(): void
+    {
+        HariLibur::factory()->create(['tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-07']);
+
+        $this->assertSame([['tanggal' => '2026-12-07', 'ada_pelajaran' => false, 'tidak_terisi' => 0, 'alpa' => 0, 'bolos' => 0]], $this->tutup('2026-12-08 00:10:00'));
+        $this->assertSame(0, PertemuanKelas::query()->count());
+    }
+
+    public function test_jam_yang_ditukar_tidak_dihitung(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 10:50:00', 'Asia/Jakarta'));
+        app(JurnalMengajarService::class)->tukar($this->hafida->user, [
+            'sasaran' => 'r'.$this->xb->id.'-m'.$this->mtk->id,
+            'jam_mulai_ke' => 6,
+            'jam_selesai_ke' => 6,
+            'asli_tanggal' => '2026-12-07',
+            'asli_blok' => $this->blokContoh($this->hafida, 3)->kunci(),
+            'materi' => 'Persamaan kuadrat',
+        ], $this->fotoContoh());
+
+        $this->tutup('2026-12-08 00:10:00');
+
+        $this->assertSame(
+            ['1 tidak_terisi', '3 ditukar', '4 tidak_terisi', '5 tidak_terisi', '6 terlaksana', '6 tidak_terisi'],
+            PertemuanKelas::query()->orderBy('jam_mulai_ke')->orderBy('status')->get()->map(fn (PertemuanKelas $jurnal): string => $jurnal->jam_mulai_ke.' '.$jurnal->status->value)->all(),
+        );
+    }
+
+    public function test_tidak_hadir_menjadi_bolos_kalau_masuk_gerbang_sebelum_blok_berakhir_dan_alpa_kalau_tidak(): void
+    {
+        $this->gerbang($this->andi, '08:29:00');
+        $this->gerbang($this->budi, '08:30:00');
+        $this->gerbang($this->eka, null);
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->andi->id => 'tidak_hadir', $this->budi->id => 'tidak_hadir', $this->citra->id => 'tidak_hadir']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 08:20:00', 'Asia/Jakarta'));
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 3), [$this->eka->id => 'tidak_hadir']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 11:00:00', 'Asia/Jakarta'));
+        $this->isi($this->sari, $this->blokContoh($this->sari, 6), [$this->andi->id => 'sakit', $this->eka->id => 'hadir']);
+
+        $hasil = $this->tutup('2026-12-08 00:10:00');
+
+        $this->assertSame([[2, 2]], array_map(fn (array $hari): array => [$hari['alpa'], $hari['bolos']], $hasil));
+        $this->assertSame([
+            'Citra jam 1 alpa', 'Andi jam 1 bolos', 'Budi jam 1 alpa', 'Eka jam 3 bolos', 'Andi jam 6 sakit', 'Eka jam 6 hadir',
+        ], KehadiranKelas::query()->with(['siswa.user', 'pertemuan'])->orderBy('id')->get()->map(fn (KehadiranKelas $baris): string => $baris->siswa->user->name.' jam '.$baris->pertemuan->jam_mulai_ke.' '.$baris->status->value)->all());
+        $penutupan = PenutupanJurnal::query()->sole();
+        $this->assertSame([2, 2], [$penutupan->jumlah_alpa, $penutupan->jumlah_bolos]);
+    }
+
+    public function test_perintah_menutup_dan_dijadwalkan_setiap_15_menit(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 23:00:00', 'Asia/Jakarta'));
+        $this->artisan('simas:tutup-jurnal')
+            ->expectsOutputToContain('Tidak ada tanggal jurnal yang perlu ditutup.')
+            ->assertSuccessful();
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-09 00:10:00', 'Asia/Jakarta'));
+        $this->artisan('simas:tutup-jurnal')
+            ->expectsOutputToContain('2026-12-07: 5 jam tidak terisi, 0 alpa, 0 bolos.')
+            ->expectsOutputToContain('2026-12-08: tidak ada pelajaran.')
+            ->assertSuccessful();
+
+        $tutup = collect(app(Schedule::class)->events())->first(fn (Event $event): bool => str_contains((string) $event->command, 'simas:tutup-jurnal'));
+        $this->assertNotNull($tutup);
+        $this->assertSame('*/15 * * * *', $tutup->expression);
+        $this->assertTrue($tutup->withoutOverlapping);
+        $this->assertSame(10, $tutup->expiresAt);
+    }
+
+    /**
+     * @return list<array{tanggal: string, ada_pelajaran: bool, tidak_terisi: int, alpa: int, bolos: int}>
+     */
+    private function tutup(string $waktu): array
+    {
+        $this->travelTo(CarbonImmutable::parse($waktu, 'Asia/Jakarta'));
+
+        return app(PenutupanJurnalService::class)->jalankan();
+    }
+
+    private function jurnalMulaiBerlaku(?string $tanggal): void
+    {
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->jurnal_mulai_berlaku = $tanggal;
+        $pengaturan->save();
+    }
+
+    /**
+     * Catatan gerbang Senin: hadir dengan jam masuk itu (null untuk catatan
+     * lama tanpa jam masuk).
+     */
+    private function gerbang(Siswa $siswa, ?string $jamMasuk): void
+    {
+        PresensiHarian::factory()->create(['siswa_id' => $siswa->id, 'tanggal' => '2026-12-07', 'jam_masuk' => $jamMasuk]);
+    }
+
+    /**
+     * @param  array<int, string>  $kehadiran
+     */
+    private function isi(Ptk $guru, BlokPertemuan $blok, array $kehadiran = []): PertemuanKelas
+    {
+        return app(JurnalMengajarService::class)->isi($guru->user, [
+            'tanggal' => $blok->tanggal,
+            'blok' => $blok->kunci(),
+            'versi' => JurnalMengajarService::versi($blok->jurnal),
+            'status' => 'terlaksana',
+            'materi' => 'Persamaan kuadrat',
+            'kehadiran' => $kehadiran,
+        ], $this->fotoContoh());
+    }
+
+    private function penugasan(Ptk $guru, int $rombelId, int $mapelId): int
+    {
+        return (int) PenugasanMengajar::query()->where('ptk_id', $guru->id)->where('rombel_id', $rombelId)->where('mata_pelajaran_id', $mapelId)->value('id');
+    }
+
+    private function mapel(string $kode): int
+    {
+        return (int) MataPelajaran::query()->where('kode', $kode)->value('id');
+    }
+
+    private function fotoContoh(): UploadedFile
+    {
+        $gambar = imagecreatetruecolor(40, 30);
+        ob_start();
+        imagejpeg($gambar);
+
+        return UploadedFile::fake()->createWithContent('bukti.jpg', (string) ob_get_clean());
+    }
+}

@@ -22,7 +22,9 @@ use Filament\Support\Icons\Heroicon;
  * jurnalnya sudah diisi dan menautkan ke Isi jurnal, kecuali blok yang
  * diserahkan kepada guru pengganti atau sudah ditukar. Blok yang guru ini
  * gantikan dan blok di luar jadwal disebut begitu. Tautan Mengajar di luar
- * jadwal membuka tukar jam. Hanya membaca.
+ * jadwal membuka tukar jam. Bagian Jurnal yang dibuka menyebut jurnal hari
+ * lalu yang kuncinya dibuka operator (PertemuanGuru::jurnalDibuka), dengan
+ * batasnya dan tautan ke Isi jurnal untuk tanggal itu. Hanya membaca.
  */
 class HariIni extends Page
 {
@@ -64,6 +66,12 @@ class HariIni extends Page
             'bisaDiisi' => fn (BlokPertemuan $blok): bool => ! $blok->digantikanBagi($ptk) && $blok->jurnal?->status !== StatusPertemuan::Ditukar,
             'statusJurnal' => fn (BlokPertemuan $blok): string => $this->statusJurnal($blok, $ptk),
             'tautanTukar' => MengajarDiLuarJadwal::getUrl(),
+            'dibuka' => array_map(fn (BlokPertemuan $blok): array => [
+                'waktu' => CarbonImmutable::parse($blok->tanggal)->locale('id')->translatedFormat('l, j F Y').' · '.$blok->jam().' · '.$blok->pukul(),
+                'kelas' => $blok->label(),
+                'batas' => 'Bisa diubah sampai '.$blok->jurnal?->dibuka_sampai?->locale('id')->translatedFormat('l, j F Y \p\u\k\u\l H.i'),
+                'tautan' => IsiJurnal::getUrl(['blok' => $blok->kunci(), 'pada' => $blok->tanggal]),
+            ], app(PertemuanGuru::class)->jurnalDibuka($ptk)),
             'rekan' => fn (BlokPertemuan $blok): string => implode(', ', array_map(
                 fn (Ptk $guru): string => $guru->nama_lengkap,
                 array_filter($blok->guru, fn (Ptk $guru): bool => $guru->getKey() !== $ptk->getKey()),

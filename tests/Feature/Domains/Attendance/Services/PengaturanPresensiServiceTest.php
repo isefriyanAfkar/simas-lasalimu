@@ -5,6 +5,7 @@ namespace Tests\Feature\Domains\Attendance\Services;
 use App\Domains\Attendance\Enums\FormatRfid;
 use App\Domains\Attendance\Enums\JenisKartu;
 use App\Domains\Attendance\Models\KartuPresensi;
+use App\Domains\Attendance\Models\PenutupanJurnal;
 use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\PengaturanPresensiService;
@@ -84,6 +85,7 @@ class PengaturanPresensiServiceTest extends TestCase
             'tanggal salah' => [['mulai_berlaku' => '01-12-2026', 'format_rfid' => 'desimal'], 'mulai_berlaku'],
             'format rfid tak dikenal' => [['mulai_berlaku' => null, 'format_rfid' => 'biner'], 'format_rfid'],
             'format rfid kosong' => [['mulai_berlaku' => null, 'format_rfid' => null], 'format_rfid'],
+            'tanggal jurnal salah' => [['mulai_berlaku' => null, 'format_rfid' => 'desimal', 'jurnal_mulai_berlaku' => '2026/12/01'], 'jurnal_mulai_berlaku'],
         ];
     }
 
@@ -202,6 +204,58 @@ class PengaturanPresensiServiceTest extends TestCase
         $this->assertSame('2026-12-10', $this->segar()->mulai_berlaku);
         $this->service()->simpan($operator, ['mulai_berlaku' => '2026-12-15', 'format_rfid' => 'desimal']);
         $this->assertSame('2026-12-15', $this->segar()->mulai_berlaku);
+    }
+
+    public function test_jurnal_mulai_berlaku_disimpan_dan_tercatat_di_log(): void
+    {
+        $operator = User::factory()->operator()->create();
+
+        $this->service()->simpan($operator, ['mulai_berlaku' => null, 'format_rfid' => 'desimal', 'jurnal_mulai_berlaku' => '2026-12-01']);
+
+        $this->assertSame('2026-12-01', $this->segar()->jurnal_mulai_berlaku);
+        $activity = Activity::query()->where('event', 'pengaturan_presensi_diubah')->sole();
+        $this->assertSame(['jurnal_mulai_berlaku' => '2026-12-01'], $activity->attribute_changes['attributes']);
+        $this->assertSame(['jurnal_mulai_berlaku' => null], $activity->attribute_changes['old']);
+    }
+
+    public function test_jurnal_mulai_berlaku_tidak_boleh_sebelum_hari_ini_tetapi_yang_sudah_lewat_dipertahankan(): void
+    {
+        $operator = User::factory()->operator()->create();
+
+        try {
+            $this->service()->simpan($operator, ['mulai_berlaku' => null, 'format_rfid' => 'desimal', 'jurnal_mulai_berlaku' => '2026-11-30']);
+            $this->fail('Tanggal jurnal yang sudah lewat tersimpan.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['jurnal_mulai_berlaku' => ['Jurnal mengajar berlaku mulai tidak boleh sebelum hari ini (2026-12-01).']], $exception->errors());
+        }
+
+        $this->assertNull($this->segar()->jurnal_mulai_berlaku);
+
+        $pengaturan = $this->segar();
+        $pengaturan->jurnal_mulai_berlaku = '2026-11-02';
+        $pengaturan->save();
+        $this->service()->simpan($operator, ['mulai_berlaku' => null, 'format_rfid' => 'heksadesimal', 'jurnal_mulai_berlaku' => '2026-11-02']);
+        $this->assertSame('2026-11-02', $this->segar()->jurnal_mulai_berlaku);
+    }
+
+    public function test_jurnal_mulai_berlaku_tidak_boleh_dimundurkan_sesudah_ada_tanggal_jurnal_yang_ditutup(): void
+    {
+        $operator = User::factory()->operator()->create();
+        $this->service()->simpan($operator, ['mulai_berlaku' => null, 'format_rfid' => 'desimal', 'jurnal_mulai_berlaku' => '2026-12-12']);
+        $this->service()->simpan($operator, ['mulai_berlaku' => null, 'format_rfid' => 'desimal', 'jurnal_mulai_berlaku' => '2026-12-10']);
+        $this->assertSame('2026-12-10', $this->segar()->jurnal_mulai_berlaku);
+        PenutupanJurnal::query()->create(['tanggal' => '2026-11-20', 'ada_pelajaran' => true, 'ditutup_pada' => '2026-11-21 00:10:00']);
+
+        try {
+            $this->service()->simpan($operator, ['mulai_berlaku' => null, 'format_rfid' => 'desimal', 'jurnal_mulai_berlaku' => '2026-12-05']);
+            $this->fail('Tanggal jurnal dimundurkan.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['jurnal_mulai_berlaku' => ['Jurnal mengajar berlaku mulai tidak boleh dimundurkan karena sudah ada tanggal jurnal yang ditutup.']], $exception->errors());
+        }
+
+        $this->assertSame('2026-12-10', $this->segar()->jurnal_mulai_berlaku);
+        $this->service()->simpan($operator, ['mulai_berlaku' => null, 'format_rfid' => 'desimal', 'jurnal_mulai_berlaku' => '2026-12-15']);
+        $this->assertSame('2026-12-15', $this->segar()->jurnal_mulai_berlaku);
     }
 
     public function test_changing_the_rfid_format_needs_a_registered_card_read_in_the_new_format(): void

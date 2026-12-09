@@ -89,7 +89,11 @@ class KelolaPengaturanPresensi extends Page implements HasTable
             ? 'belum ditetapkan (penutupan hari belum berjalan)'
             : CarbonImmutable::parse($pengaturan->mulai_berlaku)->translatedFormat('j F Y');
 
-        return "Presensi berlaku mulai: {$mulai}. Pembaca RFID: {$pengaturan->format_rfid->label()}.";
+        $jurnal = $pengaturan->jurnal_mulai_berlaku === null
+            ? 'belum ditetapkan (penutupan jurnal belum berjalan)'
+            : CarbonImmutable::parse($pengaturan->jurnal_mulai_berlaku)->translatedFormat('j F Y');
+
+        return "Presensi berlaku mulai: {$mulai}. Pembaca RFID: {$pengaturan->format_rfid->label()}. Jurnal mengajar berlaku mulai: {$jurnal}.";
     }
 
     public function content(Schema $schema): Schema
@@ -109,6 +113,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                 ->fillForm(fn (): array => [
                     'mulai_berlaku' => app(PengaturanPresensi::class)->mulai_berlaku,
                     'format_rfid' => app(PengaturanPresensi::class)->format_rfid->value,
+                    'jurnal_mulai_berlaku' => app(PengaturanPresensi::class)->jurnal_mulai_berlaku,
                 ])
                 ->schema([
                     DatePicker::make('mulai_berlaku')
@@ -126,6 +131,9 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                         ->autocomplete(false)
                         ->visible(fn (Get $get): bool => $get('format_rfid') !== app(PengaturanPresensi::class)->format_rfid->value)
                         ->helperText('Klik kolom ini, lalu tempelkan satu kartu yang sudah terdaftar ke alat pembaca. Format baru hanya disimpan kalau kartu itu dikenali.'),
+                    DatePicker::make('jurnal_mulai_berlaku')
+                        ->label('Jurnal mengajar berlaku mulai')
+                        ->helperText('Mulai tanggal ini, setiap tanggal yang sudah lewat ditutup: jam mengajar tanpa jurnal menjadi tidak terisi, dan siswa "tidak hadir" menjadi alpa atau bolos. Tidak bisa sebelum hari ini, dan tidak bisa dimundurkan setelah ada tanggal yang ditutup. Selama kosong, jurnal tidak pernah ditutup.'),
                 ])
                 ->action(function (array $data, Action $action): void {
                     try {

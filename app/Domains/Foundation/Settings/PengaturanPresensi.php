@@ -6,23 +6,29 @@ use App\Domains\Attendance\Enums\FormatRfid;
 use Spatie\LaravelSettings\Settings;
 
 /**
- * Attendance settings. Written only through
+ * Pengaturan presensi. Ditulis hanya lewat
  * App\Domains\Attendance\Services\PengaturanPresensiService.
  *
- * - mulai_berlaku: the first date (Y-m-d) attendance counts. Closing a day
- *   (absences for those who did not come) never goes before it; null means
- *   attendance has not started.
- * - format_rfid: what the school's RFID readers type, used to bring a
- *   scanned card number into one form.
+ * - mulai_berlaku: tanggal pertama (Y-m-d) presensi gerbang dihitung.
+ *   Penutupan hari (alpa bagi yang tidak datang) tidak pernah sebelum
+ *   tanggal ini; null berarti presensi belum dimulai.
+ * - format_rfid: angka yang diketik pembaca RFID sekolah, dipakai untuk
+ *   menyeragamkan nomor kartu yang dipindai.
+ * - jurnal_mulai_berlaku: tanggal pertama (Y-m-d) jurnal mengajar ditutup
+ *   (jam tidak terisi, alpa dan bolos presensi kelas). Null berarti belum
+ *   ada penutupan jurnal.
  *
- * A property docblock would stop spatie/laravel-settings from casting by the
- * property type (it reads only the docblock's @var), so notes go here.
+ * Docblock pada properti membuat spatie/laravel-settings berhenti memakai
+ * tipe properti untuk cast (ia hanya membaca @var di docblock), jadi
+ * catatannya ditaruh di sini.
  */
 class PengaturanPresensi extends Settings
 {
     public ?string $mulai_berlaku;
 
     public FormatRfid $format_rfid;
+
+    public ?string $jurnal_mulai_berlaku;
 
     public static function group(): string
     {

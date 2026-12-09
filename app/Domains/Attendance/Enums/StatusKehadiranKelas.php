@@ -32,6 +32,16 @@ enum StatusKehadiranKelas: string
     }
 
     /**
+     * Status ini di form guru: alpa dan bolos (diberikan sistem) tampil
+     * sebagai tidak hadir, sehingga jurnal yang dibuka kembali bisa disimpan
+     * dan ditetapkan lagi.
+     */
+    public function untukGuru(): self
+    {
+        return in_array($this, [self::Alpa, self::Bolos], true) ? self::TidakHadir : $this;
+    }
+
+    /**
      * Status yang boleh dipilih guru, urut seperti di layar.
      *
      * @return array<string, string>

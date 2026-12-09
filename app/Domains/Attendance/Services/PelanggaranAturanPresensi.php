@@ -75,4 +75,14 @@ class PelanggaranAturanPresensi extends RuntimeException
     {
         return new self('Penugasan jam ini baru saja berubah. Muat ulang halaman, lalu simpan lagi.');
     }
+
+    public static function jurnalBelumTerkunci(): self
+    {
+        return new self('Jurnal hari ini belum terkunci. Guru masih bisa mengubahnya sampai pukul 23.59.');
+    }
+
+    public static function bukanTidakTerisi(): self
+    {
+        return new self('Alasan hanya bisa diisi untuk jam yang tidak terisi.');
+    }
 }

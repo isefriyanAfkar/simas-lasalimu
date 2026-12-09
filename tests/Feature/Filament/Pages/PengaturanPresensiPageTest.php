@@ -190,6 +190,26 @@ class PengaturanPresensiPageTest extends TestCase
         CarbonImmutable::setTestNow();
     }
 
+    public function test_operator_mengisi_jurnal_mulai_berlaku(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-29 10:00:00', 'Asia/Makassar'));
+        $this->actingAs(User::factory()->operator()->create());
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertSee('Jurnal mengajar berlaku mulai: belum ditetapkan')
+            ->callAction('ubahPengaturan', ['mulai_berlaku' => null, 'format_rfid' => 'desimal', 'jurnal_mulai_berlaku' => '2026-12-01'])
+            ->assertHasNoFormErrors();
+
+        app()->forgetInstance(PengaturanPresensi::class);
+        $this->assertSame('2026-12-01', app(PengaturanPresensi::class)->jurnal_mulai_berlaku);
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertSee('Jurnal mengajar berlaku mulai: 1 Desember 2026')
+            ->mountAction('ubahPengaturan')
+            ->assertSchemaStateSet(['jurnal_mulai_berlaku' => '2026-12-01'], 'mountedActionSchema0');
+        CarbonImmutable::setTestNow();
+    }
+
     public function test_a_new_rfid_format_is_checked_with_a_registered_card(): void
     {
         $this->actingAs(User::factory()->operator()->create());

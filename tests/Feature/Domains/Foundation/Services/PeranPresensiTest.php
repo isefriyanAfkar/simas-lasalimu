@@ -168,6 +168,7 @@ class PeranPresensiTest extends TestCase
             'ViewAny:PresensiHarian', 'View:PresensiHarian', 'Create:PresensiHarian', 'Update:PresensiHarian',
             'ViewAny:KartuPresensi', 'View:KartuPresensi', 'Create:KartuPresensi', 'Update:KartuPresensi',
             'ViewAny:PenggantianGuru', 'Create:PenggantianGuru', 'Delete:PenggantianGuru',
+            'ViewAny:PertemuanKelas', 'IsiAlasan:PertemuanKelas',
         ], $petugas->getAllPermissions()->pluck('name')->all());
     }
 
@@ -183,7 +184,7 @@ class PeranPresensiTest extends TestCase
     {
         $operator = User::factory()->operator()->create();
 
-        foreach ([...PeranDanIzinSeeder::PETUGAS_PRESENSI_PERMISSIONS, ...PeranDanIzinSeeder::WAKTU_PRESENSI_PERMISSIONS, ...PeranDanIzinSeeder::HARI_LIBUR_PERMISSIONS] as $izin) {
+        foreach ([...PeranDanIzinSeeder::PETUGAS_PRESENSI_PERMISSIONS, ...PeranDanIzinSeeder::WAKTU_PRESENSI_PERMISSIONS, ...PeranDanIzinSeeder::HARI_LIBUR_PERMISSIONS, 'BukaKunci:PertemuanKelas'] as $izin) {
             $this->assertTrue($operator->can($izin), $izin);
         }
     }

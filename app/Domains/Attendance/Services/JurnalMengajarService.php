@@ -20,6 +20,7 @@ use App\Domains\Foundation\Services\PemrosesFoto;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -39,7 +40,11 @@ use Throwable;
  *   salah satu penugasan team teaching, atau guru kelompok). Guru tidak
  *   memilih jam: blok dikenali dari kuncinya (BlokPertemuan::kunci);
  * - hanya pada hari pelajarannya menurut WaktuSekolah. Sesudah 23.59 jurnal
- *   terkunci; tanggal yang belum tiba ditolak. Terlaksana baru bisa
+ *   terkunci, kecuali kuncinya dibuka operator (bukaKunci) dan
+ *   dibuka_sampai belum lewat; diperiksa lagi pada baris yang dikunci.
+ *   Tanggal yang belum tiba ditolak. Pada tanggal yang sudah ditutup
+ *   (PenutupanJurnalService), "tidak hadir" langsung ditetapkan menjadi
+ *   alpa atau bolos. Terlaksana baru bisa
  *   disimpan mulai 15 menit sebelum blok dimulai (terlaksanaMulai); tidak
  *   terlaksana boleh kapan saja di hari itu;
  * - form mengirim versi jurnal yang dibukanya (versi()). Kalau jurnal sudah
@@ -64,7 +69,12 @@ use Throwable;
  *   penggantian_guru_id. Rekan team teaching guru asal tetap bisa mengisi;
  * - tukar jam (tukar) menyimpan jurnal di luar jadwal hari ini (jenis
  *   tukar, selalu terlaksana) dan jam aslinya berstatus ditukar, yang tidak
- *   bisa diisi lagi.
+ *   bisa diisi lagi. Jam asli yang sudah ditutup tidak terisi juga bisa
+ *   ditukar.
+ *
+ * bukaKunci() (operator) dan isiAlasan() (piket dan operator, untuk jam
+ * tidak terisi) masing-masing mengunci baris pertemuan_kelas itu saja dan
+ * dicatat di log aktivitas.
  *
  * Foto diproses PemrosesFoto (tegak, dikecilkan, tanpa metadata) sebelum
  * transaksi, disimpan di FOTO_FOLDER pada disk privat FOTO_DISK, dan
@@ -97,6 +107,11 @@ class JurnalMengajarService
     private const int MENIT_SEBELUM_MULAI = 15;
 
     /**
+     * Lama jurnal yang dibuka operator bisa diubah lagi.
+     */
+    public const int BUKA_KUNCI_JAM = 24;
+
+    /**
      * @var array<string, array{string, string}>
      */
     private const array INDEKS_UNIK = [
@@ -118,6 +133,7 @@ class JurnalMengajarService
         private PertemuanGuru $pertemuanGuru,
         private WaktuSekolah $waktuSekolah,
         private PemrosesFoto $pemrosesFoto,
+        private PenutupanJurnalService $penutupanJurnal,
     ) {}
 
     /**
@@ -338,6 +354,119 @@ class JurnalMengajarService
     }
 
     /**
+     * Membuka kunci jurnal tanggal yang sudah lewat (status apa pun) supaya
+     * guru bloknya bisa mengubahnya lagi sampai BUKA_KUNCI_JAM jam dari
+     * sekarang (dibuka_sampai). Hanya akun aktif dengan
+     * BukaKunci:PertemuanKelas (operator; super_admin lewat Gate::before).
+     * Alasan wajib. Jurnal hari ini belum terkunci, jadi ditolak. Dicatat di
+     * log aktivitas beserta alasannya.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws AuthorizationException
+     * @throws PelanggaranAturanPresensi
+     * @throws ValidationException
+     */
+    public function bukaKunci(User $pelaku, PertemuanKelas $jurnal, array $data): PertemuanKelas
+    {
+        if (! $pelaku->status_aktif || ! $pelaku->can('BukaKunci:PertemuanKelas')) {
+            throw new AuthorizationException('Anda tidak boleh membuka kunci jurnal.');
+        }
+
+        /** @var array{alasan: string} $valid */
+        $valid = Validator::make(['alasan' => is_string($data['alasan'] ?? null) ? trim($data['alasan']) : null], [
+            'alasan' => ['required', 'string', 'max:500'],
+        ], [
+            'alasan.required' => 'Tulis alasan membuka kunci.',
+            'alasan.max' => 'Alasan paling banyak 500 karakter.',
+        ])->validate();
+
+        return DB::transaction(function () use ($pelaku, $jurnal, $valid): PertemuanKelas {
+            $terkunci = PertemuanKelas::query()->with(['rombel', 'kelompokMapelPilihan', 'mataPelajaran'])->lockForUpdate()->findOrFail($jurnal->getKey());
+
+            if ($terkunci->tanggal->toDateString() >= $this->waktuSekolah->hariIni()) {
+                throw PelanggaranAturanPresensi::jurnalBelumTerkunci();
+            }
+
+            $sampai = $this->waktuSekolah->sekarang()->addHours(self::BUKA_KUNCI_JAM);
+            $terkunci->dibuka_sampai = $sampai;
+            $terkunci->save();
+
+            activity('presensi')
+                ->causedBy($pelaku)
+                ->performedOn($terkunci)
+                ->event(AksiPresensi::KunciJurnalDibuka->value)
+                ->withChanges(['attributes' => ['tanggal' => $terkunci->tanggal->toDateString(), 'jam' => $terkunci->jam(), 'kelas' => $terkunci->label(), 'alasan' => $valid['alasan'], 'dibuka_sampai' => $sampai->format('Y-m-d H:i')]])
+                ->log(AksiPresensi::KunciJurnalDibuka->label());
+
+            return $terkunci;
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * Mengisi atau mengganti alasan jam yang ditutup tidak terisi, dari
+     * daftar AlasanTidakTerlaksana (lainnya dengan keterangan). Statusnya
+     * tetap tidak terisi. Hanya akun aktif dengan IsiAlasan:PertemuanKelas
+     * (piket dan operator). Dicatat di log aktivitas.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws AuthorizationException
+     * @throws PelanggaranAturanPresensi
+     * @throws ValidationException
+     */
+    public function isiAlasan(User $pelaku, PertemuanKelas $jurnal, array $data): PertemuanKelas
+    {
+        if (! $pelaku->status_aktif || ! $pelaku->can('IsiAlasan:PertemuanKelas')) {
+            throw new AuthorizationException('Anda tidak boleh mengisi alasan jam tidak terisi.');
+        }
+
+        /** @var array{alasan: string, keterangan_alasan?: string|null} $valid */
+        $valid = Validator::make($data, [
+            'alasan' => ['required', Rule::enum(AlasanTidakTerlaksana::class)],
+            'keterangan_alasan' => ['nullable', 'required_if:alasan,'.AlasanTidakTerlaksana::Lainnya->value, 'string', 'max:500'],
+        ], [
+            'alasan.required' => 'Pilih alasan jam tidak terisi.',
+            'alasan.enum' => 'Pilih alasan jam tidak terisi.',
+            'keterangan_alasan.required_if' => 'Tulis keterangan alasannya.',
+            'keterangan_alasan.max' => 'Keterangan paling banyak 500 karakter.',
+        ])->validate();
+
+        return DB::transaction(function () use ($pelaku, $jurnal, $valid): PertemuanKelas {
+            $terkunci = PertemuanKelas::query()->with(['rombel', 'kelompokMapelPilihan', 'mataPelajaran'])->lockForUpdate()->findOrFail($jurnal->getKey());
+
+            if ($terkunci->status !== StatusPertemuan::TidakTerisi) {
+                throw PelanggaranAturanPresensi::bukanTidakTerisi();
+            }
+
+            $keterangan = ($valid['keterangan_alasan'] ?? null) ?: null;
+            $terkunci->fill([
+                'alasan' => $valid['alasan'],
+                'keterangan_alasan' => $keterangan,
+                'diubah_oleh' => $pelaku->getKey(),
+            ])->save();
+
+            activity('presensi')
+                ->causedBy($pelaku)
+                ->performedOn($terkunci)
+                ->event(AksiPresensi::AlasanTidakTerisiDiisi->value)
+                ->withChanges(['attributes' => ['tanggal' => $terkunci->tanggal->toDateString(), 'jam' => $terkunci->jam(), 'kelas' => $terkunci->label(), 'alasan' => $valid['alasan'], 'keterangan_alasan' => $keterangan]])
+                ->log(AksiPresensi::AlasanTidakTerisiDiisi->label());
+
+            return $terkunci;
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * Jurnal tanggal yang sudah lewat masih bisa diubah: kuncinya dibuka
+     * operator dan batasnya belum lewat.
+     */
+    private function masihDibuka(?PertemuanKelas $jurnal): bool
+    {
+        return $jurnal !== null && $jurnal->masihDibukaPada($this->waktuSekolah->sekarang());
+    }
+
+    /**
      * Pemeriksaan sebelum transaksi, foto, lalu transaksi tulis() untuk
      * isi() dan tukar(). Foto baru dihapus lagi kalau transaksi gagal;
      * foto lama yang diganti dihapus sesudahnya.
@@ -469,6 +598,11 @@ class JurnalMengajarService
         }
 
         $terkunci = $this->jurnalTerkunci($blok);
+        $tanggalLewat = $blok->tanggal < $this->waktuSekolah->hariIni();
+
+        if ($tanggalLewat && ! $this->masihDibuka($terkunci)) {
+            throw PelanggaranAturanPresensi::batasJurnalLewat();
+        }
 
         if ($asli !== null && $terkunci !== null) {
             throw ValidationException::withMessages(['jam_mulai_ke' => 'Jam itu bertabrakan dengan jam mengajar Anda yang lain.']);
@@ -548,6 +682,10 @@ class JurnalMengajarService
             $baris->fill(['status' => $statusSiswa, 'penanda' => $satu->penanda])->save();
         }
 
+        if ($tanggalLewat && $this->penutupanJurnal->sudahDitutup($blok->tanggal)) {
+            $this->penutupanJurnal->tetapkanAlpaBolos($blok->tanggal, [(int) $jurnal->getKey()]);
+        }
+
         if ($asli !== null) {
             $this->tandaiDitukar($pelaku, $guru, $asli, $jurnal);
         }
@@ -606,7 +744,8 @@ class JurnalMengajarService
     }
 
     /**
-     * Blok guru ini yang kuncinya dikirim, pada hari ini.
+     * Blok guru ini yang kuncinya dikirim, pada hari ini, atau pada tanggal
+     * yang sudah lewat kalau jurnalnya sedang dibuka (masihDibuka).
      *
      * @param  array<string, mixed>  $data
      *
@@ -621,21 +760,23 @@ class JurnalMengajarService
             throw PelanggaranAturanPresensi::bukanJamMengajar();
         }
 
-        if ($tanggal < $hariIni) {
-            throw PelanggaranAturanPresensi::batasJurnalLewat();
-        }
-
         if ($tanggal > $hariIni) {
             throw PelanggaranAturanPresensi::jurnalBelumBolehDiisi();
         }
 
         foreach ($this->pertemuanGuru->pada($guru, $tanggal)->blok as $blok) {
-            if ($blok->kunci() === ($data['blok'] ?? null)) {
-                return $blok;
+            if ($blok->kunci() !== ($data['blok'] ?? null)) {
+                continue;
             }
+
+            if ($tanggal < $hariIni && ! $this->masihDibuka($blok->jurnal)) {
+                throw PelanggaranAturanPresensi::batasJurnalLewat();
+            }
+
+            return $blok;
         }
 
-        throw PelanggaranAturanPresensi::bukanJamMengajar();
+        throw $tanggal < $hariIni ? PelanggaranAturanPresensi::batasJurnalLewat() : PelanggaranAturanPresensi::bukanJamMengajar();
     }
 
     /**

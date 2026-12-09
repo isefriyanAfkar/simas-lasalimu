@@ -50,3 +50,15 @@ Schedule::command('simas:bersihkan-import')
 Schedule::command('simas:tutup-presensi')
     ->everyFifteenMinutes()
     ->withoutOverlapping(10);
+
+/*
+ * Penutupan jurnal mengajar: setiap 15 menit, untuk tanggal yang sudah
+ * lewat (jam tidak terisi, alpa, dan bolos presensi kelas), dan tanggal
+ * yang terlewat saat cron mati ikut ditutup. Mutex-nya kedaluwarsa sesudah
+ * 10 menit, seperti penutupan presensi. Dua proses sekaligus tetap aman:
+ * setiap tanggal ditutup dalam transaksi yang lebih dulu menyisipkan baris
+ * unik penutupan_jurnal.
+ */
+Schedule::command('simas:tutup-jurnal')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(10);

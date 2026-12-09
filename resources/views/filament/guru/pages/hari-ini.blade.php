@@ -74,5 +74,21 @@
         @if ($libur === null)
             <a class="tautan" href="{{ $tautanTukar }}" wire:navigate>Mengajar di luar jadwal</a>
         @endif
+
+        @if ($dibuka !== [])
+            <div class="judul-bagian">Jurnal yang dibuka</div>
+            <div class="daftar">
+                @foreach ($dibuka as $satu)
+                    <div class="kartu">
+                        <div class="jam">{{ $satu['waktu'] }}</div>
+                        <div class="sasaran">{{ $satu['kelas'] }}</div>
+                        <div class="keterangan">
+                            {{ $satu['batas'] }}
+                            · <a class="tautan" href="{{ $satu['tautan'] }}" wire:navigate>Isi jurnal</a>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        @endif
     </div>
 </x-filament-panels::page>

@@ -50,19 +50,48 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property JenisPertemuan $jenis
  * @property int|null $ditukar_ke_id
  * @property int|null $penggantian_guru_id
+ * @property CarbonInterface|null $dibuka_sampai
  * @property PertemuanKelas|null $ditukarKe
  * @property PenggantianGuru|null $penggantianGuru
  * @property Ptk $ptk
  * @property Collection<int, KehadiranKelas> $kehadiran
  */
 #[Table('pertemuan_kelas')]
-#[Fillable(['semester_id', 'tanggal', 'jam_mulai_ke', 'jam_selesai_ke', 'mulai', 'selesai', 'rombel_id', 'kelompok_mapel_pilihan_id', 'mata_pelajaran_id', 'jenis', 'status', 'alasan', 'keterangan_alasan', 'materi', 'foto_bukti', 'ptk_id', 'penugasan_mengajar_id', 'diisi_oleh', 'diubah_oleh', 'ditukar_ke_id', 'penggantian_guru_id'])]
+#[Fillable(['semester_id', 'tanggal', 'jam_mulai_ke', 'jam_selesai_ke', 'mulai', 'selesai', 'rombel_id', 'kelompok_mapel_pilihan_id', 'mata_pelajaran_id', 'jenis', 'status', 'alasan', 'keterangan_alasan', 'materi', 'foto_bukti', 'ptk_id', 'penugasan_mengajar_id', 'diisi_oleh', 'diubah_oleh', 'ditukar_ke_id', 'penggantian_guru_id', 'dibuka_sampai'])]
 #[UseFactory(PertemuanKelasFactory::class)]
 #[UsePolicy(PertemuanKelasPolicy::class)]
 class PertemuanKelas extends Model
 {
     /** @use HasFactory<PertemuanKelasFactory> */
     use HasFactory;
+
+    /**
+     * "X-A · Matematika" atau "Kelompok PJOK 1 · Pendidikan Jasmani".
+     */
+    public function label(): string
+    {
+        return $this->kelompokMapelPilihan !== null
+            ? "Kelompok {$this->kelompokMapelPilihan->nama} · {$this->mataPelajaran->nama}"
+            : "{$this->rombel?->nama} · {$this->mataPelajaran->nama}";
+    }
+
+    /**
+     * Kunci jurnal ini sedang dibuka operator pada $sekarang (waktu
+     * sekolah): dibuka_sampai belum lewat. Dibandingkan sebagai jam dinding,
+     * seperti yang tersimpan, tidak bergantung pada zona waktu PHP.
+     */
+    public function masihDibukaPada(CarbonInterface $sekarang): bool
+    {
+        return $this->dibuka_sampai !== null && $this->dibuka_sampai->format('Y-m-d H:i:s') > $sekarang->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * "Jam ke-3" atau "Jam ke-3–4".
+     */
+    public function jam(): string
+    {
+        return 'Jam ke-'.$this->jam_mulai_ke.($this->jam_selesai_ke > $this->jam_mulai_ke ? '–'.$this->jam_selesai_ke : '');
+    }
 
     /**
      * @return BelongsTo<Semester, $this>
@@ -150,6 +179,7 @@ class PertemuanKelas extends Model
             'jenis' => JenisPertemuan::class,
             'status' => StatusPertemuan::class,
             'alasan' => AlasanTidakTerlaksana::class,
+            'dibuka_sampai' => 'datetime',
         ];
     }
 }

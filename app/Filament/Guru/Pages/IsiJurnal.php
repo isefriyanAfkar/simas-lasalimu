@@ -38,6 +38,11 @@ use Livewire\Features\SupportFileUploads\WithFileUploads;
  * status selalu terlaksana, dan penyimpanan lewat
  * JurnalMengajarService::tukar.
  *
+ * Jurnal yang dibuka operator (dibuka dari Hari ini dengan pada=tanggal di
+ * alamatnya) diisi untuk tanggal itu. Jam tidak terisi dibuka sebagai
+ * terlaksana, dan alpa atau bolos tampil sebagai tidak hadir
+ * (StatusKehadiranKelas::untukGuru).
+ *
  * Batas foto 15 MB (PemrosesFoto::MAKS_BYTE) berlaku dengan pesan yang sama
  * di tiga tempat: sebelum berkas dikirim (_startUpload membaca ukuran yang
  * dilaporkan browser), di unggahan sementara Livewire (config
@@ -79,8 +84,18 @@ class IsiJurnal extends Page
     public string $asli = '';
 
     /**
-     * Tanggal sekolah saat halaman dibuka. Penyimpanan sesudah 23.59 tetap
-     * mengirim tanggal ini, sehingga Service yang menolaknya.
+     * Tanggal yang sudah lewat untuk jurnal yang kuncinya dibuka operator
+     * (dari bagian Jurnal yang dibuka di Hari ini); kosong untuk hari ini.
+     * Disalin ke $tanggal saat halaman dibuka; Service yang memutuskan
+     * apakah jurnal itu masih bisa diubah.
+     */
+    #[Url]
+    public string $pada = '';
+
+    /**
+     * Tanggal sekolah saat halaman dibuka, atau tanggal $pada untuk jurnal
+     * yang dibuka. Penyimpanan sesudah batasnya tetap mengirim tanggal ini,
+     * sehingga Service yang menolaknya.
      */
     #[Locked]
     public string $tanggal = '';
@@ -122,7 +137,9 @@ class IsiJurnal extends Page
 
     public function mount(): void
     {
-        $this->tanggal = app(WaktuSekolah::class)->hariIni();
+        $this->tanggal = $this->tukar === '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $this->pada) === 1
+            ? $this->pada
+            : app(WaktuSekolah::class)->hariIni();
         $blok = $this->blokPertemuan();
 
         if ($blok === null) {
@@ -133,7 +150,7 @@ class IsiJurnal extends Page
         $this->versi = JurnalMengajarService::versi($jurnal);
 
         if ($jurnal !== null) {
-            $this->status = $jurnal->status->value;
+            $this->status = in_array($jurnal->status, [StatusPertemuan::Terlaksana, StatusPertemuan::TidakTerlaksana], true) ? $jurnal->status->value : StatusPertemuan::Terlaksana->value;
             $this->alasan = $jurnal->alasan?->value;
             $this->keteranganAlasan = (string) $jurnal->keterangan_alasan;
             $this->materi = (string) $jurnal->materi;
@@ -143,7 +160,7 @@ class IsiJurnal extends Page
 
         foreach (app(PertemuanGuru::class)->peserta($blok) as $satu) {
             $id = (int) $satu->siswa->getKey();
-            $this->kehadiran[$id] = $satu->status->value;
+            $this->kehadiran[$id] = $satu->status->untukGuru()->value;
             $peserta[] = ['id' => $id, 'nama' => (string) $satu->siswa->user->name, 'penanda' => $satu->penanda?->keterangan()];
         }
 

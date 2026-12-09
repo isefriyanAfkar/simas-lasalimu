@@ -217,6 +217,13 @@ menit. Penjadwal itu menjalankan:
   tanggal **Presensi berlaku mulai** di menu Presensi → Pengaturan Presensi.
   Selama tanggal itu kosong, tidak ada hari yang ditutup, dan kios menolak
   semua scan; isi tanggal itu sebelum hari pertama presensi.
+- `simas:tutup-jurnal`, setiap 15 menit: menutup jurnal mengajar tanggal
+  yang sudah lewat. Jam mengajar tanpa jurnal ditandai tidak terisi (piket
+  mengisi alasannya di Presensi → Jurnal Mengajar), dan siswa "tidak hadir"
+  di presensi kelas menjadi bolos (sempat masuk gerbang sebelum jam itu
+  berakhir) atau alpa. Dimulai dari tanggal **Jurnal mengajar berlaku
+  mulai** di Pengaturan Presensi; selama kosong, jurnal tidak pernah
+  ditutup.
 - Penutupan dan perubahan libur yang terjadi bersamaan mengandalkan isolasi
   transaksi MariaDB bawaan, **REPEATABLE READ** (gap lock). Jangan ubah
   `transaction_isolation` server atau koneksi ke READ COMMITTED. Periksa
@@ -301,7 +308,8 @@ pengalihan ke file:
    ```
 
    Harus ada `queue:work` (setiap menit), `simas:bersihkan-import`
-   (setiap 5 menit), dan `simas:tutup-presensi` (setiap 15 menit).
+   (setiap 5 menit), `simas:tutup-presensi` (setiap 15 menit), dan
+   `simas:tutup-jurnal` (setiap 15 menit).
 2. Tunggu dua sampai tiga menit, lalu tekan **Lihat Output** pada cron itu
    di daftar Cron Jobs. Harus ada baris `Running [...] queue:work`. Kalau
    kosong atau berisi galat, periksa path PHP dan artisan di perintah cron.
