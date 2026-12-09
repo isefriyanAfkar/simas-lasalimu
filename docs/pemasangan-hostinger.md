@@ -105,6 +105,34 @@ Tanpa `exif`, foto JPEG ditolak dengan pesan "Server belum bisa membaca arah
 foto (ekstensi PHP exif belum aktif). Hubungi admin." Tanpa `gd`, foto tidak
 bisa diproses sama sekali.
 
+**Batas ukuran unggahan.** Foto paling besar 15 MB. Batas ini dipasang
+di dua tempat di aplikasi, yaitu `PemrosesFoto::MAKS_BYTE` dan
+`livewire.temporary_file_upload.rules` di `config/livewire.php`. Batas PHP
+tidak boleh lebih kecil dari itu. Di hPanel (Advanced → PHP Configuration →
+PHP Options), pastikan:
+
+| Opsi | Nilai paling kecil |
+|---|---|
+| `upload_max_filesize` | `16M` |
+| `post_max_size` | `20M` |
+| `memory_limit` | `512M` (GD membuka foto 40 megapiksel di memori) |
+
+Nilai untuk web dibaca di hPanel. Nilai untuk PHP baris perintah bisa
+dicek dengan perintah berikut, tetapi angkanya bisa berbeda dari web:
+
+```bash
+/opt/alt/php84/usr/bin/php -i | grep -E "^(upload_max_filesize|post_max_size|memory_limit) "
+```
+
+Kalau batas PHP lebih kecil, foto di bawah 15 MB bisa ditolak dengan pesan
+yang menyesatkan:
+- `upload_max_filesize` terlalu kecil: guru melihat "Foto terlalu besar.
+  Batasnya 15 MB.";
+- `post_max_size` terlalu kecil: guru melihat "Foto gagal terkirim. Periksa
+  sambungan internet, lalu pilih foto lagi.", padahal sambungannya baik.
+
+Dengan nilai di tabel, pesan ukuran hanya muncul untuk foto di atas 15 MB.
+
 Sesudah situs berjalan, unggah satu foto yang diambil dengan ponsel dalam
 posisi tegak. Foto yang tersimpan harus tetap tegak, tidak terbaring.
 

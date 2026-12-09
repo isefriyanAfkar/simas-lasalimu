@@ -175,6 +175,28 @@ class PresensiGerbang
     }
 
     /**
+     * Status gerbang siswa-siswa ini pada satu tanggal, dalam satu query,
+     * untuk penanda di presensi kelas. Siswa tanpa catatan tidak muncul.
+     * Baca polos, tanpa kunci.
+     *
+     * @param  list<int>  $siswaId
+     * @return array<int, array{status: StatusPresensi, jam_masuk: string|null}> siswa_id => status dan jam masuk
+     */
+    public function statusSiswaPada(string $tanggal, array $siswaId): array
+    {
+        if ($siswaId === []) {
+            return [];
+        }
+
+        return PresensiHarian::query()
+            ->where('tanggal', $tanggal)
+            ->whereIn('siswa_id', $siswaId)
+            ->get(['siswa_id', 'status', 'jam_masuk'])
+            ->mapWithKeys(fn (PresensiHarian $catatan): array => [(int) $catatan->siswa_id => ['status' => $catatan->status, 'jam_masuk' => $catatan->jam_masuk]])
+            ->all();
+    }
+
+    /**
      * The totals of $query grouped by $kolom, in one query.
      *
      * @param  Builder<PresensiHarian>  $query

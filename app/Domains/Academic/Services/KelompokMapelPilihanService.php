@@ -11,6 +11,7 @@ use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
+use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
@@ -205,6 +206,12 @@ class KelompokMapelPilihanService
 
             if ($jamRoster > 0) {
                 throw PelanggaranAturanAkademik::kelompokDipakaiRoster($terkunci->nama, $jamRoster);
+            }
+
+            $jumlahJurnal = PertemuanKelas::query()->where('kelompok_mapel_pilihan_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahJurnal > 0) {
+                throw PelanggaranAturanAkademik::kelompokDipakaiJurnal($terkunci->nama, $jumlahJurnal);
             }
 
             $terkunci->delete();

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 use App\Domains\Foundation\Models\User;
 use App\Filament\Guru\Pages\HariIni;
+use App\Filament\Guru\Pages\IsiJurnal;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\KelolaHariWajibPtk;
 use App\Filament\Pages\KelolaJadwalJamPelajaran;
@@ -274,6 +275,7 @@ return [
             RekapPresensi::class,
             // Panel guru: aksesnya dari data (User::canAccessPanel, Policy), bukan izin Shield.
             HariIni::class,
+            IsiJurnal::class,
         ],
     ],
 

@@ -24,4 +24,24 @@ class PelanggaranAturanPresensi extends RuntimeException
     {
         return new self('Jadwal ini sudah dibatalkan.');
     }
+
+    public static function bukanGuruAktif(): self
+    {
+        return new self('Hanya guru aktif yang bisa mengisi jurnal.');
+    }
+
+    public static function bukanJamMengajar(): self
+    {
+        return new self('Jam ini bukan jam mengajar Anda hari ini.');
+    }
+
+    public static function batasJurnalLewat(): self
+    {
+        return new self('Batas mengisi jurnal ini sudah lewat pukul 23.59. Minta operator membuka kuncinya.');
+    }
+
+    public static function jurnalBelumBolehDiisi(): self
+    {
+        return new self('Jurnal hanya bisa diisi pada hari pelajarannya.');
+    }
 }

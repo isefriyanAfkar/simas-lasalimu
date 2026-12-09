@@ -40,6 +40,13 @@ class PemrosesFoto
     public const int MAKS_PIKSEL = 40_000_000;
 
     /**
+     * Pesan untuk foto yang lebih dari MAKS_BYTE, sama di mana pun
+     * penolakannya terjadi (sebelum unggah, di unggahan sementara Livewire,
+     * atau di sini).
+     */
+    public const string PESAN_TERLALU_BESAR = 'Foto terlalu besar. Batasnya 15 MB.';
+
+    /**
      * @var list<string>
      */
     private const array JENIS = ['image/jpeg', 'image/png', 'image/webp'];
@@ -50,7 +57,7 @@ class PemrosesFoto
     public function proses(string $isi): string
     {
         if (strlen($isi) > self::MAKS_BYTE) {
-            throw new FotoTidakSah('Ukuran foto paling besar 15 MB.');
+            throw new FotoTidakSah(self::PESAN_TERLALU_BESAR);
         }
 
         $jenis = (new finfo(FILEINFO_MIME_TYPE))->buffer($isi);

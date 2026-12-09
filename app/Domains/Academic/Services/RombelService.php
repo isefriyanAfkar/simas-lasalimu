@@ -7,6 +7,8 @@ use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Models\WaliKelas;
+use App\Domains\Attendance\Models\KehadiranKelas;
+use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Foundation\Enums\JenisKunciIdentitas;
 use App\Domains\Foundation\Services\KeunikanDatabase;
@@ -145,6 +147,18 @@ class RombelService
 
             if ($jumlahPresensi > 0) {
                 throw PelanggaranAturanAkademik::rombelDipakaiPresensi($terkunci->nama, $jumlahPresensi);
+            }
+
+            $jumlahJurnal = PertemuanKelas::query()->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahJurnal > 0) {
+                throw PelanggaranAturanAkademik::rombelDipakaiJurnal($terkunci->nama, $jumlahJurnal);
+            }
+
+            $jumlahKehadiran = KehadiranKelas::query()->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahKehadiran > 0) {
+                throw PelanggaranAturanAkademik::rombelDipakaiKehadiranKelas($terkunci->nama, $jumlahKehadiran);
             }
 
             $terkunci->delete();

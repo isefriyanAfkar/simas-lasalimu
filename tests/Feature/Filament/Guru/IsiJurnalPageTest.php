@@ -1,0 +1,216 @@
+<?php
+
+namespace Tests\Feature\Filament\Guru;
+
+use App\Domains\Attendance\Enums\KelompokPresensi;
+use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Enums\SumberPresensi;
+use App\Domains\Attendance\Models\KehadiranKelas;
+use App\Domains\Attendance\Models\PertemuanKelas;
+use App\Domains\Attendance\Models\PresensiHarian;
+use App\Filament\Guru\Pages\HariIni;
+use App\Filament\Guru\Pages\IsiJurnal;
+use Carbon\CarbonImmutable;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
+use Tests\TestCase;
+
+/**
+ * Halaman Isi jurnal di panel guru, dengan jadwal contoh
+ * JadwalMengajarContoh (Senin 7 Desember 2026, 07.10): Hafida mengisi
+ * jurnal X-A Matematika jam ke-1–2. Batas foto 15 MB berlaku sama di tiga
+ * tempat (sebelum unggah, unggahan sementara Livewire, PemrosesFoto),
+ * dengan pesan yang sama.
+ */
+class IsiJurnalPageTest extends TestCase
+{
+    use JadwalMengajarContoh;
+    use LazilyRefreshDatabase;
+
+    private const string PESAN_BESAR = 'Foto terlalu besar. Batasnya 15 MB.';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app()->setLocale('id');
+        Storage::fake('local');
+        $this->siapkanJadwalMengajar();
+        Filament::setCurrentPanel('guru');
+
+        foreach ([$this->andi, $this->budi] as $siswa) {
+            PresensiHarian::factory()->create([
+                'kelompok' => KelompokPresensi::Siswa, 'siswa_id' => $siswa->id, 'tanggal' => '2026-12-07', 'status' => StatusPresensi::Hadir,
+                'jam_masuk' => '06:50:00', 'menit_terlambat' => 0, 'sumber' => SumberPresensi::Scan, 'rombel_id' => $this->xa->id,
+            ]);
+        }
+
+        $this->actingAs($this->hafida->user);
+    }
+
+    public function test_menampilkan_blok_peserta_penanda_dan_ringkasan(): void
+    {
+        $this->halaman()
+            ->assertSee('X-A · Matematika')
+            ->assertSee('Jam ke-1–2 · 07.00–08.30')
+            ->assertSeeInOrder(['Citra', 'Belum tercatat masuk gerbang, mohon dicek', 'Andi', 'Budi'])
+            ->assertDontSee('Dodi')
+            ->assertSee('3 hadir · 0 tidak')
+            ->assertSeeHtml('value="dispensasi"')
+            ->set('kehadiran.'.$this->budi->id, 'tidak_hadir')
+            ->assertSee('2 hadir · 1 tidak');
+    }
+
+    public function test_menyimpan_jurnal_lewat_form_lalu_kembali_ke_hari_ini(): void
+    {
+        $this->halaman()
+            ->set('materi', 'Persamaan kuadrat')
+            ->set('kehadiran.'.$this->budi->id, 'izin')
+            ->upload('foto', [$this->fotoContoh()])
+            ->call('simpan')
+            ->assertHasNoErrors()
+            ->assertNotified('Jurnal tersimpan.')
+            ->assertRedirect(HariIni::getUrl());
+
+        $jurnal = PertemuanKelas::query()->sole();
+        $this->assertSame('Persamaan kuadrat', $jurnal->materi);
+        $this->assertSame('izin', KehadiranKelas::query()->where('siswa_id', $this->budi->id)->sole()->status->value);
+        $this->assertNotNull($jurnal->foto_bukti);
+    }
+
+    public function test_galat_field_tampil_di_isiannya(): void
+    {
+        $this->halaman()
+            ->call('simpan')
+            ->assertHasErrors(['materi' => 'Tulis materi yang diajarkan.']);
+
+        $this->halaman()
+            ->set('materi', 'Persamaan kuadrat')
+            ->call('simpan')
+            ->assertHasErrors(['foto' => 'Lampirkan foto bukti mengajar.'])
+            ->assertSee('Lampirkan foto bukti mengajar.');
+
+        $this->halaman()
+            ->set('status', 'tidak_terlaksana')
+            ->call('simpan')
+            ->assertHasErrors(['alasan' => 'Pilih alasan pertemuan tidak terlaksana.']);
+
+        $this->assertSame(0, PertemuanKelas::query()->count());
+    }
+
+    public function test_tidak_terlaksana_disimpan_dengan_alasan(): void
+    {
+        $this->halaman()
+            ->set('status', 'tidak_terlaksana')
+            ->set('alasan', 'lainnya')
+            ->set('keteranganAlasan', 'Banjir di jalan')
+            ->call('simpan')
+            ->assertHasNoErrors();
+
+        $jurnal = PertemuanKelas::query()->sole();
+        $this->assertSame(['tidak_terlaksana', 'lainnya', 'Banjir di jalan'], [$jurnal->status->value, $jurnal->alasan?->value, $jurnal->keterangan_alasan]);
+    }
+
+    public function test_foto_lebih_dari_15_mb_ditolak_sebelum_diunggah_dengan_pesan_yang_sama(): void
+    {
+        $this->halaman()
+            ->upload('foto', [UploadedFile::fake()->create('besar.jpg', 16 * 1024, 'image/jpeg')])
+            ->assertHasErrors(['foto' => self::PESAN_BESAR])
+            ->assertSet('foto', null);
+    }
+
+    public function test_foto_lebih_dari_15_mb_tidak_pernah_diberi_tautan_unggah(): void
+    {
+        $this->halaman()
+            ->call('_startUpload', 'foto', [['name' => 'besar.jpg', 'size' => 15 * 1024 * 1024 + 1, 'type' => 'image/jpeg']], false)
+            ->assertHasErrors(['foto' => self::PESAN_BESAR])
+            ->assertDispatched('upload:errored')
+            ->assertNotDispatched('upload:generatedSignedUrl');
+
+        $this->halaman()
+            ->call('_startUpload', 'foto', [['name' => 'pas.jpg', 'size' => 15 * 1024 * 1024, 'type' => 'image/jpeg']], false)
+            ->assertHasNoErrors('foto')
+            ->assertDispatched('upload:generatedSignedUrl');
+    }
+
+    public function test_batas_unggahan_sementara_livewire_sama_dengan_15_mb(): void
+    {
+        $this->halaman()
+            ->upload('foto', [UploadedFile::fake()->create('besar.jpg', 13 * 1024, 'image/jpeg')])
+            ->assertHasNoErrors('foto');
+
+        $this->assertSame(['required', 'file', 'max:15360'], config('livewire.temporary_file_upload.rules'));
+    }
+
+    public function test_unggahan_yang_ditolak_server_memakai_pesan_ukuran_dan_sambungan_putus_punya_pesannya_sendiri(): void
+    {
+        $this->halaman()
+            ->call('_uploadErrored', 'foto', json_encode(['errors' => ['files.0' => ['The files.0 failed to upload.']]]), false)
+            ->assertHasErrors(['foto' => self::PESAN_BESAR]);
+
+        $this->halaman()
+            ->call('_uploadErrored', 'foto', null, false)
+            ->assertHasErrors(['foto' => 'Foto gagal terkirim. Periksa sambungan internet, lalu pilih foto lagi.']);
+    }
+
+    public function test_blok_yang_bukan_milik_guru_tidak_bisa_dibuka(): void
+    {
+        $this->actingAs($this->sari->user);
+
+        $this->halaman()
+            ->assertSee('Jam ini bukan jam mengajar Anda hari ini.')
+            ->assertDontSee('Andi');
+    }
+
+    public function test_lewat_2359_penolakannya_tampil_sebagai_notifikasi(): void
+    {
+        $halaman = $this->halaman()->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()]);
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 00:00:10', 'Asia/Jakarta'));
+
+        $halaman->call('simpan')->assertNotified('Batas mengisi jurnal ini sudah lewat pukul 23.59. Minta operator membuka kuncinya.');
+        $this->assertSame(0, PertemuanKelas::query()->count());
+    }
+
+    public function test_jurnal_yang_sudah_ada_terisi_di_form_dengan_fotonya(): void
+    {
+        $this->halaman()->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()])->call('simpan');
+        $jurnal = PertemuanKelas::query()->sole();
+
+        $this->halaman()
+            ->assertSet('materi', 'Persamaan kuadrat')
+            ->assertSeeHtml('/jurnal/foto/'.$jurnal->id.'?expires=');
+    }
+
+    public function test_hari_ini_menautkan_setiap_blok_ke_isi_jurnal_dan_menyebut_statusnya(): void
+    {
+        $tautan = IsiJurnal::getUrl(['blok' => $this->blokContoh($this->hafida, 1)->kunci()]);
+
+        Livewire::test(HariIni::class)
+            ->assertSeeHtml(e($tautan))
+            ->assertSee('Belum diisi');
+
+        $this->halaman()->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()])->call('simpan');
+
+        Livewire::test(HariIni::class)
+            ->assertSee('Sudah diisi · Terlaksana');
+    }
+
+    private function halaman(): Testable
+    {
+        return Livewire::withQueryParams(['blok' => $this->blokContoh($this->hafida, 1)->kunci()])->test(IsiJurnal::class);
+    }
+
+    private function fotoContoh(): UploadedFile
+    {
+        $gambar = imagecreatetruecolor(40, 30);
+        ob_start();
+        imagejpeg($gambar);
+
+        return UploadedFile::fake()->createWithContent('bukti.jpg', (string) ob_get_clean());
+    }
+}

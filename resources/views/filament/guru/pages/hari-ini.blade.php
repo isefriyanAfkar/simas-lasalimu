@@ -17,6 +17,8 @@
         .hari-ini .judul-bagian { font-weight: 600; font-size: 0.9rem; }
         .hari-ini .daftar { display: flex; flex-direction: column; gap: 0.5rem; }
         .hari-ini .kosong { color: rgb(75 85 99); }
+        .hari-ini .tombol { display: block; margin-top: 0.75rem; text-align: center; background: rgb(217 119 6); color: white; font-weight: 600; border-radius: 0.5rem; padding: 0.6rem 1rem; }
+        .hari-ini .tautan { color: rgb(180 83 9); font-weight: 600; }
     </style>
 
     <div class="hari-ini">
@@ -41,6 +43,8 @@
                 @if ($rekan($sekarang) !== '')
                     <div class="keterangan">Bersama {{ $rekan($sekarang) }}</div>
                 @endif
+                <div class="keterangan">{{ $statusJurnal($sekarang) }}</div>
+                <a class="tombol" href="{{ $tautanJurnal($sekarang) }}" wire:navigate>{{ $sekarang->jurnal === null ? 'Isi presensi & jurnal' : 'Ubah jurnal' }}</a>
             </div>
 
             @if ($lain !== [])
@@ -53,6 +57,7 @@
                             @if ($rekan($blok) !== '')
                                 <div class="keterangan">Bersama {{ $rekan($blok) }}</div>
                             @endif
+                            <div class="keterangan">{{ $statusJurnal($blok) }} · <a class="tautan" href="{{ $tautanJurnal($blok) }}" wire:navigate>{{ $blok->jurnal === null ? 'Isi jurnal' : 'Ubah jurnal' }}</a></div>
                         </div>
                     @endforeach
                 </div>

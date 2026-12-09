@@ -125,7 +125,7 @@ class PemrosesFotoTest extends TestCase
 
                 return (string) ob_get_clean();
             }, 'Foto harus berupa JPG, PNG, atau WebP.'],
-            'lebih dari 15 MB' => [fn (): string => str_repeat('a', 15 * 1024 * 1024 + 1), 'Ukuran foto paling besar 15 MB.'],
+            'lebih dari 15 MB' => [fn (): string => str_repeat('a', 15 * 1024 * 1024 + 1), 'Foto terlalu besar. Batasnya 15 MB.'],
             'resolusi lebih dari 40 megapiksel' => [fn (): string => self::kepalaPng(10000, 5000), 'Resolusi foto terlalu besar. Paling besar 40 megapiksel.'],
             'JPEG terpotong' => [fn (): string => "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00", 'Foto tidak bisa dibaca. Ambil atau pilih foto lagi.'],
         ];

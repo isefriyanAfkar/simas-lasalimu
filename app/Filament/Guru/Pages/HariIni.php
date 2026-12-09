@@ -17,7 +17,8 @@ use Filament\Support\Icons\Heroicon;
 /**
  * Halaman awal panel guru: jam mengajar guru yang masuk pada hari ini
  * (PertemuanGuru), dengan blok yang sedang berlangsung atau berikutnya di
- * kartu "Sekarang" dan blok lain di bawahnya. Hanya membaca.
+ * kartu "Sekarang" dan blok lain di bawahnya. Setiap blok menyebut apakah
+ * jurnalnya sudah diisi dan menautkan ke Isi jurnal. Hanya membaca.
  */
 class HariIni extends Page
 {
@@ -55,6 +56,8 @@ class HariIni extends Page
             'sekarang' => $sekarang,
             'keadaanSekarang' => $sekarang === null ? null : $this->keadaan($sekarang),
             'lain' => array_values(array_filter($hari->blok, fn (BlokPertemuan $blok): bool => $blok !== $sekarang)),
+            'tautanJurnal' => fn (BlokPertemuan $blok): string => IsiJurnal::getUrl(['blok' => $blok->kunci()]),
+            'statusJurnal' => fn (BlokPertemuan $blok): string => $blok->jurnal === null ? 'Belum diisi' : 'Sudah diisi · '.$blok->jurnal->status->label(),
             'rekan' => fn (BlokPertemuan $blok): string => implode(', ', array_map(
                 fn (Ptk $guru): string => $guru->nama_lengkap,
                 array_filter($blok->guru, fn (Ptk $guru): bool => $guru->getKey() !== $ptk->getKey()),
