@@ -64,12 +64,8 @@ class KelolaPengaturanPresensi extends Page implements HasTable
     protected static ?string $slug = 'pengaturan-presensi';
 
     /**
-     * Status versi yang sudah digantikan.
-     */
-    private const string SUDAH_LEWAT = 'Sudah lewat';
-
-    /**
-     * Ids of the weekly versions in force today, read once per request.
+     * Id versi mingguan yang berlaku hari ini, dibaca sekali per request
+     * untuk JadwalPresensi::statusVersi.
      *
      * @var list<int>|null
      */
@@ -172,8 +168,8 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                     ->state(fn (WaktuPresensi $record): string => $this->status($record))
                     ->badge()
                     ->color(fn (string $state): string => match ($state) {
-                        'Berlaku' => 'success',
-                        'Terjadwal' => 'info',
+                        JadwalPresensi::VERSI_BERLAKU => 'success',
+                        JadwalPresensi::VERSI_TERJADWAL => 'info',
                         default => 'gray',
                     }),
                 IconColumn::make('hari_sekolah')
@@ -189,12 +185,10 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                     ->label('Ubah')
                     ->icon(Heroicon::OutlinedPencilSquare)
                     ->authorize('update')
-                    ->visible(fn (WaktuPresensi $record): bool => $this->status($record) !== self::SUDAH_LEWAT)
+                    ->visible(fn (WaktuPresensi $record): bool => $this->status($record) !== JadwalPresensi::VERSI_SUDAH_LEWAT)
                     ->modalHeading(fn (WaktuPresensi $record): string => "Waktu presensi {$record->kelompok->label()}, {$record->hari->label()}")
                     ->fillForm(fn (WaktuPresensi $record): array => [
-                        'berlaku_mulai' => $this->status($record) === 'Terjadwal'
-                            ? $record->berlaku_mulai?->toDateString()
-                            : app(WaktuSekolah::class)->sekarang()->addDay()->toDateString(),
+                        'berlaku_mulai' => app(JadwalPresensi::class)->tanggalBawaanUbah($record),
                         'hari_sekolah' => $record->hari_sekolah,
                         'mulai_masuk' => $record->mulai_masuk,
                         'batas_masuk' => $record->batas_masuk,
@@ -205,7 +199,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                         DatePicker::make('berlaku_mulai')
                             ->label('Berlaku mulai')
                             ->required()
-                            ->helperText('Waktu baru berlaku mulai tanggal ini; hari-hari sebelumnya tetap memakai waktu lama. Paling cepat hari ini sebelum jam Mulai masuk, atau besok. Mengisi tanggal versi terjadwal mengubah versi itu; tanggal lain membuat versi baru, dan versi terjadwal yang lama tetap ada sampai dibatalkan.'),
+                            ->helperText('Waktu baru berlaku mulai tanggal ini; hari-hari sebelumnya tetap memakai waktu lama. Paling cepat hari ini selama presensi kelompok ini hari ini belum dibuka, atau besok. Mengisi tanggal versi terjadwal mengubah versi itu; tanggal lain membuat versi baru, dan versi terjadwal yang lama tetap ada sampai dibatalkan.'),
                         Toggle::make('hari_sekolah')
                             ->label('Hari sekolah')
                             ->live(),
@@ -231,7 +225,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                     ->requiresConfirmation()
                     ->modalDescription('Versi terjadwal ini dihapus; waktu yang berlaku sekarang tetap dipakai.')
                     ->authorize('update')
-                    ->visible(fn (WaktuPresensi $record): bool => $this->status($record) === 'Terjadwal')
+                    ->visible(fn (WaktuPresensi $record): bool => app(JadwalPresensi::class)->bolehDibatalkan($record))
                     ->action(function (WaktuPresensi $record): void {
                         try {
                             app(WaktuPresensiService::class)->batalkan($record);
@@ -248,21 +242,15 @@ class KelolaPengaturanPresensi extends Page implements HasTable
     }
 
     /**
-     * Berlaku when the version is the one in force today, Terjadwal when it
-     * starts after today, else Sudah lewat. The versions in force today are read
-     * once per request, and again after Ubah or Batalkan changed them.
+     * Status versi menurut JadwalPresensi::statusVersi. Versi yang berlaku
+     * hari ini dibaca sekali per request, dan dibaca lagi sesudah Ubah atau
+     * Batalkan mengubahnya.
      */
     private function status(WaktuPresensi $record): string
     {
-        $hariIni = app(WaktuSekolah::class)->hariIni();
+        $this->idVersiBerlaku ??= app(JadwalPresensi::class)->idVersiBerlaku(app(WaktuSekolah::class)->hariIni());
 
-        if ($record->berlaku_mulai !== null && $record->berlaku_mulai->toDateString() > $hariIni) {
-            return 'Terjadwal';
-        }
-
-        $this->idVersiBerlaku ??= app(JadwalPresensi::class)->idVersiBerlaku($hariIni);
-
-        return in_array((int) $record->getKey(), $this->idVersiBerlaku, true) ? 'Berlaku' : self::SUDAH_LEWAT;
+        return app(JadwalPresensi::class)->statusVersi($record, $this->idVersiBerlaku);
     }
 
     /**

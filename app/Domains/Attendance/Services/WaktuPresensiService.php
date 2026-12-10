@@ -3,7 +3,6 @@
 namespace App\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Models\WaktuPresensi;
-use App\Domains\Foundation\Services\WaktuSekolah;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -33,8 +32,10 @@ use Illuminate\Validation\ValidationException;
  * - versi yang sama dengan versi yang digantikannya (atau dengan versi
  *   tanggal itu) ditolak: "Tidak ada yang berubah."
  *
- * batalkan menghapus versi yang tanggalnya sesudah hari ini (Terjadwal).
- * Versi yang sudah dihapus ditolak dengan "Jadwal ini sudah dibatalkan.";
+ * batalkan menghapus versi yang masih boleh dibatalkan menurut
+ * JadwalPresensi::bolehDibatalkan: versi bertanggal sesudah hari ini
+ * (Terjadwal), atau bertanggal hari ini selama presensi kelompok itu hari
+ * ini belum dibuka dan jam Mulai masuk versi sebelumnya belum tiba. Versi yang sudah dihapus ditolak dengan "Jadwal ini sudah dibatalkan.";
  * di halaman Pengaturan Presensi pesan itu hanya tampil kalau dua
  * pembatalan terjadi pada saat yang sama. Selain itu Filament membaca
  * barisnya lagi sebelum aksi berjalan, tidak menemukannya, dan menutup
@@ -50,7 +51,7 @@ class WaktuPresensiService
 {
     public const string PESAN_SAMA = 'Tidak ada yang berubah.';
 
-    public function __construct(private JadwalPresensi $jadwalPresensi, private WaktuSekolah $waktuSekolah) {}
+    public function __construct(private JadwalPresensi $jadwalPresensi) {}
 
     /**
      * A new version of $waktu's group and day, or the changed version of
@@ -110,8 +111,10 @@ class WaktuPresensiService
     }
 
     /**
-     * Remove a version that has not started (its date is after today). One
-     * already removed (another tab cancelled it first) is reported as such.
+     * Menghapus versi yang masih boleh dibatalkan
+     * (JadwalPresensi::bolehDibatalkan, diperiksa pada baris yang dikunci).
+     * Versi yang sudah dihapus (dibatalkan lebih dulu di tab lain)
+     * dilaporkan seperti itu.
      *
      * @throws PelanggaranAturanPresensi
      */
@@ -124,7 +127,7 @@ class WaktuPresensiService
                 throw PelanggaranAturanPresensi::jadwalSudahDibatalkan();
             }
 
-            if ($terkunci->berlaku_mulai === null || $terkunci->berlaku_mulai->toDateString() <= $this->waktuSekolah->hariIni()) {
+            if (! $this->jadwalPresensi->bolehDibatalkan($terkunci)) {
                 throw PelanggaranAturanPresensi::versiSudahBerlaku();
             }
 

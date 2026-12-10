@@ -20,7 +20,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * bertanggal sebelum hari ini tidak pernah diubah atau dihapus. Versi
  * bertanggal hari ini masih boleh diubah selama hari ini masih tanggal
  * paling awal yang diterima ubah (JadwalPresensi::tanggalBerlakuTerawalUntuk),
- * tetapi tidak bisa dibatalkan; versi bertanggal sesudah hari ini
+ * dan dibatalkan sebelum presensi kelompok itu dibuka
+ * (JadwalPresensi::bolehDibatalkan); versi bertanggal sesudah hari ini
  * (Terjadwal) boleh diubah, atau dihapus dengan batalkan. Versi yang
  * berlaku pada suatu tanggal dibaca lewat JadwalPresensi. Jam berupa teks
  * "HH:MM:SS" menurut jam sekolah; pada hari yang bukan hari sekolah semua

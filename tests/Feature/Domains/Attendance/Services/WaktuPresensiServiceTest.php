@@ -6,6 +6,7 @@ use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Attendance\Services\JadwalPresensi;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\WaktuPresensiService;
 use App\Domains\Foundation\Enums\Hari;
@@ -265,10 +266,28 @@ class WaktuPresensiServiceTest extends TestCase
         }
     }
 
+    /**
+     * Versi Selasa bertanggal hari ini dibuat pukul 05.00. Sebelum presensi
+     * siswa dibuka (06.00) versi itu masih boleh dibatalkan, sama seperti
+     * masih boleh diubah; hari ini lalu memakai versi sebelumnya.
+     */
+    public function test_versi_hari_ini_boleh_dibatalkan_sebelum_presensi_dibuka(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:00:00', 'Asia/Makassar'));
+        $hariIni = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Selasa), [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-01']);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:59:00', 'Asia/Makassar'));
+
+        $this->service()->batalkan($hariIni);
+
+        $this->assertNull(WaktuPresensi::query()->find($hariIni->id));
+        $this->assertSame('07:15:00', app(JadwalPresensi::class)->untuk(KelompokPresensi::Siswa, '2026-12-01')->jam?->batasMasuk);
+    }
+
     public function test_a_version_already_in_force_or_starting_today_cannot_be_cancelled(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:00:00', 'Asia/Makassar'));
         $hariIni = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Selasa), [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-01']);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 06:00:00', 'Asia/Makassar'));
 
         foreach ([$this->awal(KelompokPresensi::Siswa, Hari::Senin), $hariIni] as $versi) {
             try {

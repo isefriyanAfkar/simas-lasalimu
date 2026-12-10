@@ -58,7 +58,7 @@ class PengaturanPresensiPageTest extends TestCase
 
         Livewire::test(KelolaPengaturanPresensi::class)
             ->mountAction(TestAction::make('ubah')->table($senin))
-            ->assertActionDataSet(['berlaku_mulai' => '2026-12-02']);
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-07']);
 
         $halaman = Livewire::test(KelolaPengaturanPresensi::class)
             ->callAction(TestAction::make('ubah')->table($senin), ['hari_sekolah' => true, 'mulai_masuk' => '06:30', 'batas_masuk' => '07:00', 'mulai_pulang' => '13:30', 'batas_pulang' => '16:00', 'berlaku_mulai' => '2026-12-07'])
@@ -149,17 +149,49 @@ class PengaturanPresensiPageTest extends TestCase
     }
 
     /**
-     * Before arrival opens today could still be chosen, but the form
-     * always suggests tomorrow.
+     * Tanggal bawaan Ubah adalah tanggal pertama yang jatuh pada hari itu,
+     * mulai dari tanggal paling awal yang boleh
+     * (JadwalPresensi::tanggalBerlakuTerawalUntuk). Selasa 05.00: Selasa
+     * masih hari ini, Senin menjadi Senin depan. Selasa 10.00: Selasa
+     * menjadi Selasa depan.
      */
-    public function test_the_form_always_suggests_tomorrow(): void
+    public function test_tanggal_bawaan_ubah_adalah_hari_itu_yang_paling_awal_boleh(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:00:00', 'Asia/Makassar'));
         $this->actingAs(User::factory()->operator()->create());
+        $selasa = WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Selasa->value)->sole();
 
         Livewire::test(KelolaPengaturanPresensi::class)
+            ->mountAction(TestAction::make('ubah')->table($selasa))
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-01']);
+        Livewire::test(KelolaPengaturanPresensi::class)
             ->mountAction(TestAction::make('ubah')->table($this->siswaSenin()))
-            ->assertActionDataSet(['berlaku_mulai' => '2026-12-02']);
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-07']);
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Makassar'));
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->mountAction(TestAction::make('ubah')->table($selasa))
+            ->assertActionDataSet(['berlaku_mulai' => '2026-12-08']);
+        CarbonImmutable::setTestNow();
+    }
+
+    /**
+     * Versi Selasa bertanggal hari ini: tombol Batalkan tampil sebelum
+     * presensi siswa dibuka (06.00) dan hilang sesudahnya.
+     */
+    public function test_batalkan_versi_hari_ini_tampil_sebelum_presensi_dibuka(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:00:00', 'Asia/Makassar'));
+        $this->actingAs(User::factory()->operator()->create());
+        $hariIni = WaktuPresensi::query()->create(['kelompok' => 'siswa', 'hari' => Hari::Selasa->value, 'berlaku_mulai' => '2026-12-01', 'hari_sekolah' => true, 'mulai_masuk' => '06:00:00', 'batas_masuk' => '07:30:00', 'mulai_pulang' => '14:00:00', 'batas_pulang' => '17:00:00']);
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertTableColumnFormattedStateSet('status', 'Berlaku', $hariIni)
+            ->assertActionVisible(TestAction::make('batalkan')->table($hariIni));
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 06:00:00', 'Asia/Makassar'));
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertActionHidden(TestAction::make('batalkan')->table($hariIni));
         CarbonImmutable::setTestNow();
     }
 

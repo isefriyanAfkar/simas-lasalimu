@@ -8,6 +8,7 @@ use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Services\WaktuSekolah;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -24,6 +25,12 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class JadwalPresensi
 {
+    public const string VERSI_BERLAKU = 'Berlaku';
+
+    public const string VERSI_TERJADWAL = 'Terjadwal';
+
+    public const string VERSI_SUDAH_LEWAT = 'Sudah lewat';
+
     /**
      * The earliest arrival opening (mulai_masuk, "06:00:00") of today's
      * school day over both groups, or null when neither has school today.
@@ -133,6 +140,77 @@ class JadwalPresensi
         }
 
         return new JadwalHarian($tanggal, $kelompok, new JamPresensi((string) $waktu->mulai_masuk, (string) $waktu->batas_masuk, (string) $waktu->mulai_pulang, (string) $waktu->batas_pulang));
+    }
+
+    /**
+     * Status sebuah versi mingguan hari ini: Terjadwal kalau tanggalnya
+     * sesudah hari ini, Berlaku kalau versi itu yang berlaku hari ini
+     * ($idBerlakuHariIni, dari idVersiBerlaku hari ini, dibaca sekali oleh
+     * pemanggil), selain itu Sudah lewat.
+     *
+     * @param  list<int>  $idBerlakuHariIni
+     */
+    public function statusVersi(WaktuPresensi $versi, array $idBerlakuHariIni): string
+    {
+        if ($versi->berlaku_mulai !== null && $versi->berlaku_mulai->toDateString() > app(WaktuSekolah::class)->hariIni()) {
+            return self::VERSI_TERJADWAL;
+        }
+
+        return in_array((int) $versi->getKey(), $idBerlakuHariIni, true) ? self::VERSI_BERLAKU : self::VERSI_SUDAH_LEWAT;
+    }
+
+    /**
+     * Apakah sebuah versi mingguan masih boleh dibatalkan: versi yang
+     * tanggalnya sesudah hari ini selalu boleh. Versi bertanggal hari ini
+     * boleh selama hari ini masih boleh dijadikan tanggal mulai versi lain
+     * dengan jam versi sebelumnya (tanggalBerlakuTerawalUntuk), yaitu
+     * sebelum presensi kelompok itu hari ini dibuka dan sebelum jam Mulai
+     * masuk versi sebelumnya; membatalkan sama dengan kembali ke jam itu.
+     * Versi pertama dan versi bertanggal sebelum hari ini tidak boleh.
+     */
+    public function bolehDibatalkan(WaktuPresensi $versi): bool
+    {
+        $sekarang = app(WaktuSekolah::class)->sekarang();
+        $hariIni = $sekarang->toDateString();
+        $tanggal = $versi->berlaku_mulai?->toDateString();
+
+        if ($tanggal === null || $tanggal < $hariIni) {
+            return false;
+        }
+
+        if ($tanggal > $hariIni) {
+            return true;
+        }
+
+        $sebelumnya = $this->versiMingguan($versi->kelompok, $versi->hari, $sekarang->subDay()->toDateString());
+        $jamSebelumnya = $sebelumnya->hari_sekolah
+            ? new JamPresensi((string) $sebelumnya->mulai_masuk, (string) $sebelumnya->batas_masuk, (string) $sebelumnya->mulai_pulang, (string) $sebelumnya->batas_pulang)
+            : null;
+
+        return $this->tanggalBerlakuTerawalUntuk($versi->kelompok, $versi->hari, $jamSebelumnya) === $hariIni;
+    }
+
+    /**
+     * Tanggal bawaan form Ubah sebuah versi mingguan: tanggal versi itu
+     * sendiri kalau Terjadwal (simpan mengubah versi itu), selain itu
+     * tanggal pertama yang jatuh pada hari versi itu, mulai dari
+     * tanggalBerlakuTerawalUntuk kelompok dan hari itu.
+     */
+    public function tanggalBawaanUbah(WaktuPresensi $versi): string
+    {
+        $tanggal = $versi->berlaku_mulai?->toDateString();
+
+        if ($tanggal !== null && $tanggal > app(WaktuSekolah::class)->hariIni()) {
+            return $tanggal;
+        }
+
+        $hari = CarbonImmutable::parse($this->tanggalBerlakuTerawalUntuk($versi->kelompok, $versi->hari, null));
+
+        while (Hari::dari($hari->toDateString()) !== $versi->hari) {
+            $hari = $hari->addDay();
+        }
+
+        return $hari->toDateString();
     }
 
     /**
