@@ -393,14 +393,26 @@ Untuk melihat perintah yang akan dijalankan tanpa menjalankannya:
 PHP_BIN=/opt/alt/php84/usr/bin/php COMPOSER_PHAR=/usr/local/bin/composer2 bash scripts/perbarui.sh --dry-run
 ```
 
-Skrip ini menjalankan berurutan: `down`, `git pull --ff-only`,
-`composer install --no-dev --optimize-autoloader`, `migrate --force`,
-`PeranDanIzinSeeder`, `optimize:clear`, `optimize`, `up`.
+Skrip ini menjalankan berurutan: `down`, backup database,
+`git pull --ff-only`, `composer install --no-dev --optimize-autoloader`,
+`migrate --force`, `PeranDanIzinSeeder`, `optimize:clear`, `optimize`, `up`.
 
 - Skrip menolak jalan kalau folder saat ini tidak berisi file `artisan`.
+- **Backup database.** Sesudah `down` dan sebelum `git pull`, database dari
+  `.env` di-dump ke `~/backup-simas/simas-<tanggal>-<jam>.sql.gz`.
+  - Folder lain bisa dipilih dengan `BACKUP_DIR=<folder>`, asal di luar
+    folder aplikasi dan di luar `public_html`. Kalau tidak, skrip menolak.
+  - Kredensial dibaca dari `.env` dan tidak pernah dicetak, tidak muncul
+    di daftar proses, dan tidak masuk riwayat perintah. `.env` tidak diubah.
+  - Dump memakai `mariadb-dump` kalau ada, selain itu `mysqldump`. Alat lain
+    bisa dipilih dengan `DUMP_BIN=<jalur>`.
+  - Skrip berhenti kalau dump gagal, hasilnya kosong, atau hasilnya tidak
+    diakhiri penanda `Dump completed`.
+  - Sesudah backup berhasil, backup buatan skrip (`simas-*.sql.gz`) yang
+    lebih dari 14 hari dihapus, hanya di folder backup itu.
 - **Kalau satu langkah gagal**, skrip berhenti dan situs dibiarkan dalam mode
-  pemeliharaan. Skrip mencetak nama langkah yang gagal dan perintah untuk
-  menyalakan situs lagi:
+  pemeliharaan. Skrip mencetak nama langkah yang gagal, letak file backup
+  (atau bahwa backup belum dibuat), dan perintah untuk menyalakan situs lagi:
 
   ```bash
   /opt/alt/php84/usr/bin/php artisan up
@@ -408,6 +420,49 @@ Skrip ini menjalankan berurutan: `down`, `git pull --ff-only`,
 
   Perbaiki penyebabnya dulu, ulangi langkah yang gagal dan langkah sesudahnya,
   baru nyalakan situs.
+
+### Menguji backup di server
+
+Jalankan sekali sesudah skrip ini pertama kali sampai di server, dari
+folder `app/`. Pembaruan sungguhan baru dijalankan sesudah keempat uji
+berikut sesuai.
+
+1. **Dry-run.** Perintah dry-run di atas mencetak langkah "Backup database"
+   di antara "Mode pemeliharaan" dan "Ambil kode terbaru", tanpa
+   kredensial apa pun.
+2. **Pembaruan biasa.** Jalankan perintah pembaruan di atas. Keluaran
+   menyebut `Backup: /home/<pengguna>/backup-simas/simas-<tanggal>-<jam>.sql.gz
+   (<ukuran>)`. Lalu periksa:
+
+   ```bash
+   ls -l ~/backup-simas
+   gzip -t ~/backup-simas/simas-*.sql.gz && echo utuh
+   zcat "$(ls -t ~/backup-simas/simas-*.sql.gz | head -n 1)" | tail -n 1
+   history | tail -n 5
+   ```
+
+   Hasil yang diharapkan:
+   - file bermode `-rw-------`;
+   - `utuh`;
+   - baris terakhir `-- Dump completed on …`;
+   - riwayat perintah tidak memuat kata sandi database.
+3. **Dump gagal.** Jalankan dengan alat dump yang tidak ada:
+
+   ```bash
+   DUMP_BIN=/tidak/ada PHP_BIN=/opt/alt/php84/usr/bin/php COMPOSER_PHAR=/usr/local/bin/composer2 bash scripts/perbarui.sh
+   ```
+
+   Hasil yang diharapkan:
+   - skrip berhenti dengan "GAGAL pada langkah: Backup database" dan
+     "Backup database belum dibuat pada pembaruan ini.";
+   - `git pull` tidak dijalankan;
+   - situs menampilkan halaman pemeliharaan.
+
+   Nyalakan lagi dengan `/opt/alt/php84/usr/bin/php artisan up`.
+4. **Folder backup terlarang.** Jalankan dengan
+   `BACKUP_DIR=$(pwd)/storage/backup` di depan perintah yang sama. Skrip
+   berhenti dengan "… ada di dalam folder aplikasi." Nyalakan situs lagi
+   dengan perintah `up` di atas.
 
 ## Pemeliharaan
 

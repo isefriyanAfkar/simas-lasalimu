@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Memperbarui SIMAS di server: down, git pull, composer install, migrate,
-# seeder peran dan izin, cache ulang, up.
+# Memperbarui SIMAS di server: down, backup database, git pull, composer
+# install, migrate, seeder peran dan izin, cache ulang, up.
 #
 # Pemakaian (dari folder aplikasi, yang berisi file artisan):
 #   PHP_BIN=<jalur php> COMPOSER_PHAR=<jalur composer> bash scripts/perbarui.sh
@@ -10,16 +10,39 @@
 # - PHP_BIN kosong       -> memakai "php".
 # - COMPOSER_PHAR kosong -> memakai perintah "composer".
 # - COMPOSER_PHAR diisi  -> Composer dijalankan sebagai "$PHP_BIN $COMPOSER_PHAR".
+# - BACKUP_DIR kosong    -> backup disimpan di "$HOME/backup-simas". Folder
+#                           ini harus di luar folder aplikasi dan di luar
+#                           public_html.
+# - DUMP_BIN kosong      -> memakai "mariadb-dump" kalau ada, selain itu
+#                           "mysqldump".
 # - --dry-run            -> hanya mencetak perintah, tidak menjalankan apa pun.
 #
+# Backup: sesudah mode pemeliharaan dan sebelum git pull, database dari .env
+# (DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD) di-dump ke
+# BACKUP_DIR/simas-<tanggal>-<jam>.sql.gz. Kredensial ditulis ke file opsi
+# sementara (mode 600) yang dibaca dump lewat --defaults-extra-file, jadi
+# tidak pernah dicetak, tidak muncul di daftar proses, dan tidak masuk
+# riwayat perintah; file itu dihapus saat skrip selesai. Dump dianggap gagal
+# kalau perintahnya gagal, hasilnya kosong, atau tidak diakhiri penanda
+# "Dump completed". Sesudah backup berhasil, backup buatan skrip ini
+# (simas-*.sql.gz) yang lebih dari 14 hari dihapus, hanya di BACKUP_DIR.
+#
 # Kalau satu langkah gagal, skrip berhenti dan situs dibiarkan dalam mode
-# pemeliharaan, supaya pengunjung tidak melihat aplikasi yang setengah diperbarui.
+# pemeliharaan, supaya pengunjung tidak melihat aplikasi yang setengah
+# diperbarui. Skrip mencetak langkah yang gagal, letak file backup, dan
+# perintah untuk menyalakan situs lagi.
 
 set -uo pipefail
 
 PHP_BIN="${PHP_BIN:-}"
 PHP_BIN="${PHP_BIN:-php}"
 COMPOSER_PHAR="${COMPOSER_PHAR:-}"
+BACKUP_DIR="${BACKUP_DIR:-}"
+BACKUP_DIR="${BACKUP_DIR:-$HOME/backup-simas}"
+DUMP_BIN="${DUMP_BIN:-}"
+BACKUP_HARI=14
+BACKUP_FILE=""
+OPSI_DB=""
 DRY_RUN=0
 
 for argument in "$@"; do
@@ -55,6 +78,12 @@ fail() {
     echo >&2
     echo "GAGAL pada langkah: $step" >&2
 
+    if [ -n "$BACKUP_FILE" ]; then
+        echo "Backup database ada di: $BACKUP_FILE" >&2
+    else
+        echo "Backup database belum dibuat pada pembaruan ini." >&2
+    fi
+
     if [ "$MAINTENANCE_ON" -eq 1 ]; then
         echo "Situs masih dalam mode pemeliharaan." >&2
         echo "Perbaiki penyebabnya, ulangi langkah yang gagal dan langkah sesudahnya," >&2
@@ -81,12 +110,138 @@ run() {
     "$@" || fail "$step"
 }
 
+hapus_opsi_db() {
+    if [ -n "$OPSI_DB" ] && [ -f "$OPSI_DB" ]; then
+        rm -f "$OPSI_DB"
+    fi
+}
+
+trap hapus_opsi_db EXIT
+
+# Nilai satu kunci dari .env (baris terakhir yang cocok), tanpa menjalankan
+# isi .env. Tanda kutip tunggal atau ganda di sekeliling nilai dibuang.
+baca_env() {
+    local kunci="$1"
+    local nilai
+
+    nilai="$(grep -E "^[[:space:]]*${kunci}[[:space:]]*=" .env | tail -n 1 | sed -E "s/^[[:space:]]*${kunci}[[:space:]]*=[[:space:]]*//; s/[[:space:]]+$//")"
+
+    case "$nilai" in
+        \"*\") nilai="${nilai:1:${#nilai}-2}" ;;
+        \'*\') nilai="${nilai:1:${#nilai}-2}" ;;
+    esac
+
+    printf '%s' "$nilai"
+}
+
+# Jalur absolut folder backup; gagal kalau folder itu ada di dalam folder
+# aplikasi atau di dalam public_html.
+periksa_folder_backup() {
+    local aplikasi
+
+    aplikasi="$(pwd -P)"
+    mkdir -p "$BACKUP_DIR" || return 1
+    chmod 700 "$BACKUP_DIR" || return 1
+    BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd -P)" || return 1
+
+    case "$BACKUP_DIR/" in
+        "$aplikasi"/*)
+            echo "Folder backup $BACKUP_DIR ada di dalam folder aplikasi." >&2
+            return 1
+            ;;
+        */public_html/*)
+            echo "Folder backup $BACKUP_DIR ada di dalam public_html." >&2
+            return 1
+            ;;
+    esac
+}
+
+backup_database() {
+    local dump nama_db mentah
+
+    if [ ! -f .env ]; then
+        echo "File .env tidak ada di folder aplikasi." >&2
+        return 1
+    fi
+
+    periksa_folder_backup || return 1
+
+    if [ -n "$DUMP_BIN" ]; then
+        dump="$DUMP_BIN"
+    elif command -v mariadb-dump > /dev/null 2>&1; then
+        dump=mariadb-dump
+    else
+        dump=mysqldump
+    fi
+
+    nama_db="$(baca_env DB_DATABASE)"
+
+    if [ -z "$nama_db" ]; then
+        echo "DB_DATABASE kosong di .env." >&2
+        return 1
+    fi
+
+    OPSI_DB="$(umask 077 && mktemp)" || return 1
+    {
+        echo "[client]"
+        [ -n "$(baca_env DB_HOST)" ] && echo "host=$(baca_env DB_HOST)"
+        [ -n "$(baca_env DB_PORT)" ] && echo "port=$(baca_env DB_PORT)"
+        echo "user=$(baca_env DB_USERNAME)"
+        echo "password=\"$(baca_env DB_PASSWORD | sed 's/\\/\\\\/g; s/"/\\"/g')\""
+    } > "$OPSI_DB" || return 1
+
+    BACKUP_FILE="$BACKUP_DIR/simas-$(date +%Y%m%d-%H%M%S).sql.gz"
+    mentah="${BACKUP_FILE%.gz}"
+
+    (umask 077 && "$dump" --defaults-extra-file="$OPSI_DB" --single-transaction --quick --routines --triggers --no-tablespaces "$nama_db" > "$mentah")
+    local status=$?
+    hapus_opsi_db
+
+    if [ "$status" -ne 0 ]; then
+        echo "Perintah $dump gagal (kode $status)." >&2
+        rm -f "$mentah"
+        BACKUP_FILE=""
+        return 1
+    fi
+
+    if [ ! -s "$mentah" ]; then
+        echo "Hasil dump kosong (0 byte)." >&2
+        rm -f "$mentah"
+        BACKUP_FILE=""
+        return 1
+    fi
+
+    if ! tail -n 1 "$mentah" | grep -q "Dump completed"; then
+        echo "Hasil dump tidak lengkap (tidak diakhiri \"Dump completed\")." >&2
+        rm -f "$mentah"
+        BACKUP_FILE=""
+        return 1
+    fi
+
+    if ! gzip "$mentah" || [ ! -s "$BACKUP_FILE" ]; then
+        echo "Gagal memadatkan hasil dump." >&2
+        BACKUP_FILE="$mentah"
+        return 1
+    fi
+
+    echo "    Backup: $BACKUP_FILE ($(du -h "$BACKUP_FILE" | cut -f1))"
+    find "$BACKUP_DIR" -maxdepth 1 -type f -name 'simas-*.sql.gz' -mtime +"$BACKUP_HARI" -print -delete | sed 's/^/    Backup lama dihapus: /'
+}
+
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "(dry-run: perintah hanya dicetak, tidak dijalankan)"
 fi
 
 run "Mode pemeliharaan" "$PHP_BIN" artisan down
 MAINTENANCE_ON=1
+
+echo "==> Backup database"
+echo "    dump database dari .env ke $BACKUP_DIR/simas-<tanggal>-<jam>.sql.gz (kredensial tidak dicetak)"
+echo "    hapus simas-*.sql.gz lebih dari $BACKUP_HARI hari di folder itu"
+
+if [ "$DRY_RUN" -eq 0 ]; then
+    backup_database || fail "Backup database"
+fi
 
 run "Ambil kode terbaru" git pull --ff-only
 run "Pasang dependensi" "${COMPOSER[@]}" install --no-dev --optimize-autoloader --no-interaction
