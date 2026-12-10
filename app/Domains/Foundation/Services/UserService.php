@@ -8,6 +8,7 @@ use App\Domains\Foundation\Enums\JenisKelamin;
 use App\Domains\Foundation\Enums\JenisKunciIdentitas;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Services\JenisKelaminWali;
 use BackedEnum;
 use Carbon\CarbonInterface;
@@ -26,6 +27,7 @@ use Illuminate\Validation\Rules\Unique;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator as ValidatorInstance;
 use LogicException;
+use SensitiveParameter;
 use Spatie\Activitylog\Models\Activity;
 
 /**
@@ -150,6 +152,20 @@ class UserService
     public const string PESAN_FOTO = 'Foto tidak valid. Unggah JPG, PNG, atau WebP paling besar 1 MB.';
 
     public const string PESAN_KUNCI_NIK = 'NIK belum bisa disimpan: kunci NIK belum diatur di server.';
+
+    /**
+     * Kata sandi yang terlalu umum untuk dibuat pemilik akun (huruf kecil;
+     * pembanding mengabaikan huruf besar-kecil). Daftar ini disimpan di
+     * aplikasi, tanpa pemeriksaan kebocoran lewat internet.
+     *
+     * @var list<string>
+     */
+    public const array KATA_SANDI_UMUM = [
+        '12345678', '123456789', '1234567890', '87654321', '11111111', '00000000', '12341234', '11223344',
+        'password', 'password1', 'password123', 'passw0rd', 'qwerty123', 'qwertyui', 'asdfghjk', 'abcdefgh',
+        'abcd1234', 'admin123', 'katasandi', 'kata sandi', 'sandi123', 'iloveyou', 'bismillah', 'indonesia',
+        'guru1234', 'guru12345', 'sekolah1', 'sekolah123', 'simas123', 'rahasia123',
+    ];
 
     public const string PESAN_USERNAME_SISWA = 'Username siswa mengikuti NIS. Ubah NIS di layar Siswa.';
 
@@ -422,6 +438,159 @@ class UserService
 
             return $user;
         });
+    }
+
+    /**
+     * Alasan $user tidak bisa diberi kartu akun oleh $pelaku, atau null
+     * kalau bisa. Berurutan: akun perangkat presensi (kata sandinya dikelola
+     * terpisah, walaupun akun itu terhubung ke data guru), akun $pelaku
+     * sendiri, akun nonaktif, akun yang tidak boleh diatur $pelaku
+     * (canManageAccount), dan akun tanpa panel untuk dibuka.
+     */
+    public function alasanTanpaKartu(User $pelaku, User $user): ?string
+    {
+        return match (true) {
+            $user->adalahPerangkatPresensi() => 'Akun perangkat presensi tidak memakai kartu akun.',
+            $pelaku->is($user) => 'Akun Anda sendiri; ganti kata sandi lewat Profil.',
+            ! $user->status_aktif => 'Akun nonaktif.',
+            ! $this->canManageAccount($pelaku, $user) => 'Anda tidak boleh mengatur ulang akun ini.',
+            ! $user->bisaMembukaPanel() => 'Belum punya panel untuk dibuka.',
+            default => null,
+        };
+    }
+
+    /**
+     * Mengganti kata sandi $user dengan kata sandi sementara acak
+     * (KataSandiSementara) yang berlaku KataSandiSementara::BERLAKU_HARI
+     * hari, dan mewajibkan pemiliknya membuat kata sandi sendiri saat masuk.
+     * Token "ingat saya" diganti, dan sesi lain keluar sendiri karena hash
+     * kata sandinya berubah (AuthenticateSession). Kata sandinya hanya
+     * dikembalikan di KartuAkun; log mencatat batas berlakunya saja.
+     * Ditolak dengan alasan dari alasanTanpaKartu, yang diperiksa ulang
+     * pada baris akun yang dikunci.
+     *
+     * @throws PelanggaranAturanPengguna
+     */
+    public function buatKataSandiSementara(User $pelaku, User $user): KartuAkun
+    {
+        return DB::transaction(function () use ($pelaku, $user): KartuAkun {
+            $terkunci = User::query()->lockForUpdate()->findOrFail($user->getKey());
+            $alasan = $this->alasanTanpaKartu($pelaku, $terkunci);
+
+            if ($alasan !== null) {
+                throw new PelanggaranAturanPengguna($alasan);
+            }
+
+            $kataSandi = KataSandiSementara::buat();
+            $sampai = app(WaktuSekolah::class)->sekarang()->startOfMinute()->addDays(KataSandiSementara::BERLAKU_HARI);
+            $terkunci->forceFill([
+                'password' => $kataSandi,
+                'harus_ganti_kata_sandi' => true,
+                'kata_sandi_sementara_sampai' => $sampai,
+            ]);
+            $terkunci->setRememberToken(Str::random(60));
+            $terkunci->save();
+
+            $this->log(AksiPengguna::KataSandiSementaraDibuat, $pelaku, $terkunci, ['attributes' => ['berlaku_sampai' => $sampai->format('Y-m-d H:i')]]);
+
+            return new KartuAkun(
+                $terkunci->namaUntukKartu(),
+                (string) $terkunci->username,
+                $kataSandi,
+                route($terkunci->hasAnyRole(Peran::nilaiPanel()) ? 'filament.admin.auth.login' : 'filament.guru.auth.login'),
+                $sampai,
+            );
+        });
+    }
+
+    /**
+     * Apakah kata sandi sementara $user sudah lewat batas berlakunya (dan
+     * belum diganti pemiliknya). Pada menit batasnya masih berlaku.
+     */
+    public function kataSandiSementaraKedaluwarsa(User $user): bool
+    {
+        return $user->harus_ganti_kata_sandi
+            && $user->kata_sandi_sementara_sampai !== null
+            && app(WaktuSekolah::class)->sekarang()->greaterThan($user->kata_sandi_sementara_sampai->endOfMinute());
+    }
+
+    /**
+     * Pemilik akun membuat kata sandinya sendiri (sesudah masuk dengan kata
+     * sandi sementara): aturan aturanKataSandiBaru, lalu penanda wajib ganti
+     * dan batas berlaku dihapus, token "ingat saya" diganti, dan dicatat
+     * sebagai KataSandiDiubahSendiri tanpa isi kata sandinya.
+     *
+     * @param  array<string, mixed>  $data  password dan password_confirmation
+     *
+     * @throws ValidationException
+     */
+    public function gantiKataSandiSendiri(User $user, #[SensitiveParameter] array $data): void
+    {
+        /** @var array{password: string} $valid */
+        $valid = Validator::make($data, ['password' => self::aturanKataSandiBaru($user)], [
+            'password.required' => 'Isi kata sandi baru.',
+            'password.min' => 'Kata sandi minimal 8 karakter.',
+            'password.max' => 'Kata sandi paling banyak 255 karakter.',
+            'password.confirmed' => 'Ulangi kata sandi belum sama.',
+        ])->validate();
+
+        DB::transaction(function () use ($user, $valid): void {
+            $user->forceFill([
+                'password' => $valid['password'],
+                'harus_ganti_kata_sandi' => false,
+                'kata_sandi_sementara_sampai' => null,
+            ]);
+            $user->setRememberToken(Str::random(60));
+            $user->save();
+
+            $this->log(AksiPengguna::KataSandiDiubahSendiri, $user, $user);
+        });
+    }
+
+    /**
+     * Aturan kata sandi yang dibuat pemilik akun, ramah orang awam: minimal
+     * 8 karakter tanpa wajib huruf besar atau simbol; tidak sama dengan nama
+     * pengguna atau nama (huruf besar-kecil diabaikan); tidak termasuk
+     * KATA_SANDI_UMUM atau nama sekolah; tidak sama dengan kata sandi
+     * sementara yang sedang dipakai; dan sama dengan ulangannya.
+     *
+     * @return list<mixed>
+     */
+    public static function aturanKataSandiBaru(User $user): array
+    {
+        return ['bail', 'required', 'string', 'min:8', 'max:255', self::aturanIsiKataSandi($user), 'confirmed'];
+    }
+
+    /**
+     * Bagian aturanKataSandiBaru yang memeriksa isinya (nama pengguna atau
+     * nama, kata sandi umum atau nama sekolah, kata sandi sementara), juga
+     * dipakai field kata sandi di halaman Profil.
+     *
+     * @return Closure(string, mixed, Closure): void
+     */
+    public static function aturanIsiKataSandi(User $user): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($user): void {
+            $kataSandi = Str::lower(trim((string) $value));
+            $namaSekolah = Str::lower(str_replace(' ', '', (string) app(PengaturanSekolah::class)->nama_sekolah));
+
+            if (in_array($kataSandi, [Str::lower((string) $user->username), Str::lower(trim((string) $user->name))], true)) {
+                $fail('Kata sandi tidak boleh sama dengan nama pengguna atau nama Anda.');
+            } elseif (in_array($kataSandi, self::KATA_SANDI_UMUM, true) || ($namaSekolah !== '' && str_replace(' ', '', $kataSandi) === $namaSekolah)) {
+                $fail('Kata sandi terlalu mudah ditebak. Pakai gabungan dua kata dan angka, misalnya: melati-pagi-27.');
+            } elseif ($user->harus_ganti_kata_sandi && Hash::check((string) $value, (string) $user->password)) {
+                $fail('Kata sandi baru tidak boleh sama dengan kata sandi dari kartu akun.');
+            }
+        };
+    }
+
+    /**
+     * Mencatat saat $user berhasil masuk (terakhir_masuk_pada), tanpa
+     * mengubah updated_at dan tanpa log aktivitas.
+     */
+    public function catatMasuk(User $user): void
+    {
+        User::query()->whereKey($user->getKey())->toBase()->update(['terakhir_masuk_pada' => app(WaktuSekolah::class)->sekarang()]);
     }
 
     /**

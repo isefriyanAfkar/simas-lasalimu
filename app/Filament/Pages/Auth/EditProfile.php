@@ -6,6 +6,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\UserService;
 use App\Filament\Resources\Users\Schemas\UserForm;
 use App\Filament\Support\GalatValidasi;
+use Closure;
 use Filament\Auth\Pages\EditProfile as BaseEditProfile;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Textarea;
@@ -77,6 +78,24 @@ class EditProfile extends BaseEditProfile
                 $this->getPasswordConfirmationFormComponent(),
                 $this->getCurrentPasswordFormComponent(),
             ]);
+    }
+
+    /**
+     * Kata sandi baru di Profil mengikuti aturan yang sama dengan halaman
+     * Buat kata sandi (minimal 8 karakter dan UserService::aturanIsiKataSandi).
+     */
+    protected function getPasswordFormComponent(): Component
+    {
+        $kataSandi = parent::getPasswordFormComponent();
+
+        if (! $kataSandi instanceof TextInput) {
+            return $kataSandi;
+        }
+
+        return $kataSandi
+            ->rule('min:8')
+            ->rule(fn (): Closure => UserService::aturanIsiKataSandi($this->user()))
+            ->validationMessages(['min' => 'Kata sandi minimal 8 karakter.']);
     }
 
     /**

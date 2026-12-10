@@ -35,6 +35,7 @@ class PeranDanIzinSeeder extends Seeder
         'Create:User',
         'Update:User',
         'ViewNik:User',
+        'AturUlangMassal:User',
     ];
 
     /**
@@ -294,6 +295,7 @@ class PeranDanIzinSeeder extends Seeder
         'View:User',
         'Update:User',
         'ViewNik:User',
+        'AturUlangMassal:User',
         ...self::PTK_PERMISSIONS,
         ...self::SISWA_PERMISSIONS,
         ...self::WALI_MURID_PERMISSIONS,

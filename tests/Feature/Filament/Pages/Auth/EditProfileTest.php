@@ -89,6 +89,34 @@ class EditProfileTest extends TestCase
         $this->assertTrue(Hash::check('password', $operator->fresh()->password));
     }
 
+    /**
+     * Profil memakai aturan kata sandi yang sama dengan Buat kata sandi.
+     */
+    public function test_kata_sandi_profil_memakai_aturan_kata_sandi_baru(): void
+    {
+        $operator = User::factory()->operator()->create(['username' => 'budi']);
+        $this->actingAs($operator);
+
+        foreach (['12345678' => 'Kata sandi terlalu mudah ditebak.', 'Budi' => 'Kata sandi minimal 8 karakter.', 'budibudi' => null] as $kataSandi => $pesan) {
+            $halaman = Livewire::test(EditProfile::class)
+                ->fillForm(['password' => $kataSandi, 'passwordConfirmation' => $kataSandi, 'currentPassword' => 'password'])
+                ->call('save');
+
+            if ($pesan === null) {
+                $halaman->assertHasNoFormErrors();
+            } else {
+                $halaman->assertHasFormErrors(['password'])->assertSeeText($pesan);
+            }
+        }
+
+        $operator->update(['username' => 'budibudi2']);
+        Livewire::test(EditProfile::class)
+            ->fillForm(['password' => 'BudiBudi2', 'passwordConfirmation' => 'BudiBudi2', 'currentPassword' => 'budibudi'])
+            ->call('save')
+            ->assertHasFormErrors(['password'])
+            ->assertSeeText('Kata sandi tidak boleh sama dengan nama pengguna atau nama Anda.');
+    }
+
     public function test_user_changes_own_name_without_current_password(): void
     {
         $operator = User::factory()->operator()->create(['name' => 'Nama Lama', 'email' => 'operator@sekolah.test']);

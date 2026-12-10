@@ -323,10 +323,15 @@ class UserResourceTest extends TestCase
         $this->assertTrue($superAdmin->fresh()->status_aktif);
     }
 
+    /**
+     * Kata sandi yang diketik hanya untuk akun perangkat presensi; akun lain
+     * memakai kartu akun (KartuAkunPenggunaTest).
+     */
     public function test_reset_password_action_sets_the_new_password(): void
     {
         $this->actingAs(User::factory()->superAdmin()->create());
-        $operator = User::factory()->operator()->create();
+        $operator = User::factory()->create();
+        $operator->assignRole(Peran::PerangkatPresensi->value);
 
         Livewire::test(ListUsers::class)
             ->callAction(TestAction::make('aturUlangKataSandi')->table($operator), data: [
@@ -341,7 +346,8 @@ class UserResourceTest extends TestCase
     public function test_user_logs_in_with_the_password_reset_by_an_admin(): void
     {
         $this->actingAs(User::factory()->superAdmin()->create());
-        $operator = User::factory()->operator()->create(['username' => 'budi']);
+        $operator = User::factory()->create(['username' => 'budi']);
+        $operator->assignRole(Peran::PerangkatPresensi->value);
 
         Livewire::test(ListUsers::class)
             ->callAction(TestAction::make('aturUlangKataSandi')->table($operator), data: [

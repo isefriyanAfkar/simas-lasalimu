@@ -6,17 +6,20 @@ use App\Domains\Academic\Services\HariLiburPelajaran;
 use App\Domains\Attendance\Policies\RekapPresensiKelasPolicy;
 use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
 use App\Domains\Attendance\Services\KecocokanHariPelajaranGerbang;
+use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Policies\ActivityPolicy;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
 use App\Domains\Foundation\Services\KecocokanHariSekolah;
 use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
+use App\Domains\Foundation\Services\UserService;
 use App\Domains\People\Services\KepalaSekolahDariPtk;
 use App\Filament\Support\GalatKonkurensi;
 use App\Filament\Support\GalatTanpaField;
 use App\Filament\Support\PesanPilihan;
 use App\Filament\Support\ResponsLogin;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -50,6 +53,22 @@ class AppServiceProvider extends ServiceProvider
         $this->folderSementaraPerProsesTest();
         $this->app->booted(fn () => app(PengaturanSekolahService::class)->terapkanZonaWaktu());
         $this->catatPenjadwalBerjalan();
+        $this->catatSaatMasuk();
+    }
+
+    /**
+     * Setiap kali akun berhasil masuk (form masuk atau "ingat saya"), waktunya
+     * dicatat di terakhir_masuk_pada lewat UserService::catatMasuk. Masuk
+     * dengan kata sandi sementara yang sudah kedaluwarsa tidak dicatat,
+     * karena dibatalkan halaman masuk.
+     */
+    private function catatSaatMasuk(): void
+    {
+        Event::listen(Login::class, function (Login $event): void {
+            if ($event->user instanceof User && ! app(UserService::class)->kataSandiSementaraKedaluwarsa($event->user)) {
+                app(UserService::class)->catatMasuk($event->user);
+            }
+        });
     }
 
     /**

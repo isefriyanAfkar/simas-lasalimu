@@ -18,6 +18,8 @@ enum AksiPengguna: string
     case NikDitampilkan = 'nik_ditampilkan';
     case NikDicari = 'nik_dicari';
     case Dihapus = 'dihapus';
+    case KataSandiSementaraDibuat = 'kata_sandi_sementara_dibuat';
+    case KartuAkunDicetak = 'kartu_akun_dicetak';
 
     public function label(): string
     {
@@ -33,6 +35,8 @@ enum AksiPengguna: string
             self::KataSandiDiubahSendiri => 'Kata sandi diubah sendiri',
             self::NikDitampilkan => 'NIK ditampilkan',
             self::NikDicari => 'NIK dicari',
+            self::KataSandiSementaraDibuat => 'Kata sandi sementara dibuat',
+            self::KartuAkunDicetak => 'Kartu akun dicetak',
         };
     }
 }

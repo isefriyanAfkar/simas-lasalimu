@@ -3,8 +3,10 @@
 namespace App\Providers\Filament;
 
 use App\Domains\Foundation\Services\PengaturanSekolahService;
+use App\Filament\Pages\Auth\BuatKataSandi;
 use App\Filament\Pages\Auth\EditProfile;
 use App\Filament\Pages\Auth\Login;
+use App\Filament\Support\WajibGantiKataSandi;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -43,6 +45,9 @@ class GuruPanelProvider extends PanelProvider
             ->topNavigation()
             ->spa()
             ->discoverPages(in: app_path('Filament/Guru/Pages'), for: 'App\Filament\Guru\Pages')
+            ->pages([
+                BuatKataSandi::class,
+            ])
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
@@ -56,6 +61,9 @@ class GuruPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
-            ]);
+            ])
+            ->authMiddleware([
+                WajibGantiKataSandi::class,
+            ], isPersistent: true);
     }
 }

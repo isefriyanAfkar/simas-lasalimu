@@ -7,6 +7,7 @@ use App\Domains\People\Services\ImportSiswaService;
 use App\Filament\Pages\Auth\EditProfile;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Support\WajibGantiKataSandi;
 use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -69,6 +70,9 @@ class AdminPanelProvider extends PanelProvider
             ->authMiddleware([
                 Authenticate::class,
             ])
+            ->authMiddleware([
+                WajibGantiKataSandi::class,
+            ], isPersistent: true)
             // While an import is checked or saved, writes of students,
             // parents and account identities wait for it (KunciIdentitas):
             // every page says so.

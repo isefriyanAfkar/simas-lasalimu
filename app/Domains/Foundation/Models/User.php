@@ -37,6 +37,13 @@ use Spatie\Permission\Traits\HasRoles;
  * (PenjagaNik). Both are hidden from serialization and are not fillable: set
  * them together with isiNik(), and search with the denganNik() scope.
  *
+ * harus_ganti_kata_sandi, kata_sandi_sementara_sampai, dan
+ * terakhir_masuk_pada tidak fillable: hanya diisi UserService (kartu akun,
+ * ganti kata sandi sendiri, catat masuk).
+ *
+ * @property bool $harus_ganti_kata_sandi
+ * @property Carbon|null $kata_sandi_sementara_sampai
+ * @property Carbon|null $terakhir_masuk_pada
  * @property string|null $nik
  * @property string|null $nik_hash
  * @property JenisKelamin|null $jenis_kelamin
@@ -189,6 +196,30 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasOne(WaliMurid::class);
     }
 
+    /**
+     * Apakah akun aktif ini punya panel untuk dibuka selain kios: punya
+     * peran panel selain perangkat presensi, atau guru aktif (panel guru).
+     */
+    public function bisaMembukaPanel(): bool
+    {
+        if (! $this->status_aktif) {
+            return false;
+        }
+
+        $peranPanel = array_values(array_diff(Peran::nilaiPanel(), [Peran::PerangkatPresensi->value]));
+
+        return $this->hasAnyRole($peranPanel) || $this->ptk?->adalahGuruAktif() === true;
+    }
+
+    /**
+     * Nama di kartu akun: nama lengkap bergelar kalau akun ini milik guru
+     * atau staf, selain itu nama akun.
+     */
+    public function namaUntukKartu(): string
+    {
+        return $this->ptk->nama_lengkap ?? $this->name;
+    }
+
     public function isSuperAdmin(): bool
     {
         return $this->hasRole(Peran::SuperAdmin->value);
@@ -209,6 +240,9 @@ class User extends Authenticatable implements FilamentUser
             'jenis_kelamin' => JenisKelamin::class,
             'tanggal_lahir' => 'date',
             'agama' => Agama::class,
+            'harus_ganti_kata_sandi' => 'boolean',
+            'kata_sandi_sementara_sampai' => 'datetime',
+            'terakhir_masuk_pada' => 'datetime',
         ];
     }
 

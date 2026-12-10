@@ -4,6 +4,7 @@ namespace App\Filament\Pages\Auth;
 
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\UserService;
 use App\Filament\Support\ArahkanKePanel;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\Pages\Login as BaseLogin;
@@ -30,6 +31,9 @@ use SensitiveParameter;
  *   masuk lewat /admin ke /guru, operator yang masuk lewat /guru ke
  *   /admin). Akun yang tidak boleh membuka panel mana pun ditolak dengan
  *   pesan login biasa.
+ * - Kata sandi sementara dari kartu akun yang sudah lewat batas
+ *   berlakunya ditolak dengan pesan khusus, sesudah melewati pembatas
+ *   percobaan masuk.
  *
  * Selebihnya alur masuk milik Filament.
  */
@@ -54,11 +58,34 @@ class Login extends BaseLogin
             return $respons;
         }
 
+        $this->tolakKataSandiSementaraKedaluwarsa($pengguna);
+
         $panel = $this->panelYangBolehDibuka($pengguna);
 
         return $panel === null || $panel->getId() === Filament::getCurrentOrDefaultPanel()->getId()
             ? $respons
             : new ArahkanKePanel($panel->getUrl());
+    }
+
+    /**
+     * Masuk dengan kata sandi sementara yang sudah lewat batas berlakunya
+     * dibatalkan dengan pesan khusus. Diperiksa sesudah Filament menerima
+     * kata sandinya, supaya tetap melewati pembatas percobaan masuk; kata
+     * sandi yang salah mendapat pesan login biasa.
+     */
+    private function tolakKataSandiSementaraKedaluwarsa(User $pengguna): void
+    {
+        if (! app(UserService::class)->kataSandiSementaraKedaluwarsa($pengguna)) {
+            return;
+        }
+
+        Filament::auth()->logout();
+        session()->invalidate();
+        session()->regenerateToken();
+
+        throw ValidationException::withMessages([
+            'data.username' => 'Kata sandi sementara sudah tidak berlaku. Minta operator membuat kartu akun baru.',
+        ]);
     }
 
     protected function isUserAllowedToAccessPanel(Authenticatable $user): bool
