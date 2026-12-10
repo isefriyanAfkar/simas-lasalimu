@@ -46,11 +46,12 @@ class JadwalPresensi
     }
 
     /**
-     * The earliest date a schedule change may take effect (Y-m-d): today
-     * while arrival has not opened today (or today has no school), else
-     * tomorrow.
+     * Tanggal paling awal presensi gerbang secara keseluruhan boleh mulai
+     * berlaku (PengaturanPresensi::mulai_berlaku, Y-m-d): hari ini selama
+     * belum ada kelompok yang dibuka hari ini (bukaHariIni; juga kalau hari
+     * ini tidak ada sekolah), selain itu besok.
      */
-    public function tanggalBerlakuTerawal(): string
+    public function mulaiBerlakuTerawal(): string
     {
         $sekarang = app(WaktuSekolah::class)->sekarang();
         $buka = $this->bukaHariIni();
@@ -58,6 +59,45 @@ class JadwalPresensi
         return $buka === null || $sekarang->format('H:i') < substr($buka, 0, 5)
             ? $sekarang->toDateString()
             : $sekarang->addDay()->toDateString();
+    }
+
+    /**
+     * Tanggal paling awal versi mingguan baru sebuah kelompok dan hari
+     * dalam pekan boleh berlaku (Y-m-d). Hari ini boleh, kecuali hari ini
+     * memang hari itu, jadwal hari ini kelompok itu memakai versi mingguan
+     * (bukan libur dan bukan pengecualian waktu), dan salah satu:
+     * - presensi kelompok itu hari ini sudah dibuka (menit Mulai masuk
+     *   sudah tiba);
+     * - jam baru ($jamBaru, null kalau bukan hari sekolah) akan sudah
+     *   dibuka saat ini juga.
+     * Dalam dua keadaan itu paling cepat besok. Kelompok lain, hari lain
+     * dalam pekan, libur, dan pengecualian hari ini tidak menghalangi,
+     * karena versi baru tidak mengubah apa pun yang sudah dibuka.
+     */
+    public function tanggalBerlakuTerawalUntuk(KelompokPresensi $kelompok, Hari $hari, ?JamPresensi $jamBaru): string
+    {
+        $sekarang = app(WaktuSekolah::class)->sekarang();
+        $hariIni = $sekarang->toDateString();
+        $besok = $sekarang->addDay()->toDateString();
+        $menit = $sekarang->format('H:i');
+
+        if (Hari::dari($hariIni) !== $hari) {
+            return $hariIni;
+        }
+
+        $jadwal = $this->untuk($kelompok, $hariIni);
+
+        if ($jadwal->libur !== null || $jadwal->pengecualian !== null) {
+            return $hariIni;
+        }
+
+        foreach ([$jadwal->jam, $jamBaru] as $jam) {
+            if ($jam !== null && $menit >= substr($jam->mulaiMasuk, 0, 5)) {
+                return $besok;
+            }
+        }
+
+        return $hariIni;
     }
 
     /**

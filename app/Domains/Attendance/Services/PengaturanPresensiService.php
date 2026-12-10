@@ -115,12 +115,11 @@ class PengaturanPresensiService
             throw ValidationException::withMessages(['mulai_berlaku' => "Presensi berlaku mulai tidak boleh sebelum hari ini ({$hariIni})."]);
         }
 
-        $buka = $baru === $hariIni ? app(JadwalPresensi::class)->bukaHariIni() : null;
+        $jadwalPresensi = app(JadwalPresensi::class);
+        $terawal = $jadwalPresensi->mulaiBerlakuTerawal();
 
-        if ($buka !== null && app(WaktuSekolah::class)->sekarang()->format('H:i') >= substr($buka, 0, 5)) {
-            $besok = app(WaktuSekolah::class)->sekarang()->addDay()->toDateString();
-
-            throw ValidationException::withMessages(['mulai_berlaku' => 'Presensi hari ini sudah dibuka pukul '.PresensiGerbangService::tampilJam($buka).", jadi presensi berlaku mulai paling cepat besok ({$besok})."]);
+        if ($baru < $terawal) {
+            throw ValidationException::withMessages(['mulai_berlaku' => 'Presensi hari ini sudah dibuka pukul '.PresensiGerbangService::tampilJam((string) $jadwalPresensi->bukaHariIni()).", jadi presensi berlaku mulai paling cepat besok ({$terawal})."]);
         }
 
         if ($lama !== null && $baru < $lama && PenutupanPresensi::query()->exists()) {

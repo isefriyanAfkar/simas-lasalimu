@@ -3,48 +3,48 @@
 namespace App\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Models\WaktuPresensi;
-use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The only place that writes the weekly attendance times. They are dated
- * versions: the first one of each group and day of the week comes from the
- * migration (berlaku_mulai null, in force from the start); a change is a new
- * version of that group and day, in force from the date chosen. A version
- * whose date has come is never changed or removed, so a past date keeps the
- * times that held on it (JadwalPresensi::untuk). One dated today may still
- * be changed before arrival opens, as the rules below allow.
+ * Satu-satunya penulis waktu presensi mingguan. Waktu itu berupa versi
+ * bertanggal: versi pertama setiap kelompok dan hari dalam pekan berasal
+ * dari migration (berlaku_mulai null, berlaku sejak awal); perubahan adalah
+ * versi baru kelompok dan hari itu, berlaku mulai tanggal yang dipilih.
+ * Versi yang tanggalnya sudah tiba tidak pernah diubah atau dihapus,
+ * sehingga tanggal yang sudah lewat tetap memakai waktu yang berlaku saat
+ * itu (JadwalPresensi::untuk). Versi bertanggal hari ini masih boleh diubah
+ * selama aturan di bawah mengizinkan.
  *
- * Rules for ubah:
- * - berlaku_mulai is a Y-m-d date, not before
- *   JadwalPresensi::tanggalBerlakuTerawal (today before arrival opens
- *   today, else tomorrow); a version for today that makes today's weekday
- *   a school day is also saved before its own mulai_masuk (on a day without
- *   school nothing has opened, yet the new times would hold already)
- * - saving again for a date that already has a version of that group and
- *   day changes that version (it is not in force yet, by the rule above)
- * - hari_sekolah says whether the group has attendance on that day of the
- *   week; a school day needs its four times, following AturanJamPresensi; a
- *   day that is not a school day keeps no times (all null), whatever was
- *   sent
- * - a version equal to the one it replaces (or to the one of that date) is
- *   refused: "Tidak ada yang berubah."
+ * Aturan ubah:
+ * - berlaku_mulai tanggal Y-m-d, tidak sebelum
+ *   JadwalPresensi::tanggalBerlakuTerawalUntuk kelompok dan hari itu
+ *   dengan jam baru. Hari ini ditolak hanya kalau versi baru akan berlaku
+ *   hari ini juga dan presensi kelompok itu hari ini sudah dibuka, atau
+ *   jam Mulai masuk barunya sudah lewat; selain itu paling cepat hari ini;
+ * - menyimpan lagi untuk tanggal yang sudah punya versi kelompok dan hari
+ *   itu mengubah versi tersebut (belum berlaku, menurut aturan di atas);
+ * - hari_sekolah menyatakan apakah kelompok itu presensi pada hari itu;
+ *   hari sekolah wajib berisi empat jam menurut AturanJamPresensi; hari
+ *   yang bukan hari sekolah tidak menyimpan jam (semua null), apa pun yang
+ *   dikirim;
+ * - versi yang sama dengan versi yang digantikannya (atau dengan versi
+ *   tanggal itu) ditolak: "Tidak ada yang berubah."
  *
- * batalkan removes a version whose date is after today (status Terjadwal).
- * A version already removed is refused with "Jadwal ini sudah dibatalkan.";
- * on the Pengaturan Presensi page that message shows only when two
- * cancellations meet within the same moment: otherwise Filament reads the
- * row again before the action runs, finds it gone, and closes the dialog
- * without a message (accepted; the list then no longer shows the version).
+ * batalkan menghapus versi yang tanggalnya sesudah hari ini (Terjadwal).
+ * Versi yang sudah dihapus ditolak dengan "Jadwal ini sudah dibatalkan.";
+ * di halaman Pengaturan Presensi pesan itu hanya tampil kalau dua
+ * pembatalan terjadi pada saat yang sama. Selain itu Filament membaca
+ * barisnya lagi sebelum aksi berjalan, tidak menemukannya, dan menutup
+ * dialog tanpa pesan (diterima; daftar lalu tidak lagi menampilkan versi
+ * itu).
  *
- * ubah locks every version of that group and day while it writes one;
- * batalkan locks only the version it removes (ubah, locking them all,
- * still waits for it). Changes are logged by the model's LogsActivity
- * trait (log "presensi"), a cancellation as "Jadwal waktu presensi
- * dibatalkan".
+ * ubah mengunci semua versi kelompok dan hari itu selama menulis;
+ * batalkan hanya mengunci versi yang dihapusnya (ubah, yang mengunci
+ * semuanya, tetap menunggunya). Perubahan dicatat trait LogsActivity model
+ * (log "presensi"), pembatalan sebagai "Jadwal waktu presensi dibatalkan".
  */
 class WaktuPresensiService
 {
@@ -62,26 +62,19 @@ class WaktuPresensiService
      */
     public function ubah(WaktuPresensi $waktu, array $data): WaktuPresensi
     {
-        $terawal = $this->jadwalPresensi->tanggalBerlakuTerawal();
-        $sekarang = $this->waktuSekolah->sekarang();
-        $besok = $sekarang->addDay()->toDateString();
-
         /** @var array{hari_sekolah: bool, berlaku_mulai: string} $valid */
         $valid = Validator::make($data, [
             'hari_sekolah' => ['required', 'boolean'],
             'berlaku_mulai' => ['bail', 'required', 'date_format:Y-m-d'],
         ], [], ['hari_sekolah' => 'hari sekolah', 'berlaku_mulai' => 'berlaku mulai'])->validate();
 
-        if ($valid['berlaku_mulai'] < $terawal) {
-            throw ValidationException::withMessages(['berlaku_mulai' => "Waktu presensi baru berlaku paling cepat {$terawal}."]);
-        }
-
         $hariSekolah = (bool) $valid['hari_sekolah'];
         $jam = $hariSekolah ? AturanJamPresensi::validasi($data) : array_fill_keys(AturanJamPresensi::FIELDS, null);
-        $hariIni = $sekarang->toDateString();
+        $jamBaru = $hariSekolah ? new JamPresensi((string) $jam['mulai_masuk'], (string) $jam['batas_masuk'], (string) $jam['mulai_pulang'], (string) $jam['batas_pulang']) : null;
+        $terawal = $this->jadwalPresensi->tanggalBerlakuTerawalUntuk($waktu->kelompok, $waktu->hari, $jamBaru);
 
-        if ($valid['berlaku_mulai'] === $hariIni && $hariSekolah && Hari::dari($hariIni) === $waktu->hari && $sekarang->format('H:i') >= substr((string) $jam['mulai_masuk'], 0, 5)) {
-            throw ValidationException::withMessages(['berlaku_mulai' => "Waktu presensi baru berlaku paling cepat {$besok}."]);
+        if ($valid['berlaku_mulai'] < $terawal) {
+            throw ValidationException::withMessages(['berlaku_mulai' => "Waktu presensi baru berlaku paling cepat {$terawal}."]);
         }
 
         return DB::transaction(function () use ($waktu, $valid, $hariSekolah, $jam): WaktuPresensi {

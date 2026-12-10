@@ -3,6 +3,8 @@
 namespace Tests\Feature\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\KelompokPresensi;
+use App\Domains\Attendance\Models\HariLibur;
+use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\WaktuPresensiService;
@@ -161,6 +163,67 @@ class WaktuPresensiServiceTest extends TestCase
         $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Sabtu), [...$this->jamBiasa(), 'mulai_masuk' => '05:00', 'berlaku_mulai' => '2026-12-01']);
 
         $this->assertSame('2026-12-01', $baru->berlaku_mulai?->toDateString());
+    }
+
+    /**
+     * Siswa dibuka 06.00, PTK 06.30. Pukul 06.15 presensi PTK belum dibuka,
+     * jadi jam PTK hari ini masih boleh diubah.
+     */
+    public function test_hanya_pembukaan_kelompok_itu_sendiri_yang_menentukan(): void
+    {
+        WaktuPresensi::query()->where('kelompok', 'ptk')->where('hari', Hari::Selasa->value)->update(['mulai_masuk' => '06:30:00']);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 06:15:00', 'Asia/Makassar'));
+
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Ptk, Hari::Selasa), [...$this->jamBiasa(), 'mulai_masuk' => '06:30', 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-01']);
+
+        $this->assertSame('2026-12-01', $baru->berlaku_mulai?->toDateString());
+        $this->assertGalat(
+            ['berlaku_mulai' => ['Waktu presensi baru berlaku paling cepat 2026-12-02.']],
+            fn () => $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Selasa), [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-01']),
+        );
+    }
+
+    /**
+     * Selasa ini libur: tidak ada yang dibuka, dan versi mingguan baru tidak
+     * berlaku hari ini, jadi jam Mulai masuknya yang sudah lewat tidak
+     * menjadi soal.
+     */
+    public function test_versi_hari_ini_boleh_saat_hari_ini_libur(): void
+    {
+        HariLibur::factory()->create(['tanggal_mulai' => '2026-12-01', 'tanggal_selesai' => '2026-12-01', 'kelompok' => null]);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 08:00:00', 'Asia/Makassar'));
+
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Selasa), [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-01']);
+
+        $this->assertSame('2026-12-01', $baru->berlaku_mulai?->toDateString());
+    }
+
+    /**
+     * Hari ini siswa memakai pengecualian waktu, jadi versi mingguan siswa
+     * yang baru tidak berlaku hari ini dan boleh dimulai hari ini.
+     */
+    public function test_versi_hari_ini_boleh_saat_hari_ini_ada_pengecualian(): void
+    {
+        PengecualianWaktuPresensi::factory()->create(['tanggal' => '2026-12-01', 'kelompok' => KelompokPresensi::Siswa, 'mulai_masuk' => '06:00:00', 'batas_masuk' => '07:15:00', 'mulai_pulang' => '10:00:00', 'batas_pulang' => '12:00:00']);
+
+        $baru = $this->service()->ubah($this->awal(KelompokPresensi::Siswa, Hari::Selasa), [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-01']);
+
+        $this->assertSame('2026-12-01', $baru->berlaku_mulai?->toDateString());
+    }
+
+    /**
+     * Pukul 10.00 hari Selasa: versi Rabu bertanggal hari ini tidak mengubah
+     * apa pun hari ini, jadi hari ini masih boleh; kemarin tidak.
+     */
+    public function test_versi_hari_lain_boleh_mulai_hari_ini(): void
+    {
+        $rabu = $this->awal(KelompokPresensi::Siswa, Hari::Rabu);
+
+        $this->assertSame('2026-12-01', $this->service()->ubah($rabu, [...$this->jamBiasa(), 'batas_masuk' => '07:30', 'berlaku_mulai' => '2026-12-01'])->berlaku_mulai?->toDateString());
+        $this->assertGalat(
+            ['berlaku_mulai' => ['Waktu presensi baru berlaku paling cepat 2026-12-01.']],
+            fn () => $this->service()->ubah($rabu, [...$this->jamBiasa(), 'batas_masuk' => '07:40', 'berlaku_mulai' => '2026-11-30']),
+        );
     }
 
     public function test_a_version_equal_to_the_one_it_replaces_is_refused(): void

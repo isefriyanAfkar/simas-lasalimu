@@ -14,16 +14,17 @@ use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 
 /**
- * One version of the attendance times of one group on one day of the week,
- * in force from berlaku_mulai (null: from the start; the 14 first versions
- * come from their migration). Written only through WaktuPresensiService.
- * A version dated before today is never changed or deleted. One dated today
- * may still be changed while today is the earliest date ubah accepts
- * (before arrival opens today, JadwalPresensi::tanggalBerlakuTerawal), but
- * not cancelled; one dated after today (Terjadwal) may be changed, or
- * removed with batalkan. Which version holds on a
- * date is read through JadwalPresensi. Times are "HH:MM:SS" strings on the
- * school's clock; on a day that is not a school day they are all null.
+ * Satu versi waktu presensi satu kelompok pada satu hari dalam pekan,
+ * berlaku mulai berlaku_mulai (null: sejak awal; 14 versi pertama berasal
+ * dari migration-nya). Hanya ditulis lewat WaktuPresensiService. Versi
+ * bertanggal sebelum hari ini tidak pernah diubah atau dihapus. Versi
+ * bertanggal hari ini masih boleh diubah selama hari ini masih tanggal
+ * paling awal yang diterima ubah (JadwalPresensi::tanggalBerlakuTerawalUntuk),
+ * tetapi tidak bisa dibatalkan; versi bertanggal sesudah hari ini
+ * (Terjadwal) boleh diubah, atau dihapus dengan batalkan. Versi yang
+ * berlaku pada suatu tanggal dibaca lewat JadwalPresensi. Jam berupa teks
+ * "HH:MM:SS" menurut jam sekolah; pada hari yang bukan hari sekolah semua
+ * jam null.
  *
  * @property KelompokPresensi $kelompok
  * @property Hari $hari
