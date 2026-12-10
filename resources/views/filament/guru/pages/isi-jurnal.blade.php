@@ -65,6 +65,7 @@
                 data-draf="{{ $kunciDraf }}"
                 data-versi="{{ $versi }}"
                 data-wasm="{{ asset('vendor/kios-qr/zxing-wasm-3.1.8.reader.wasm') }}"
+                data-pesan-foto="{{ \App\Filament\Guru\Pages\IsiJurnal::PESAN_GAGAL_TERKIRIM }}"
                 x-data="jurnalGuru($el.dataset)"
                 x-on:input.debounce.400ms="simpanDraf()"
                 x-on:change="simpanDraf()"
@@ -148,9 +149,13 @@
                         <label class="tautan-galeri" for="foto-galeri">atau pilih dari galeri</label>
                         <input id="foto-galeri" type="file" class="input-tersembunyi" accept="image/jpeg,image/png,image/webp" wire:model="foto">
                         <div class="petunjuk">Kamera tidak terbuka? Pakai pilih dari galeri.</div>
-                        <div class="petunjuk" wire:loading wire:target="foto">Mengunggah foto…</div>
+                        {{-- Penanda dan pesan gagal unggahan diatur jurnalGuru (isi-jurnal/skrip), bukan wire:loading: unggahan yang macet karena sambungan putus dibatalkan di browser. Pesan galat foto tampil satu kali. --}}
+                        <div class="petunjuk" data-mengunggah x-show="mengunggah" x-cloak>Mengunggah foto…</div>
                         <div class="petunjuk">JPG, PNG, atau WebP, paling besar 15 MB.</div>
-                        @error('foto') <div class="galat">{{ $message }}</div> @enderror
+                        <div class="galat" x-show="pesanFoto !== null" x-text="pesanFoto" x-cloak></div>
+                        <div x-show="pesanFoto === null">
+                            @error('foto') <div class="galat">{{ $message }}</div> @enderror
+                        </div>
                     </div>
                 @else
                     <div class="bagian">
@@ -170,9 +175,9 @@
 
                 <div class="bagian pemberitahuan" x-show="belumTerkirim !== null" x-cloak>
                     <div x-text="belumTerkirim"></div>
-                    <button type="button" class="tombol-kedua" x-on:click="kirimUlang()" wire:loading.attr="disabled" wire:target="simpan,foto">Kirim ulang</button>
+                    <button type="button" class="tombol-kedua" x-on:click="kirimUlang()" wire:loading.attr="disabled" wire:target="simpan" x-bind:disabled="mengunggah">Kirim ulang</button>
                 </div>
-                <button type="submit" class="tombol" wire:loading.attr="disabled" wire:target="simpan,foto">Simpan jurnal</button>
+                <button type="submit" class="tombol" wire:loading.attr="disabled" wire:target="simpan" x-bind:disabled="mengunggah">Simpan jurnal</button>
                 @if ($tukar === '')
                     <div class="petunjuk">Terlaksana bisa disimpan mulai pukul {{ $tampilan['terlaksanaMulai'] }} sampai 23.59 hari ini. Tidak terlaksana bisa disimpan kapan saja hari ini.</div>
                 @else

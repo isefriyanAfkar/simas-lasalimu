@@ -80,6 +80,27 @@
      * ikut terkirim ulang; kalau halaman dimuat ulang, foto harus dipilih
      * lagi.
      *
+     * Unggah foto: Livewire mengakhiri unggahan hanya lewat jawaban server
+     * (_startUpload, unggahan berkas, lalu _finishUpload atau
+     * _uploadErrored). Kalau sambungan putus, jawaban itu tidak pernah
+     * datang: penanda tampil terus, dan unggahan yang tertahan di antrean
+     * Livewire membuat foto berikutnya tidak pernah dikirim. Karena itu
+     * penanda "Mengunggah foto…" (mengunggah) diatur di sini dari peristiwa
+     * livewire-upload-*, dan unggahan dibatalkan di browser
+     * (batalkanUnggahan) saat:
+     * - unggahan dimulai ketika perangkat sudah offline (navigator.onLine);
+     * - ada peristiwa offline selama mengunggah;
+     * - BATAS_DIAM_MS (20 detik) berlalu tanpa kemajuan, dihitung sejak
+     *   unggahan dimulai dan diulang setiap ada kemajuan. Ini menangkap
+     *   WiFi yang tersambung tanpa internet (onLine tetap true, request
+     *   menggantung); unggahan lambat yang masih bergerak tidak dibatalkan.
+     * Membatalkan berarti: request unggah Livewire yang masih berjalan
+     * dihentikan, $wire.cancelUpload('foto') mengosongkan antrean, dan
+     * pesan data-pesan-foto (sama dengan pesan server) tampil satu kali
+     * menggantikan galat foto dari server. Pesan itu hilang saat foto
+     * dipilih lagi, sehingga guru bisa memotret atau memilih lagi tanpa
+     * memuat ulang halaman. Tombol simpan nonaktif selama mengunggah.
+     *
      * Pindai kartu: kamera dari window.kiosKamera (pembaca ZXing-WASM yang
      * sama dengan kios, satu tombol Nyalakan/Matikan kamera), tanpa
      * pilihan tersimpan kios (localStorage kios-kamera tidak disentuh) dan
@@ -108,8 +129,13 @@
             pindai: 'Kartu belum terkirim. Periksa sambungan internet, lalu pindai lagi.',
         };
 
+        const BATAS_DIAM_MS = 20000;
+        const AKSI_UNGGAH = ['_startUpload', '_finishUpload', '_uploadErrored'];
+
         const kamera = window.kiosKamera({ wasm: data.wasm });
         const kameraGagalKios = kamera.kameraGagal;
+        const permintaanUnggah = new Set();
+        let pengawasUnggah = null;
         let lepas = [];
         let awal = '';
         let memulihkan = false;
@@ -155,6 +181,8 @@
             draf: null,
             belumTerkirim: null,
             pesanPindai: null,
+            mengunggah: false,
+            pesanFoto: null,
 
             init() {
                 bersihkanDrafLama();
@@ -193,12 +221,64 @@
                     }
                 };
 
+                const putusUnggah = AKSI_UNGGAH.map((aksi) => this.$wire.interceptRequest(aksi, ({ request, onCancel, onFailure, onError, onFinish }) => {
+                    permintaanUnggah.add(request);
+                    [onCancel, onFailure, onError, onFinish].forEach((saat) => saat(() => permintaanUnggah.delete(request)));
+                }));
+                const awasiUnggah = () => {
+                    clearTimeout(pengawasUnggah);
+                    pengawasUnggah = setTimeout(() => this.batalkanUnggahan(), BATAS_DIAM_MS);
+                };
+                const unggahMulai = () => {
+                    this.mengunggah = true;
+                    this.pesanFoto = null;
+                    awasiUnggah();
+
+                    if (navigator.onLine === false) {
+                        // Livewire baru memasukkan unggahan ke antreannya sesudah peristiwa ini.
+                        setTimeout(() => this.batalkanUnggahan(), 0);
+                    }
+                };
+                const unggahBergerak = () => {
+                    if (this.mengunggah) {
+                        awasiUnggah();
+                    }
+                };
+                const unggahBerakhir = () => {
+                    clearTimeout(pengawasUnggah);
+                    this.mengunggah = false;
+                };
+                const terputus = () => {
+                    if (this.mengunggah) {
+                        this.batalkanUnggahan();
+                    }
+                };
+                const peristiwaUnggah = {
+                    'livewire-upload-start': unggahMulai,
+                    'livewire-upload-progress': unggahBergerak,
+                    'livewire-upload-finish': unggahBerakhir,
+                    'livewire-upload-error': unggahBerakhir,
+                    'livewire-upload-cancel': unggahBerakhir,
+                };
+
+                Object.entries(peristiwaUnggah).forEach(([nama, penangan]) => this.$el.addEventListener(nama, penangan));
                 window.addEventListener('online', tersambung);
+                window.addEventListener('offline', terputus);
                 document.addEventListener('visibilitychange', tersembunyi);
-                lepas = [putus, putusPindai, diAwasi, () => window.removeEventListener('online', tersambung), () => document.removeEventListener('visibilitychange', tersembunyi)];
+                lepas = [
+                    putus,
+                    putusPindai,
+                    diAwasi,
+                    ...putusUnggah,
+                    () => Object.entries(peristiwaUnggah).forEach(([nama, penangan]) => this.$el.removeEventListener(nama, penangan)),
+                    () => window.removeEventListener('online', tersambung),
+                    () => window.removeEventListener('offline', terputus),
+                    () => document.removeEventListener('visibilitychange', tersembunyi),
+                ];
             },
 
             destroy() {
+                clearTimeout(pengawasUnggah);
                 this.matikanKamera();
                 lepas.forEach((lepaskan) => typeof lepaskan === 'function' && lepaskan());
                 lepas = [];
@@ -289,6 +369,19 @@
                 } else {
                     this.matikanKamera();
                 }
+            },
+
+            batalkanUnggahan() {
+                if (!this.mengunggah) {
+                    return;
+                }
+
+                clearTimeout(pengawasUnggah);
+                permintaanUnggah.forEach((request) => request.cancel());
+                permintaanUnggah.clear();
+                this.$wire.cancelUpload('foto');
+                this.mengunggah = false;
+                this.pesanFoto = data.pesanFoto;
             },
 
             matikanKamera() {

@@ -205,6 +205,25 @@ class IsiJurnalPageTest extends TestCase
         $this->assertNotNull(PertemuanKelas::query()->sole()->foto_bukti);
     }
 
+    /**
+     * Unggahan yang macet karena sambungan putus dibatalkan oleh skrip
+     * (jurnalGuru), karena server tidak terjangkau untuk mengakhirinya.
+     * Karena itu penanda "Mengunggah foto…", pesan gagal, dan tombol simpan
+     * tidak boleh bergantung pada wire:loading unggahan foto.
+     */
+    public function test_penanda_unggah_dan_pesan_gagal_foto_diatur_skrip_bukan_wire_loading(): void
+    {
+        $html = $this->halaman()->html();
+
+        $this->assertStringContainsString('data-pesan-foto="Foto gagal terkirim. Periksa sambungan internet, lalu pilih foto lagi."', $html);
+        $this->assertStringContainsString('x-show="mengunggah"', $html);
+        $this->assertStringContainsString('x-text="pesanFoto"', $html);
+        $this->assertStringContainsString('x-bind:disabled="mengunggah"', $html);
+        $this->assertStringNotContainsString('wire:target="foto"', $html);
+        $this->assertStringNotContainsString('wire:target="simpan,foto"', $html);
+        $this->assertSame(IsiJurnal::PESAN_GAGAL_TERKIRIM, 'Foto gagal terkirim. Periksa sambungan internet, lalu pilih foto lagi.');
+    }
+
     public function test_foto_terpilih_tampil_dengan_nama_dan_pratinjau_dan_bisa_diganti(): void
     {
         $halaman = $this->halaman()->upload('foto', [$this->fotoContoh()]);

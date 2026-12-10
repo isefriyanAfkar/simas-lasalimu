@@ -7,8 +7,9 @@ Logika browser halaman Isi jurnal ada di satu tempat,
   browser dari pilihan kehadiran di layar. Pilihan kehadiran memakai
   `wire:model` tanpa `.live`, jadi baru dikirim bersama request berikutnya.
 - `window.jurnalGuru`: draf lokal di localStorage, pesan "Jurnal belum
-  terkirim" dengan tombol Kirim ulang, dan pindai kartu siswa dengan kamera
-  HP (memakai `window.kiosKamera` dari kamera kios tanpa mengubahnya).
+  terkirim" dengan tombol Kirim ulang, pindai kartu siswa dengan kamera
+  HP (memakai `window.kiosKamera` dari kamera kios tanpa mengubahnya), dan
+  pembatalan unggahan foto yang macet karena sambungan putus.
 
 PHPUnit sudah memeriksa sisi server (peserta, status awal, simpan, versi
 jurnal, batas waktu, foto, kunci draf, kartu yang dipindai). Yang tidak bisa
@@ -108,8 +109,10 @@ laptop tidak membuka kamera.
 | 34 | Tekan **atau pilih dari galeri**, pilih foto lain | Pratinjau dan nama berganti ke foto dari galeri; hanya satu foto yang terpilih |
 | 35 | Tekan **Ambil foto** lagi, lalu batalkan kamera (tombol kembali) | Foto yang sudah terpilih tetap ada |
 | 36 | Isi materi, tekan **Simpan jurnal**, buka lagi jurnalnya | Foto tersimpan tampil tegak (tidak miring), walaupun dipotret dengan HP berdiri atau miring |
-| 37 | Cabut izin kamera Chrome untuk situs ini (ikon gembok → Izin → Kamera → Blokir, atau Setelan Android → Aplikasi → Chrome → Izin → Kamera → Jangan izinkan), lalu tekan **Ambil foto** | Kamera tidak terbuka. Teks "Kamera tidak terbuka? Pakai pilih dari galeri." terlihat di bawah tombol; **atau pilih dari galeri** tetap bisa dipakai |
-| 38 | Matikan data dan WiFi, tekan **Ambil foto** dan potret | Kamera tetap terbuka; sesudahnya pesan "Foto gagal terkirim. Periksa sambungan internet, lalu pilih foto lagi." tampil satu kali. Hidupkan jaringan, pilih foto itu dari galeri: terunggah |
+| 37 | Cabut izin kamera Chrome untuk situs ini (ikon gembok → Izin → Kamera → Blokir), lalu tekan **Ambil foto** | Kamera tetap terbuka, karena **Ambil foto** membuka aplikasi kamera HP, bukan kamera di halaman. Izin situs hanya berlaku untuk **Nyalakan kamera** (pindai kartu), yang menampilkan pesan izin kamera ditolak (langkah 30). Kalau izin kamera untuk aplikasi Chrome sendiri dicabut (Setelan Android → Aplikasi → Chrome → Izin → Kamera → Jangan izinkan), kamera bisa tidak terbuka; teks "Kamera tidak terbuka? Pakai pilih dari galeri." terlihat dan **atau pilih dari galeri** tetap bisa dipakai |
+| 38a | Matikan data dan WiFi, tekan **Ambil foto** dan potret | Kamera tetap terbuka. Sesudah kembali ke halaman, "Mengunggah foto…" hilang dalam sekejap dan "Foto gagal terkirim. Periksa sambungan internet, lalu pilih foto lagi." tampil satu kali; **Simpan jurnal** tetap bisa ditekan. Hidupkan jaringan, lalu tanpa memuat ulang halaman tekan **Ambil foto** (atau pilih foto itu dari galeri): pesan hilang, foto terunggah, dan jurnal bisa disimpan |
+| 38b | Sambungkan HP ke WiFi yang tidak punya internet (misalnya hotspot HP lain yang datanya dimatikan), tekan **Ambil foto** dan potret | "Mengunggah foto…" tampil paling lama sekitar 20 detik, lalu hilang dan "Foto gagal terkirim…" tampil satu kali. Sambungkan ke WiFi yang ada internetnya (atau nyalakan data hotspot), lalu tanpa memuat ulang halaman ambil atau pilih foto lagi: terunggah, dan jurnal bisa disimpan |
+| 38c | Di sinyal lemah tetapi tersambung, unggah foto besar | "Mengunggah foto…" boleh lama, tetapi tidak dibatalkan selama unggahan masih bergerak; foto akhirnya terpilih |
 
 ### iPhone (Safari)
 
@@ -121,7 +124,7 @@ laptop tidak membuka kamera.
 | 42 | Dengan Pengaturan → Kamera → Format → **Efisiensi Tinggi**, ambil foto lewat **Ambil foto**, lalu simpan jurnal | Catat hasilnya: tersimpan (Safari mengubahnya menjadi JPEG), atau ditolak dengan "Format foto belum didukung. Di iPhone, buka Pengaturan > Kamera > Format, lalu pilih Paling Kompatibel." Tidak boleh galat umum |
 | 43 | Ulangi langkah 42 dengan foto HEIC lama dari galeri (atau dikirim lewat AirDrop sebagai berkas lewat **Pilih File**) | Sama seperti langkah 42; catat hasilnya |
 | 44 | Ubah ke **Paling Kompatibel**, ambil foto, simpan | Tersimpan, foto tampil tegak |
-| 45 | Tolak akses kamera Safari (Pengaturan → Safari → Kamera → Tolak), tekan **Ambil foto** | Kamera tidak terbuka; teks "Kamera tidak terbuka? Pakai pilih dari galeri." terlihat dan galeri tetap bisa dipakai |
+| 45 | Tolak akses kamera Safari untuk situs ini (Pengaturan → Safari → Kamera → Tolak), tekan **Ambil foto** | Catat hasilnya. Yang diharapkan: kamera tetap terbuka, karena izin situs hanya berlaku untuk **Nyalakan kamera**. Kalau kamera tidak terbuka, teks "Kamera tidak terbuka? Pakai pilih dari galeri." terlihat dan galeri tetap bisa dipakai |
 
 Hasil langkah 42 dan 43 menentukan apakah HEIC perlu diterima server
 (PemrosesFoto belum menerimanya).
@@ -148,7 +151,20 @@ kamera dan sesudah memilih Tidak terlaksana, dan tidak muncul lagi saat
 kamera dinyalakan kembali. Langkah 32–45 (foto dari kamera) hanya diuji
 manual di HP. Jam aplikasi yang dipalsukan harus sesudah jam nyata
 perangkat yang menjalankan Edge; kalau tidak, cookie sesi langsung
-kedaluwarsa dan login gagal.
+kedaluwarsa dan login gagal. Karena jam palsu itu, waktu ubah berkas
+sementara unggahan Livewire disamakan dengan jam palsu di awal setiap
+request; tanpa itu pembersihan otomatis Livewire menganggapnya lebih dari
+24 jam dan langsung menghapusnya.
+
+Unggahan foto saat sambungan putus (langkah 38a–38c) diuji di Edge
+headless dengan foto dipilih lewat DevTools Protocol: offline sebelum foto
+dipilih (38a), offline di tengah unggahan yang diperlambat, request
+`/livewire/update` dan `upload-file` ditahan tanpa jawaban dengan
+`navigator.onLine` tetap true (38b, pesan muncul sesudah 20 detik), dan
+unggahan lambat yang bergerak selama sekitar 27 detik (38c, tidak
+dibatalkan). Pada tiga skenario pertama pesan tampil tepat satu kali, lalu
+sesudah jaringan kembali foto berikutnya terunggah dan jurnal tersimpan
+tanpa memuat ulang halaman. Membuka kamera HP sendiri hanya diuji manual.
 
 Uji Edge headless berikutnya memakai database tersendiri yang namanya
 berakhiran `_test` (misalnya `simas_lasalimu_browser_test`), bukan
