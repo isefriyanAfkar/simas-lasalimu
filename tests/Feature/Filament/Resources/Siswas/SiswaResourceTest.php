@@ -212,6 +212,28 @@ class SiswaResourceTest extends TestCase
         $this->assertSame(StatusSiswa::Aktif, $siswa->fresh()->status);
     }
 
+    /**
+     * Lulus dan Keluar tanpa tanggal keluar ditolak di form, sehingga
+     * presensi manual tanggal lampau selalu punya batas tanggal.
+     */
+    public function test_lulus_dan_keluar_tanpa_tanggal_keluar_ditolak_di_form(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        $siswa = Siswa::factory()->create();
+
+        foreach (['lulus', 'keluar'] as $status) {
+            Livewire::test(ListSiswas::class)
+                ->callAction(TestAction::make('ubahStatus')->table($siswa), data: [
+                    'status' => $status,
+                    'tanggal_keluar' => null,
+                    'keterangan_keluar' => 'Selesai',
+                ])
+                ->assertHasFormErrors(['tanggal_keluar' => 'required']);
+        }
+
+        $this->assertSame(StatusSiswa::Aktif, $siswa->fresh()->status);
+    }
+
     public function test_offers_no_delete_action_even_to_super_admin(): void
     {
         $this->actingAs(User::factory()->superAdmin()->create());

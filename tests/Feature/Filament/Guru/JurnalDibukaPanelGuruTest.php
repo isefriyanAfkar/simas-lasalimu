@@ -101,6 +101,30 @@ class JurnalDibukaPanelGuruTest extends TestCase
             ->assertSet('kehadiran.'.$this->eka->id, 'tidak_hadir');
     }
 
+    /**
+     * Jurnal "tidak terlaksana: pulang lebih awal" buatan penutupan yang
+     * dibuka kuncinya: alasan sistem tampil sebagai teks dengan petunjuk,
+     * pilihan alasan kosong (alasan sistem tidak bisa dipilih guru), dan guru
+     * menyimpannya dengan alasan lain.
+     */
+    public function test_alasan_pulang_lebih_awal_tampil_sebagai_teks_dan_diganti_guru(): void
+    {
+        $this->dibuka->update(['status' => 'tidak_terlaksana', 'alasan' => 'pulang_lebih_awal']);
+        $this->actingAs($this->hafida->user);
+
+        Livewire::withQueryParams(['blok' => $this->kunci, 'pada' => '2026-12-07'])
+            ->test(IsiJurnal::class)
+            ->assertSet('status', 'tidak_terlaksana')
+            ->assertSet('alasan', null)
+            ->assertSeeText('Ditandai sistem: Pulang lebih awal. Pilih alasan lain atau isi sebagai terlaksana.')
+            ->set('alasan', 'rapat')
+            ->call('simpan')
+            ->assertHasNoErrors()
+            ->assertNotified('Jurnal tersimpan.');
+
+        $this->assertSame(['tidak_terlaksana', 'rapat'], [$this->dibuka->refresh()->status->value, $this->dibuka->alasan->value]);
+    }
+
     private function fotoContoh(): UploadedFile
     {
         $gambar = imagecreatetruecolor(40, 30);

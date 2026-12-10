@@ -185,7 +185,7 @@ class PresensiManualKoreksiTest extends TestCase
     public function test_a_student_who_is_not_active_or_has_no_rombel_takes_no_manual_entry(): void
     {
         $this->budi->update(['status' => StatusSiswa::Keluar]);
-        $this->assertGalat('orang_id', 'Budi Santoso tidak aktif (Keluar).', fn () => $this->service()->catatManual($this->petugas, $this->dataManual()));
+        $this->assertGalat('orang_id', 'Budi Santoso tidak aktif (Keluar).', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-12-02'])));
 
         $this->budi->update(['status' => StatusSiswa::Aktif]);
         PenempatanRombel::query()->delete();
@@ -250,6 +250,20 @@ class PresensiManualKoreksiTest extends TestCase
 
         $rekap = $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2027-03-01', 'status' => 'izin']));
         $this->assertSame($this->xa->id, $rekap->rombel_id);
+    }
+
+    /**
+     * Data lama: siswa Lulus tanpa tanggal keluar. Untuk tanggal lampau
+     * pesannya meminta tanggal keluar diisi dulu; untuk hari ini tetap
+     * ditolak sebagai tidak aktif.
+     */
+    public function test_siswa_lulus_tanpa_tanggal_keluar_diminta_melengkapi_tanggal_keluar(): void
+    {
+        $this->tahunAjaranLamaDenganBudi();
+        $this->budi->update(['status' => StatusSiswa::Lulus, 'tanggal_keluar' => null]);
+
+        $this->assertGalat('orang_id', 'Budi Santoso berstatus Lulus tanpa tanggal keluar; isi tanggal keluar di data siswa dulu.', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-06-26', 'status' => 'sakit'])));
+        $this->assertGalat('orang_id', 'Budi Santoso tidak aktif (Lulus).', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-07-09', 'status' => 'sakit'])));
     }
 
     public function test_attendance_without_a_start_date_takes_no_manual_entry(): void

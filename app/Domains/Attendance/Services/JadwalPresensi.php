@@ -267,4 +267,38 @@ class JadwalPresensi
             ->orderByDesc('berlaku_mulai')
             ->firstOrFail();
     }
+
+    /**
+     * Versi mingguan sebuah kelompok yang berlaku pada setiap tanggal dari
+     * $dari sampai $sampai, dengan aturan yang sama seperti versiMingguan,
+     * tetapi dibaca dalam satu query. Tanggal yang harinya tidak punya versi
+     * sama sekali tidak dimasukkan.
+     *
+     * @return array<string, WaktuPresensi> kunci: tanggal Y-m-d
+     */
+    public function versiMingguanAntara(KelompokPresensi $kelompok, string $dari, string $sampai): array
+    {
+        $semua = WaktuPresensi::query()
+            ->where('kelompok', $kelompok->value)
+            ->where(fn (Builder $query): Builder => $query->whereNull('berlaku_mulai')->orWhereDate('berlaku_mulai', '<=', $sampai))
+            ->orderByRaw('berlaku_mulai is null')
+            ->orderByDesc('berlaku_mulai')
+            ->get()
+            ->groupBy(fn (WaktuPresensi $versi): int => $versi->hari->value);
+
+        $hasil = [];
+
+        for ($tanggal = CarbonImmutable::parse($dari); $tanggal->toDateString() <= $sampai; $tanggal = $tanggal->addDay()) {
+            $tanggalString = $tanggal->toDateString();
+            $versi = $semua->get(Hari::dari($tanggalString)->value)?->first(
+                fn (WaktuPresensi $satu): bool => $satu->berlaku_mulai === null || $satu->berlaku_mulai->toDateString() <= $tanggalString,
+            );
+
+            if ($versi !== null) {
+                $hasil[$tanggalString] = $versi;
+            }
+        }
+
+        return $hasil;
+    }
 }

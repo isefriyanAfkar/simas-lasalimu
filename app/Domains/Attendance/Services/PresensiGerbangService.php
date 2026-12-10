@@ -476,9 +476,10 @@ class PresensiGerbangService
     /**
      * Siswa yang tidak aktif lagi (Lulus, Mutasi keluar, Keluar) boleh
      * dicatat untuk tanggal sebelum hari ini selama tanggal itu tidak
-     * sesudah tanggal_keluar-nya. Hari ini, atau tanpa tanggal_keluar,
-     * ditolak sebagai tidak aktif; tanggal sesudah tanggal_keluar ditolak
-     * dengan menyebut tanggal itu.
+     * sesudah tanggal_keluar-nya. Hari ini ditolak sebagai tidak aktif;
+     * tanggal lampau tanpa tanggal_keluar (data lama) ditolak dengan
+     * permintaan melengkapi tanggal keluar; tanggal sesudah tanggal_keluar
+     * ditolak dengan menyebut tanggal itu.
      */
     private function siswaTidakAktifPadaTanggal(Siswa $siswa, string $nama, string $tanggal, MessageBag $galat): void
     {
@@ -488,8 +489,10 @@ class PresensiGerbangService
 
         $tanggalKeluar = $siswa->tanggal_keluar?->toDateString();
 
-        if ($tanggalKeluar === null || $tanggal === $this->waktuSekolah->hariIni()) {
+        if ($tanggal === $this->waktuSekolah->hariIni()) {
             $galat->add('orang_id', "{$nama} tidak aktif ({$siswa->status->label()}).");
+        } elseif ($tanggalKeluar === null) {
+            $galat->add('orang_id', "{$nama} berstatus {$siswa->status->label()} tanpa tanggal keluar; isi tanggal keluar di data siswa dulu.");
         } elseif ($tanggal > $tanggalKeluar) {
             $galat->add('tanggal', "{$nama} berstatus {$siswa->status->label()} sejak {$tanggalKeluar}; presensi sesudah tanggal itu tidak bisa dicatat.");
         }
@@ -528,7 +531,10 @@ class PresensiGerbangService
     }
 
     /**
-     * Why no manual entry fits that date, or null; sets the date's times.
+     * Alasan tanggal itu tidak bisa diberi presensi manual (sesudah hari
+     * ini, presensi belum dimulai, sebelum tanggal mulai berlaku, libur, atau
+     * bukan hari sekolah), atau null kalau bisa. Jam presensi tanggal itu
+     * dari JadwalPresensi::untuk diisikan ke $jamPresensi.
      */
     private function masalahTanggal(KelompokPresensi $kelompok, string $tanggal, ?JamPresensi &$jamPresensi): ?string
     {

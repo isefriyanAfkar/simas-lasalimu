@@ -184,3 +184,12 @@ lari paratest tidak menghapus data uji browser dan sebaliknya.
   (sebelum jam pertama, di hari roster diterbitkan) dan belum diperbaiki.
   Kalau terjadi, piket mengisi alasan jam tidak terisi itu (misalnya
   "lainnya: roster berubah") supaya terbaca di rekap.
+- **Siswa sakit di hari tanpa jadwal gerbang tidak bisa dicatat lewat
+  presensi manual.** Presensi manual menolak tanggal yang bukan hari
+  sekolah di waktu presensi siswa ("Tanggal itu bukan hari sekolah."),
+  walaupun hari itu ada pelajaran (misalnya Sabtu belajar tanpa jam
+  gerbang). Akibatnya surat sakit untuk hari itu tidak tercatat di gerbang,
+  dan siswa yang ditandai tidak hadir oleh guru menjadi alpa di kehadiran
+  kelas. Ketidakcocokan hari seperti ini diperingatkan di Pengaturan
+  Presensi dan Kesehatan Server; jalan keluarnya adalah menyamakan hari
+  sekolah gerbang siswa dengan hari pelajaran.

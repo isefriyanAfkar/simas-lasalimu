@@ -13,6 +13,7 @@ use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanPresensi;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
+use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -212,6 +213,24 @@ class PengaturanPresensiPageTest extends TestCase
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 06:00:00', 'Asia/Makassar'));
         Livewire::test(KelolaPengaturanPresensi::class)
             ->assertActionHidden(TestAction::make('batalkan')->table($hariIni));
+        CarbonImmutable::setTestNow();
+    }
+
+    /**
+     * Dialog Batalkan menyebut akibatnya: versi bertanggal hari ini membuat
+     * hari ini kembali ke waktu sebelumnya; versi terjadwal tidak mengubah
+     * waktu yang berlaku sekarang.
+     */
+    public function test_teks_dialog_batalkan_mengikuti_tanggal_versi(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-01 05:00:00', 'Asia/Makassar'));
+        $this->actingAs(User::factory()->operator()->create());
+        $hariIni = WaktuPresensi::query()->create(['kelompok' => 'siswa', 'hari' => Hari::Selasa->value, 'berlaku_mulai' => '2026-12-01', 'hari_sekolah' => true, 'mulai_masuk' => '06:00:00', 'batas_masuk' => '07:30:00', 'mulai_pulang' => '14:00:00', 'batas_pulang' => '17:00:00']);
+        $terjadwal = WaktuPresensi::query()->create(['kelompok' => 'siswa', 'hari' => Hari::Rabu->value, 'berlaku_mulai' => '2026-12-09', 'hari_sekolah' => true, 'mulai_masuk' => '06:00:00', 'batas_masuk' => '07:30:00', 'mulai_pulang' => '14:00:00', 'batas_pulang' => '17:00:00']);
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertActionExists(TestAction::make('batalkan')->table($hariIni), fn (Action $action): bool => $action->getModalDescription() === 'Versi ini berlaku mulai hari ini. Kalau dibatalkan, hari ini kembali memakai waktu sebelumnya.')
+            ->assertActionExists(TestAction::make('batalkan')->table($terjadwal), fn (Action $action): bool => $action->getModalDescription() === 'Versi terjadwal ini dihapus; waktu yang berlaku sekarang tetap dipakai.');
         CarbonImmutable::setTestNow();
     }
 

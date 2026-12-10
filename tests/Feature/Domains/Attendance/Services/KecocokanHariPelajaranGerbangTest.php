@@ -7,7 +7,9 @@ use App\Domains\Academic\Models\PolaJamMingguan;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Services\KecocokanHariSekolah;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
 use Tests\TestCase;
 
@@ -32,6 +34,27 @@ class KecocokanHariPelajaranGerbangTest extends TestCase
     public function test_hari_pelajaran_dan_hari_gerbang_yang_sama_cocok(): void
     {
         $this->assertSame([], app(KecocokanHariSekolah::class)->ketidakcocokan());
+    }
+
+    /**
+     * Versi mingguan siswa tujuh hari dibaca dalam satu query, tetap per
+     * tanggal: versi Jumat yang mulai 11 Desember (dalam tujuh hari) dipakai,
+     * versi Kamis yang mulai 17 Desember (sesudahnya) belum.
+     */
+    public function test_versi_mingguan_tujuh_hari_dibaca_sekali_dan_tetap_per_tanggal(): void
+    {
+        $libur = ['kelompok' => 'siswa', 'hari_sekolah' => false, 'mulai_masuk' => null, 'batas_masuk' => null, 'mulai_pulang' => null, 'batas_pulang' => null];
+        WaktuPresensi::query()->create([...$libur, 'hari' => Hari::Jumat->value, 'berlaku_mulai' => '2026-12-11']);
+        WaktuPresensi::query()->create([...$libur, 'hari' => Hari::Kamis->value, 'berlaku_mulai' => '2026-12-17']);
+        $bacaWaktuPresensi = 0;
+        DB::listen(function (QueryExecuted $query) use (&$bacaWaktuPresensi): void {
+            if (str_contains($query->sql, 'waktu_presensi')) {
+                $bacaWaktuPresensi++;
+            }
+        });
+
+        $this->assertSame(['Jumat: ada pelajaran, tetapi tidak ada jam gerbang siswa.'], app(KecocokanHariSekolah::class)->ketidakcocokan());
+        $this->assertSame(1, $bacaWaktuPresensi);
     }
 
     /**

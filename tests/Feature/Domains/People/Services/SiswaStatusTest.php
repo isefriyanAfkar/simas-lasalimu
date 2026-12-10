@@ -96,6 +96,8 @@ class SiswaStatusTest extends TestCase
             'status kosong' => [['status' => null], 'status'],
             'status tidak dikenal' => [['status' => 'pensiun'], 'status'],
             'tanggal kosong' => [['tanggal_keluar' => null], 'tanggal_keluar'],
+            'lulus tanpa tanggal' => [['status' => 'lulus', 'tanggal_keluar' => null], 'tanggal_keluar'],
+            'keluar tanpa tanggal' => [['status' => 'keluar', 'tanggal_keluar' => null], 'tanggal_keluar'],
             'tanggal bukan Y-m-d' => [['tanggal_keluar' => '20/06/2026'], 'tanggal_keluar'],
             'tanggal besok' => [['tanggal_keluar' => '2026-11-19'], 'tanggal_keluar'],
             'keterangan kosong' => [['keterangan_keluar' => '   '], 'keterangan_keluar'],

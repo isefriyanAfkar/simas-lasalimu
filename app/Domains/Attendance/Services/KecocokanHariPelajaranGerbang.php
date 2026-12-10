@@ -17,7 +17,8 @@ use Carbon\CarbonImmutable;
  * mulai hari ini: hari pelajaran menurut jadwal jam pelajaran mingguan
  * yang berlaku pada tiap tanggal (JamPelajaran::mingguanPada, hanya slot
  * pelajaran), hari gerbang menurut versi mingguan waktu presensi siswa
- * yang berlaku pada tanggal itu (JadwalPresensi::versiMingguan). Hari libur,
+ * yang berlaku pada tanggal itu (JadwalPresensi::versiMingguanAntara, satu
+ * query untuk ketujuh tanggal). Hari libur,
  * periode khusus, dan pengecualian waktu diabaikan, karena yang
  * dibandingkan pengaturan mingguan. Pada hari yang punya keduanya, Mulai
  * pulang siswa yang lebih awal dari selesainya blok pelajaran terakhir
@@ -47,12 +48,11 @@ class KecocokanHariPelajaranGerbang implements KecocokanHariSekolah
         }
 
         $perHari = [];
+        $sampai = CarbonImmutable::parse($hariIni)->addDays(6)->toDateString();
 
-        for ($geser = 0; $geser < 7; $geser++) {
-            $tanggal = CarbonImmutable::parse($hariIni)->addDays($geser)->toDateString();
+        foreach ($this->jadwalPresensi->versiMingguanAntara(KelompokPresensi::Siswa, $hariIni, $sampai) as $tanggal => $versi) {
             $hari = Hari::dari($tanggal);
             $adaPelajaran = isset($pelajaran[$hari->value]) && $pelajaran[$hari->value]->adaPelajaran();
-            $versi = $this->jadwalPresensi->versiMingguan(KelompokPresensi::Siswa, $hari, $tanggal);
             $adaGerbang = $versi->hari_sekolah;
 
             if ($adaPelajaran && ! $adaGerbang) {

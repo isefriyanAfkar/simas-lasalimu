@@ -160,6 +160,9 @@
                 @else
                     <div class="bagian">
                         <label class="judul-bagian" for="alasan">Alasan *</label>
+                        @if ($tampilan['alasanSistem'] !== null)
+                            <div class="petunjuk">Ditandai sistem: {{ $tampilan['alasanSistem'] }}. Pilih alasan lain atau isi sebagai terlaksana.</div>
+                        @endif
                         <select id="alasan" wire:model.live="alasan">
                             <option value="">Pilih alasan</option>
                             @foreach ($pilihanAlasan as $nilai => $label)

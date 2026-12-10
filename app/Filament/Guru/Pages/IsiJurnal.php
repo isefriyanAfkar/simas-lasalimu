@@ -128,9 +128,11 @@ class IsiJurnal extends Page
     /**
      * Isi tampilan blok yang dibaca sekali saat halaman dibuka; kosong kalau
      * kunci di alamat bukan blok guru ini. Request berikutnya tidak membaca
-     * jadwal lagi, dan tautan foto tersimpan tetap sama.
+     * jadwal lagi, dan tautan foto tersimpan tetap sama. alasanSistem berisi
+     * label alasan yang ditetapkan penutupan (pulang lebih awal) dan tidak
+     * bisa dipilih guru, sehingga tampil sebagai teks, bukan pilihan.
      *
-     * @var array{}|array{label: string, jam: string, pukul: string, terlaksanaMulai: string, fotoTersimpan: string|null, peserta: list<array{id: int, nama: string, penanda: string|null}>, asli: string|null}
+     * @var array{}|array{label: string, jam: string, pukul: string, terlaksanaMulai: string, fotoTersimpan: string|null, peserta: list<array{id: int, nama: string, penanda: string|null}>, asli: string|null, alasanSistem: string|null}
      */
     #[Locked]
     public array $tampilan = [];
@@ -151,7 +153,7 @@ class IsiJurnal extends Page
 
         if ($jurnal !== null) {
             $this->status = in_array($jurnal->status, [StatusPertemuan::Terlaksana, StatusPertemuan::TidakTerlaksana], true) ? $jurnal->status->value : StatusPertemuan::Terlaksana->value;
-            $this->alasan = $jurnal->alasan?->value;
+            $this->alasan = $jurnal->alasan === AlasanTidakTerlaksana::PulangLebihAwal ? null : $jurnal->alasan?->value;
             $this->keteranganAlasan = (string) $jurnal->keterangan_alasan;
             $this->materi = (string) $jurnal->materi;
         }
@@ -172,6 +174,7 @@ class IsiJurnal extends Page
             'fotoTersimpan' => $jurnal?->foto_bukti === null ? null : Tautan::temporarySignedRoute('jurnal.foto', now()->addMinutes(30), ['pertemuanKelas' => $jurnal]),
             'peserta' => $peserta,
             'asli' => $this->tukar === '' ? null : $this->labelAsli(),
+            'alasanSistem' => $jurnal?->alasan === AlasanTidakTerlaksana::PulangLebihAwal ? $jurnal->alasan->label() : null,
         ];
     }
 

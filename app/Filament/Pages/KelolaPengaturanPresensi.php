@@ -235,7 +235,9 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                     ->icon(Heroicon::OutlinedXMark)
                     ->color('danger')
                     ->requiresConfirmation()
-                    ->modalDescription('Versi terjadwal ini dihapus; waktu yang berlaku sekarang tetap dipakai.')
+                    ->modalDescription(fn (WaktuPresensi $record): string => $record->berlaku_mulai?->toDateString() === app(WaktuSekolah::class)->hariIni()
+                        ? 'Versi ini berlaku mulai hari ini. Kalau dibatalkan, hari ini kembali memakai waktu sebelumnya.'
+                        : 'Versi terjadwal ini dihapus; waktu yang berlaku sekarang tetap dipakai.')
                     ->authorize('update')
                     ->visible(fn (WaktuPresensi $record): bool => app(JadwalPresensi::class)->bolehDibatalkan($record))
                     ->action(function (WaktuPresensi $record): void {

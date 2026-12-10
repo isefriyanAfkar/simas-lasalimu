@@ -54,10 +54,11 @@ class WaktuPresensiService
     public function __construct(private JadwalPresensi $jadwalPresensi) {}
 
     /**
-     * A new version of $waktu's group and day, or the changed version of
-     * that date.
+     * Menyimpan versi baru untuk kelompok dan hari $waktu, atau mengubah
+     * versi yang sudah ada pada tanggal berlaku_mulai itu. Tanggal paling
+     * awal yang boleh dibaca dari JadwalPresensi::tanggalBerlakuTerawalUntuk.
      *
-     * @param  array<string, mixed>  $data  hari_sekolah, the four times, berlaku_mulai
+     * @param  array<string, mixed>  $data  hari_sekolah, keempat jam, dan berlaku_mulai
      *
      * @throws ValidationException
      */
