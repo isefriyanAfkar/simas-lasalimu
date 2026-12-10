@@ -53,6 +53,22 @@ class KecocokanHariPelajaranGerbangTest extends TestCase
     }
 
     /**
+     * Blok pelajaran terakhir Jumat 11.00–11.45: Mulai pulang siswa 11.00
+     * diperingatkan karena siswa sudah bisa pulang sebelum blok itu selesai;
+     * 11.45 tepat saat blok selesai tidak.
+     */
+    public function test_mulai_pulang_siswa_sebelum_blok_pelajaran_terakhir_selesai_diperingatkan(): void
+    {
+        WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Jumat->value)->update(['mulai_pulang' => '11:00:00']);
+
+        $this->assertSame(['Jumat: Mulai pulang siswa 11.00 lebih awal dari blok pelajaran terakhir (11.00–11.45).'], app(KecocokanHariSekolah::class)->ketidakcocokan());
+
+        WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Jumat->value)->update(['mulai_pulang' => '11:45:00']);
+
+        $this->assertSame([], app(KecocokanHariSekolah::class)->ketidakcocokan());
+    }
+
+    /**
      * Sebelum jadwal jam pelajaran mingguan diatur sama sekali, belum ada
      * yang bisa dibandingkan.
      */

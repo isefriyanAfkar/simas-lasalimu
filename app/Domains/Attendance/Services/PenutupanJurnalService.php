@@ -52,12 +52,13 @@ use Throwable;
  *   RekapPresensiKelas::jamTidakTerisiPerGuru, sehingga team teaching
  *   terhitung bagi setiap gurunya; blok yang punya guru pengganti dihitung
  *   untuk penggantinya;
- * - kecuali blok tanpa jurnal yang mulai pada atau sesudah jam pulang
- *   siswa hari itu (mulai pulang JadwalPresensi kelompok siswa, sesudah
- *   pengecualian waktu): jurnalnya tidak terlaksana dengan alasan pulang
- *   lebih awal, tanpa kehadiran, sehingga tanpa alpa dan bolos, dan tidak
- *   dihitung tidak terisi. Hari tanpa jam gerbang siswa tidak memakai
- *   aturan ini;
+ * - kecuali, pada tanggal yang punya pengecualian waktu untuk kelompok
+ *   siswa (JadwalPresensi), blok tanpa jurnal yang mulai pada atau sesudah
+ *   mulai pulang pengecualian itu: jurnalnya tidak terlaksana dengan
+ *   alasan pulang lebih awal, tanpa kehadiran, sehingga tanpa alpa dan
+ *   bolos, dan tidak dihitung tidak terisi. Mulai pulang jadwal mingguan
+ *   tidak memakai aturan ini; ketidakcocokannya dengan blok terakhir
+ *   diperingatkan lewat KecocokanHariSekolah;
  * - kehadiran "tidak hadir" semua jurnal tanggal itu ditetapkan menjadi
  *   sakit, izin, bolos, atau alpa menurut gerbang (tetapkanAlpaBolos);
  * - jumlah alpa dan bolosnya disimpan di baris penutupan.
@@ -290,7 +291,8 @@ class PenutupanJurnalService
             }
 
             $blok = $this->pertemuanGuru->blokTerjadwal($tanggal);
-            $jamPulang = $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)->jam?->mulaiPulang;
+            $jadwalSiswa = $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal);
+            $jamPulang = $jadwalSiswa->pengecualian !== null ? $jadwalSiswa->jam?->mulaiPulang : null;
             $tidakTerisi = 0;
 
             foreach ($blok as $satu) {

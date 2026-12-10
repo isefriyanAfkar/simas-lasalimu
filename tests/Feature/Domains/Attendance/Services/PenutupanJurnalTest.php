@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Domains\Attendance\Services;
 
+use App\Domains\Academic\Models\EntriRoster;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Models\VersiRoster;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Models\HariLibur;
@@ -105,6 +107,23 @@ class PenutupanJurnalTest extends TestCase
         ])->all());
         $this->assertSame(0, KehadiranKelas::query()->count());
         $this->assertSame(3, PenutupanJurnal::query()->sole()->jumlah_tidak_terisi);
+    }
+
+    /**
+     * Jumat 11 Desember tanpa pengecualian waktu: Mulai pulang siswa 11.00
+     * di jadwal mingguan tidak membuat blok 11.00–11.45 yang kosong menjadi
+     * pulang lebih awal; blok itu tetap tidak terisi.
+     */
+    public function test_hari_biasa_tanpa_pengecualian_tetap_tidak_terisi_walau_mulai_pulang_mingguan_lebih_awal(): void
+    {
+        EntriRoster::factory()->create(['versi_roster_id' => VersiRoster::query()->value('id'), 'hari' => Hari::Jumat, 'jam_ke' => 6, 'penugasan_mengajar_id' => null, 'kelompok_mapel_pilihan_id' => $this->pjok->id]);
+        WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Jumat->value)->update(['mulai_pulang' => '11:00:00']);
+
+        $this->tutup('2026-12-12 00:10:00');
+
+        $jumat = PertemuanKelas::query()->where('tanggal', '2026-12-11')->sole();
+        $this->assertSame([6, 'tidak_terisi', null], [$jumat->jam_mulai_ke, $jumat->status->value, $jumat->alasan?->value]);
+        $this->assertSame(1, PenutupanJurnal::query()->where('tanggal', '2026-12-11')->sole()->jumlah_tidak_terisi);
     }
 
     public function test_tanggal_ditutup_sesudah_harinya_lewat_dan_mulai_tanggal_berlaku(): void
