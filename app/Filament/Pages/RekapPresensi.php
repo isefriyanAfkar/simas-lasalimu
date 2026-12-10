@@ -10,17 +10,20 @@ use App\Domains\Attendance\Services\PresensiGerbang;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use BackedEnum;
+use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use UnitEnum;
 
 /**
- * Totals over a range of dates (this month by default; quick choices for
- * the active semester and school year): per rombel, and per person of a
- * group, optionally for one rombel. Read through PresensiGerbang. Open to
- * whoever may see the daily records (operator, Petugas Presensi);
- * excluded from Shield's page permissions.
+ * Rekap rentang tanggal (bawaannya awal bulan ini sampai hari ini; pilihan
+ * cepat semester dan tahun ajaran aktif): per rombel, dan per orang sebuah
+ * kelompok, boleh untuk satu rombel. Rentang dipotong sampai hari terakhir
+ * yang sudah ditutup (PresensiGerbang::rentangDitutup), dengan keterangan
+ * di layar; kehadiran hari ini dilihat di Laporan Harian. Dibaca lewat
+ * PresensiGerbang. Terbuka bagi yang boleh melihat catatan harian
+ * (operator, Petugas Presensi); dikecualikan dari izin halaman Shield.
  */
 class RekapPresensi extends Page
 {
@@ -59,8 +62,8 @@ class RekapPresensi extends Page
     }
 
     /**
-     * bulan: this month; semester and tahun_ajaran: the active ones (left
-     * unchanged when there is none).
+     * bulan: awal bulan ini sampai hari ini; semester dan tahun_ajaran:
+     * yang aktif (tidak berubah kalau tidak ada).
      */
     public function pilihRentang(string $rentang): void
     {
@@ -73,7 +76,7 @@ class RekapPresensi extends Page
         };
 
         if ($rentang === 'bulan') {
-            [$this->dari, $this->sampai] = [$hariIni->startOfMonth()->toDateString(), $hariIni->endOfMonth()->toDateString()];
+            [$this->dari, $this->sampai] = [$hariIni->startOfMonth()->toDateString(), $hariIni->toDateString()];
         } elseif ($pilihan !== null) {
             [$this->dari, $this->sampai] = [$pilihan->tanggal_mulai->toDateString(), $pilihan->tanggal_selesai->toDateString()];
         }
@@ -89,11 +92,35 @@ class RekapPresensi extends Page
         $sampai = $tanggalSah($this->sampai) ? $this->sampai : $dari;
         $kelompok = KelompokPresensi::tryFrom($this->kelompok) ?? KelompokPresensi::Siswa;
         $laporan = app(PresensiGerbang::class);
+        $rentangSiswa = $laporan->rentangDitutup(KelompokPresensi::Siswa, $dari, $sampai);
+        $rentangOrang = $laporan->rentangDitutup($kelompok, $dari, $sampai);
 
         return [
             'opsiRombel' => app(RombelSiswa::class)->opsiRombelTahunAjaranAktif(),
-            'perRombel' => $laporan->rekapPerRombel($dari, $sampai),
-            'perOrang' => $laporan->rekapPerOrang($kelompok, $dari, $sampai, $kelompok === KelompokPresensi::Siswa && is_numeric($this->rombelId) ? (int) $this->rombelId : null),
+            'perRombel' => $laporan->rekapPerRombel($rentangSiswa['dari'], $rentangSiswa['sampai']),
+            'perOrang' => $laporan->rekapPerOrang($kelompok, $rentangOrang['dari'], $rentangOrang['sampai'], $kelompok === KelompokPresensi::Siswa && is_numeric($this->rombelId) ? (int) $this->rombelId : null),
+            'keteranganPerRombel' => self::keteranganRentang($rentangSiswa),
+            'keteranganPerOrang' => self::keteranganRentang($rentangOrang),
         ];
+    }
+
+    /**
+     * Keterangan di bawah judul tabel kalau rentangnya dipotong sampai hari
+     * terakhir yang sudah ditutup (PresensiGerbang::rentangDitutup), atau
+     * null.
+     *
+     * @param  array{dari: string, sampai: string, dipotong: bool}  $rentang
+     */
+    private static function keteranganRentang(array $rentang): ?string
+    {
+        if (! $rentang['dipotong']) {
+            return null;
+        }
+
+        $awal = $rentang['sampai'] < $rentang['dari']
+            ? 'Belum ada hari yang sudah ditutup pada rentang ini.'
+            : 'Dihitung sampai '.CarbonImmutable::parse($rentang['sampai'])->translatedFormat('j F Y').', hari terakhir yang sudah ditutup.';
+
+        return $awal.' Kehadiran hari ini dilihat di halaman Laporan Harian.';
     }
 }

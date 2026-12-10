@@ -2,6 +2,7 @@
 
 namespace App\Domains\Attendance\Services;
 
+use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Attendance\Enums\AksiPresensi;
 use App\Domains\Attendance\Enums\HasilScan;
@@ -26,6 +27,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\MessageBag;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -89,6 +91,7 @@ class PresensiGerbangService
         private JadwalPresensi $jadwalPresensi,
         private RombelSiswa $rombelSiswa,
         private PenutupanJurnalService $penutupanJurnal,
+        private PeriodeAkademik $periodeAkademik,
     ) {}
 
     public function pindai(User $perangkat, string $dibaca): HasilPindai
@@ -196,8 +199,11 @@ class PresensiGerbangService
      * hari itu (misalnya kartu tertinggal, atau kabar sakit dari orang tua).
      *
      * Aturan:
-     * - kelompok dan orang_id menunjuk siswa aktif yang punya rombel di
-     *   tahun ajaran aktif, atau PTK aktif;
+     * - kelompok dan orang_id menunjuk siswa aktif, atau PTK aktif. Rombel
+     *   siswa diambil dari tahun ajaran yang memuat tanggal catatan (aktif
+     *   atau tidak), jadi 26 Juni yang dicatat awal Juli memakai rombel
+     *   tahun ajaran lama; ditolak kalau tanggal itu tidak masuk tahun
+     *   ajaran mana pun atau siswa tidak punya rombel di tahun ajaran itu;
      * - tanggal hari ini atau sebelumnya, tidak sebelum mulai_berlaku
      *   PengaturanPresensi (tanpa presensi manual sebelum presensi dimulai),
      *   dan hari sekolah bagi kelompok itu (JadwalPresensi);
@@ -252,6 +258,10 @@ class PresensiGerbangService
                 if ($pesan !== null) {
                     $galat->add('tanggal', $pesan);
                 }
+            }
+
+            if (! $galat->hasAny(['kelompok', 'orang_id', 'tanggal']) && $orang['model'] instanceof Siswa) {
+                $this->rombelPadaTanggal($orang, (string) $data['tanggal'], $galat);
             }
 
             if (! $galat->has('status') && $data['status'] === StatusPresensi::Hadir->value) {
@@ -451,9 +461,7 @@ class PresensiGerbangService
                 return ['model' => $siswa, 'nama' => $nama, 'rombel_id' => null, 'pesan' => "{$nama} tidak aktif ({$siswa->status->label()})."];
             }
 
-            $rombel = $this->rombelSiswa->rombelTahunAjaranAktif($siswa);
-
-            return ['model' => $siswa, 'nama' => $nama, 'rombel_id' => $rombel === null ? null : (int) $rombel->getKey(), 'pesan' => $rombel === null ? "{$nama} belum punya rombel di tahun ajaran aktif." : null];
+            return ['model' => $siswa, 'nama' => $nama, 'rombel_id' => null, 'pesan' => null];
         }
 
         $ptk = Ptk::query()->with('user')->find($id);
@@ -463,6 +471,38 @@ class PresensiGerbangService
         }
 
         return ['model' => $ptk, 'nama' => $ptk->nama_lengkap, 'rombel_id' => null, 'pesan' => $ptk->status === StatusPtk::Aktif ? null : "{$ptk->nama_lengkap} tidak aktif ({$ptk->status->label()})."];
+    }
+
+    /**
+     * Mengisi rombel_id siswa untuk presensi manual dari tahun ajaran yang
+     * memuat tanggal catatan (PeriodeAkademik::tahunAjaranPada), bukan
+     * selalu tahun ajaran aktif. Menambah galat kalau tanggal itu tidak
+     * masuk tahun ajaran mana pun, atau siswa tidak punya rombel di tahun
+     * ajaran itu.
+     *
+     * @param  array{model: Siswa|Ptk|null, nama: string, rombel_id: int|null, pesan: string|null}  $orang
+     */
+    private function rombelPadaTanggal(array &$orang, string $tanggal, MessageBag $galat): void
+    {
+        $tahunAjaran = $this->periodeAkademik->tahunAjaranPada($tanggal);
+
+        if ($tahunAjaran === null) {
+            $galat->add('tanggal', "Tanggal {$tanggal} tidak termasuk tahun ajaran mana pun.");
+
+            return;
+        }
+
+        /** @var Siswa $siswa */
+        $siswa = $orang['model'];
+        $rombel = $this->rombelSiswa->rombelDi($siswa, (int) $tahunAjaran->getKey());
+
+        if ($rombel === null) {
+            $galat->add('orang_id', $orang['nama'].' belum punya rombel di tahun ajaran '.($tahunAjaran->status_aktif ? 'aktif' : $tahunAjaran->nama).'.');
+
+            return;
+        }
+
+        $orang['rombel_id'] = (int) $rombel->getKey();
     }
 
     /**

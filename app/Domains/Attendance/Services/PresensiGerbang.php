@@ -6,11 +6,13 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Collection;
@@ -124,6 +126,28 @@ class PresensiGerbang
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * Rentang rekap yang hanya memuat hari yang sudah ditutup bagi kelompok
+     * itu (penutupan_presensi, ditulis PenutupanPresensiService): $sampai
+     * dipotong sampai hari terakhir yang sudah ditutup, karena hari yang
+     * belum ditutup belum punya alpa. Tanpa hari tertutup sama sekali,
+     * sampai menjadi sehari sebelum $dari, jadi rekapnya kosong. dipotong
+     * true kalau $sampai berubah.
+     *
+     * @return array{dari: string, sampai: string, dipotong: bool}
+     */
+    public function rentangDitutup(KelompokPresensi $kelompok, string $dari, string $sampai): array
+    {
+        $terakhir = PenutupanPresensi::query()->where('kelompok', $kelompok->value)->max('tanggal');
+        $batas = $terakhir === null
+            ? CarbonImmutable::parse($dari)->subDay()->toDateString()
+            : CarbonImmutable::parse((string) $terakhir)->toDateString();
+
+        return $sampai > $batas
+            ? ['dari' => $dari, 'sampai' => $batas, 'dipotong' => true]
+            : ['dari' => $dari, 'sampai' => $sampai, 'dipotong' => false];
     }
 
     /**

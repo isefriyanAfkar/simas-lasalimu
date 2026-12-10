@@ -16,6 +16,19 @@ class PeriodeAkademik
         return TahunAjaran::query()->where('status_aktif', true)->first();
     }
 
+    /**
+     * Tahun ajaran yang rentangnya memuat $tanggal (Y-m-d, kedua ujung
+     * termasuk), aktif atau tidak, atau null. Rentang dua tahun ajaran tidak
+     * pernah beririsan (TahunAjaranService), jadi paling banyak satu.
+     */
+    public function tahunAjaranPada(string $tanggal): ?TahunAjaran
+    {
+        return TahunAjaran::query()
+            ->whereDate('tanggal_mulai', '<=', $tanggal)
+            ->whereDate('tanggal_selesai', '>=', $tanggal)
+            ->first();
+    }
+
     public function semesterAktif(): ?Semester
     {
         return Semester::query()->with('tahunAjaran')->where('status_aktif', true)->first();

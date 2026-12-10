@@ -8,6 +8,7 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\PresensiGerbang;
 use App\Domains\Foundation\Models\User;
@@ -143,6 +144,23 @@ class PresensiGerbangTest extends TestCase
             ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'persen_hadir' => 100.0],
             ['rombel_id' => $this->xb->id, 'rombel' => 'X-B', 'hadir' => 0, 'terlambat' => 0, 'menit_terlambat' => 0, 'izin' => 1, 'sakit' => 0, 'alpa' => 1, 'bolos' => 0, 'persen_hadir' => 0.0],
         ], $laporan);
+    }
+
+    /**
+     * Rekap rentang berhenti di hari terakhir yang sudah ditutup bagi
+     * kelompok itu; hari ini (2026-12-01) belum ditutup.
+     */
+    public function test_rentang_rekap_berhenti_di_hari_terakhir_yang_sudah_ditutup(): void
+    {
+        foreach (['2026-11-27', '2026-11-28', '2026-11-30'] as $tanggal) {
+            PenutupanPresensi::query()->create(['tanggal' => $tanggal, 'kelompok' => 'siswa', 'hari_sekolah' => true, 'jumlah_alpa' => 0, 'jumlah_tanpa_pulang' => 0, 'ditutup_pada' => "{$tanggal} 17:01:00"]);
+        }
+
+        $laporan = app(PresensiGerbang::class);
+
+        $this->assertSame(['dari' => '2026-11-01', 'sampai' => '2026-11-30', 'dipotong' => true], $laporan->rentangDitutup(KelompokPresensi::Siswa, '2026-11-01', '2026-12-31'));
+        $this->assertSame(['dari' => '2026-11-01', 'sampai' => '2026-11-15', 'dipotong' => false], $laporan->rentangDitutup(KelompokPresensi::Siswa, '2026-11-01', '2026-11-15'));
+        $this->assertSame(['dari' => '2026-11-01', 'sampai' => '2026-10-31', 'dipotong' => true], $laporan->rentangDitutup(KelompokPresensi::Ptk, '2026-11-01', '2026-11-30'));
     }
 
     public function test_the_reports_use_the_same_number_of_queries_however_many_rombel_and_people(): void

@@ -7,6 +7,7 @@ use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
@@ -84,14 +85,31 @@ class LaporanPresensiPageTest extends TestCase
 
         Livewire::test(RekapPresensi::class)
             ->assertSet('dari', '2026-12-01')
-            ->assertSet('sampai', '2026-12-31')
+            ->assertSet('sampai', '2026-12-01')
             ->call('pilihRentang', 'semester')
             ->assertSet('dari', '2026-07-13')
             ->assertSet('sampai', '2026-12-19')
             ->call('pilihRentang', 'tahun_ajaran')
             ->assertSet('dari', '2026-07-13')
-            ->assertSet('sampai', '2027-06-26')
-            ->assertViewHas('perRombel', fn (array $baris): bool => $baris[0]['hadir'] === 1 && $baris[0]['menit_terlambat'] === 7)
-            ->assertSee('Budi');
+            ->assertSet('sampai', '2027-06-26');
+    }
+
+    /**
+     * Hari ini (2026-12-01) belum ditutup: catatan Budi hari ini (terlambat
+     * 7 menit) tidak dihitung, catatan 30 November yang sudah ditutup
+     * dihitung, dan layar menyebut sampai kapan rekap dihitung.
+     */
+    public function test_rekap_berhenti_di_hari_terakhir_yang_sudah_ditutup(): void
+    {
+        $budi = Siswa::query()->sole();
+        PresensiHarian::factory()->create(['siswa_id' => $budi->id, 'tanggal' => '2026-11-30', 'rombel_id' => Rombel::query()->value('id'), 'menit_terlambat' => 0]);
+        PenutupanPresensi::query()->create(['tanggal' => '2026-11-30', 'kelompok' => 'siswa', 'hari_sekolah' => true, 'jumlah_alpa' => 0, 'jumlah_tanpa_pulang' => 0, 'ditutup_pada' => '2026-11-30 17:01:00']);
+        $this->actingAs($this->petugas);
+
+        Livewire::test(RekapPresensi::class)
+            ->call('pilihRentang', 'tahun_ajaran')
+            ->assertViewHas('perRombel', fn (array $baris): bool => $baris[0]['hadir'] === 1 && $baris[0]['menit_terlambat'] === 0)
+            ->assertSee('Budi')
+            ->assertSeeText('Dihitung sampai 30 November 2026, hari terakhir yang sudah ditutup. Kehadiran hari ini dilihat di halaman Laporan Harian.');
     }
 }

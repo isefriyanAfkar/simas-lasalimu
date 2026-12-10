@@ -190,6 +190,34 @@ class PresensiManualKoreksiTest extends TestCase
         $this->assertGalat('orang_id', 'Budi Santoso belum punya rombel di tahun ajaran aktif.', fn () => $this->service()->catatManual($this->petugas, $this->dataManual()));
     }
 
+    /**
+     * Awal Juli 2026 tahun ajaran 2026/2027 sudah aktif, tetapi 26 Juni 2026
+     * (Jumat) masih termasuk 2025/2026: rombelnya diambil dari sana.
+     */
+    public function test_presensi_manual_26_juni_dicatat_awal_juli_memakai_rombel_tahun_ajaran_lama(): void
+    {
+        $xb = $this->tahunAjaranLamaDenganBudi();
+
+        $rekap = $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-06-26', 'status' => 'sakit']));
+
+        $this->assertSame($xb->id, $rekap->rombel_id);
+    }
+
+    public function test_presensi_manual_ditolak_kalau_siswa_tidak_punya_rombel_di_tahun_ajaran_tanggal_itu(): void
+    {
+        $this->tahunAjaranLamaDenganBudi();
+        PenempatanRombel::query()->where('rombel_id', '!=', $this->xa->id)->delete();
+
+        $this->assertGalat('orang_id', 'Budi Santoso belum punya rombel di tahun ajaran 2025/2026.', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-06-26', 'status' => 'sakit'])));
+    }
+
+    public function test_presensi_manual_ditolak_kalau_tanggal_tidak_masuk_tahun_ajaran_mana_pun(): void
+    {
+        $this->tahunAjaranLamaDenganBudi();
+
+        $this->assertGalat('tanggal', 'Tanggal 2026-07-06 tidak termasuk tahun ajaran mana pun.', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-07-06', 'status' => 'sakit'])));
+    }
+
     public function test_attendance_without_a_start_date_takes_no_manual_entry(): void
     {
         $pengaturan = app(PengaturanPresensi::class);
@@ -312,6 +340,24 @@ class PresensiManualKoreksiTest extends TestCase
         } catch (ValidationException $exception) {
             $this->assertSame([$field => [$pesan]], $exception->errors());
         }
+    }
+
+    /**
+     * Hari ini Kamis 2026-07-09; presensi berlaku sejak 2026-06-01. Budi
+     * ada di X-B tahun ajaran 2025/2026 (selesai 2026-06-27) dan di X-A
+     * tahun ajaran aktif 2026/2027 (mulai 2026-07-13).
+     */
+    private function tahunAjaranLamaDenganBudi(): Rombel
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-07-09 10:00:00', 'Asia/Makassar'));
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->mulai_berlaku = '2026-06-01';
+        $pengaturan->save();
+        $lama = TahunAjaran::factory()->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27', 'status_aktif' => false]);
+        $xb = Rombel::factory()->for($lama)->create(['tingkat' => Tingkat::X, 'penanda' => 'B']);
+        PenempatanRombel::factory()->for($this->budi)->for($xb)->create();
+
+        return $xb;
     }
 
     private function service(): PresensiGerbangService

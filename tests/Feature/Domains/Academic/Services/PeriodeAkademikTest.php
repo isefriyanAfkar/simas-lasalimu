@@ -37,6 +37,18 @@ class PeriodeAkademikTest extends TestCase
         $this->assertSame('2026/2027', $semester?->tahunAjaran->nama);
     }
 
+    public function test_tahun_ajaran_pada_tanggal_memuat_kedua_ujung_dan_kosong_di_celah(): void
+    {
+        app(TahunAjaranService::class)->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27']);
+        app(TahunAjaranService::class)->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
+        $periode = app(PeriodeAkademik::class);
+
+        $this->assertSame('2025/2026', $periode->tahunAjaranPada('2025-07-14')?->nama);
+        $this->assertSame('2025/2026', $periode->tahunAjaranPada('2026-06-27')?->nama);
+        $this->assertNull($periode->tahunAjaranPada('2026-07-06'));
+        $this->assertSame('2026/2027', $periode->tahunAjaranPada('2026-07-13')?->nama);
+    }
+
     public function test_or_fail_variants_throw_a_clear_error_when_nothing_is_active(): void
     {
         try {

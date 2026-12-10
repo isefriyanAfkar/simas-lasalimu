@@ -5,6 +5,7 @@
         .rekap-presensi td.angka, .rekap-presensi th.angka { text-align: right; }
         .rekap-presensi h2 { font-weight: 600; font-size: 1rem; margin: 1.5rem 0 0.5rem; }
         .rekap-presensi .saringan { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+        .rekap-presensi .keterangan { font-size: 0.875rem; color: rgb(107 114 128); margin: 0.25rem 0 0.5rem; }
         .rekap-presensi button { border: 1px solid rgb(209 213 219); border-radius: 0.375rem; padding: 0.25rem 0.75rem; }
     </style>
 
@@ -18,6 +19,9 @@
         </div>
 
         <h2>Per rombel</h2>
+        @if ($keteranganPerRombel !== null)
+            <p class="keterangan">{{ $keteranganPerRombel }}</p>
+        @endif
         <table>
             <thead>
                 <tr>
@@ -73,6 +77,9 @@
                 </label>
             @endif
         </div>
+        @if ($keteranganPerOrang !== null)
+            <p class="keterangan">{{ $keteranganPerOrang }}</p>
+        @endif
         <table>
             <thead>
                 <tr>
