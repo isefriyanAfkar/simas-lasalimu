@@ -157,7 +157,9 @@ class PenutupanJurnalService
      *   sebelum blok jurnalnya berakhir, atau tercatat masuk tanpa jam masuk
      *   (catatan lama);
      * - selain itu, termasuk yang masuk tepat saat atau sesudah blok
-     *   berakhir, menjadi alpa.
+     *   berakhir, menjadi alpa. Pada hari tanpa jadwal gerbang siswa
+     *   (JadwalPresensi, misalnya Sabtu yang tetap belajar) tidak ada
+     *   pemeriksaan bolos: tidak hadir menjadi alpa.
      * Semuanya berasal dari penutupan (asal_status penutupan). Baris yang
      * diubah dikunci. Dipanggil di dalam transaksi pemanggil.
      *
@@ -185,13 +187,15 @@ class PenutupanJurnalService
 
         $selesai = PertemuanKelas::query()->whereKey($baris->pluck('pertemuan_kelas_id')->unique()->all())->pluck('selesai', 'id');
         $gerbang = $this->presensiGerbang->statusSiswaPada($tanggal, $baris->pluck('siswa_id')->map(fn (mixed $id): int => (int) $id)->unique()->values()->all());
+        $adaGerbang = $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)->hariSekolah();
 
         foreach ($baris as $satu) {
             $masuk = $gerbang[(int) $satu->siswa_id] ?? null;
             $status = match (true) {
                 $masuk !== null && $masuk['status'] === StatusPresensi::Sakit => StatusKehadiranKelas::Sakit,
                 $masuk !== null && $masuk['status'] === StatusPresensi::Izin => StatusKehadiranKelas::Izin,
-                $masuk !== null
+                $adaGerbang
+                    && $masuk !== null
                     && in_array($masuk['status'], [StatusPresensi::Hadir, StatusPresensi::Bolos], true)
                     && ($masuk['jam_masuk'] === null || self::jam($masuk['jam_masuk']) < self::jam((string) $selesai[$satu->pertemuan_kelas_id])) => StatusKehadiranKelas::Bolos,
                 default => StatusKehadiranKelas::Alpa,

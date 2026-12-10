@@ -16,11 +16,13 @@ use App\Domains\Attendance\Enums\SumberPresensi;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Attendance\Services\PesertaPertemuan;
 use App\Domains\Attendance\Services\PresensiGerbang;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
@@ -206,6 +208,22 @@ class JurnalMengajarServiceTest extends TestCase
 
         $this->assertSame('terlaksana', $jurnal->status->value);
         $this->assertNotSame([], $this->kehadiran($jurnal));
+    }
+
+    /**
+     * Senin ini tidak punya jadwal gerbang siswa (misalnya Sabtu yang tetap
+     * belajar): tidak ada yang ditandai belum masuk gerbang.
+     */
+    public function test_hari_tanpa_jadwal_gerbang_siswa_tidak_memberi_penanda_belum_masuk(): void
+    {
+        PresensiHarian::query()->delete();
+        WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Senin->value)->update(['hari_sekolah' => false, 'mulai_masuk' => null, 'batas_masuk' => null, 'mulai_pulang' => null, 'batas_pulang' => null]);
+
+        $this->assertSame([
+            ['Andi', 'hadir', null],
+            ['Budi', 'hadir', null],
+            ['Citra', 'hadir', null],
+        ], array_map(fn (PesertaPertemuan $peserta): array => [$peserta->siswa->user->name, $peserta->status->value, $peserta->penanda?->value], app(PertemuanGuru::class)->peserta($this->blokContoh($this->hafida, 1))));
     }
 
     public function test_penanda_dari_presensi_gerbang_dan_status_awalnya(): void

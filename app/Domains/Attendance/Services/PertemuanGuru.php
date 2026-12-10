@@ -15,6 +15,7 @@ use App\Domains\Academic\Services\PenugasanGuru;
 use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Academic\Services\SlotJamPelajaran;
 use App\Domains\Attendance\Enums\JenisPertemuan;
+use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\PenandaKehadiran;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
 use App\Domains\Attendance\Enums\StatusPertemuan;
@@ -72,6 +73,7 @@ class PertemuanGuru
         private PenugasanGuru $penugasanGuru,
         private PresensiGerbang $presensiGerbang,
         private PengenalKartu $pengenalKartu,
+        private JadwalPresensi $jadwalPresensi,
     ) {}
 
     public function hariIni(Ptk $ptk): HariMengajar
@@ -604,14 +606,15 @@ class PertemuanGuru
         $sudahAda = $tersimpan->pluck('siswa_id')->map(fn (mixed $id): int => (int) $id)->all();
         $baru = array_values(array_filter($this->anggota($blok), fn (array $satu): bool => ! in_array((int) $satu[0]->getKey(), $sudahAda, true)));
         $gerbang = $this->presensiGerbang->statusSiswaPada($blok->tanggal, [...$sudahAda, ...array_map(fn (array $satu): int => (int) $satu[0]->getKey(), $baru)]);
+        $adaGerbang = $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $blok->tanggal)->hariSekolah();
         $peserta = [];
 
         foreach ($tersimpan as $baris) {
-            $peserta[] = new PesertaPertemuan($baris->siswa, $baris->rombel, $baris->status, $this->penanda($gerbang[$baris->siswa_id] ?? null));
+            $peserta[] = new PesertaPertemuan($baris->siswa, $baris->rombel, $baris->status, $this->penanda($gerbang[$baris->siswa_id] ?? null, $adaGerbang));
         }
 
         foreach ($baru as [$siswa, $rombel]) {
-            $penanda = $this->penanda($gerbang[(int) $siswa->getKey()] ?? null);
+            $penanda = $this->penanda($gerbang[(int) $siswa->getKey()] ?? null, $adaGerbang);
             $peserta[] = new PesertaPertemuan($siswa, $rombel, $penanda?->statusAwal() ?? StatusKehadiranKelas::Hadir, $penanda);
         }
 
@@ -655,15 +658,20 @@ class PertemuanGuru
     }
 
     /**
+     * Penanda peserta dari status gerbangnya. Belum masuk gerbang hanya
+     * pada hari yang punya jadwal gerbang siswa ($adaGerbang,
+     * JadwalPresensi); hari tanpa jadwal gerbang (misalnya Sabtu yang tetap
+     * belajar) tidak menandai siapa pun belum masuk.
+     *
      * @param  array{status: StatusPresensi, jam_masuk: string|null}|null  $gerbang
      */
-    private function penanda(?array $gerbang): ?PenandaKehadiran
+    private function penanda(?array $gerbang, bool $adaGerbang): ?PenandaKehadiran
     {
         return match ($gerbang['status'] ?? null) {
             StatusPresensi::Sakit => PenandaKehadiran::Sakit,
             StatusPresensi::Izin => PenandaKehadiran::Izin,
             StatusPresensi::Hadir, StatusPresensi::Bolos => null,
-            default => PenandaKehadiran::BelumMasukGerbang,
+            default => $adaGerbang ? PenandaKehadiran::BelumMasukGerbang : null,
         };
     }
 

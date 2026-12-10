@@ -5,8 +5,10 @@ namespace App\Providers;
 use App\Domains\Academic\Services\HariLiburPelajaran;
 use App\Domains\Attendance\Policies\RekapPresensiKelasPolicy;
 use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
+use App\Domains\Attendance\Services\KecocokanHariPelajaranGerbang;
 use App\Domains\Foundation\Policies\ActivityPolicy;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
+use App\Domains\Foundation\Services\KecocokanHariSekolah;
 use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\People\Services\KepalaSekolahDariPtk;
@@ -32,6 +34,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(LoginResponse::class, ResponsLogin::class);
         $this->app->bind(HariLiburPelajaran::class, HariLiburUntukPelajaran::class);
         $this->app->bind(CalonKepalaSekolah::class, KepalaSekolahDariPtk::class);
+        $this->app->bind(KecocokanHariSekolah::class, KecocokanHariPelajaranGerbang::class);
     }
 
     /**

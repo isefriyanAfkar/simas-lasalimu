@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Domains\Foundation\Services;
 
+use App\Domains\Foundation\Services\KecocokanHariSekolah;
 use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use Carbon\CarbonImmutable;
@@ -34,7 +35,23 @@ class KesehatanServerTest extends TestCase
             ['nama' => 'Penjadwal (schedule:run)', 'nilai' => 'terakhir berjalan 07/12/2026 07.08', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Cron menjalankan schedule:run setiap menit. Lebih dari 5 menit tanpa catatan berarti cron tidak berjalan.'],
             ['nama' => 'Batas foto', 'nilai' => '15 MB (unggahan sementara Livewire 15 MB)', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Batas PemrosesFoto dan unggahan sementara Livewire harus sama, supaya guru selalu melihat pesan yang sama.'],
             ['nama' => 'Penutupan jurnal terakhir berhasil', 'nilai' => '07/12/2026 00.15', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Penutupan jurnal (simas:tutup-jurnal) berjalan setiap 15 menit. Lebih dari 1 hari tanpa penutupan yang berhasil berarti ada tanggal yang gagal ditutup; lihat log aplikasi.'],
+            ['nama' => 'Hari pelajaran dan hari gerbang siswa', 'nilai' => 'cocok', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Hari yang punya pelajaran di jadwal jam pelajaran mingguan harus punya jam gerbang siswa di Pengaturan Presensi, dan sebaliknya.'],
         ], $this->service()->nilai($this->bacaan()));
+    }
+
+    public function test_hari_pelajaran_yang_tidak_cocok_dengan_hari_gerbang_perlu_dicek(): void
+    {
+        $this->app->instance(KecocokanHariSekolah::class, new class implements KecocokanHariSekolah
+        {
+            public function ketidakcocokan(): array
+            {
+                return ['Sabtu: ada pelajaran, tetapi tidak ada jam gerbang siswa.'];
+            }
+        });
+
+        $baris = $this->baris('Hari pelajaran dan hari gerbang siswa');
+
+        $this->assertSame(['Sabtu: ada pelajaran, tetapi tidak ada jam gerbang siswa.', false, 'Perlu dicek'], [$baris['nilai'], $baris['cukup'], $baris['tanda']]);
     }
 
     public function test_setiap_nilai_di_bawah_batas_kurang(): void
@@ -51,6 +68,7 @@ class KesehatanServerTest extends TestCase
             'jadwal_terakhir' => CarbonImmutable::parse('2026-12-07 07:04:59', 'Asia/Makassar'),
             'batas_livewire_kb' => 12288,
             'penutupan_jurnal_terakhir' => CarbonImmutable::parse('2026-12-06 07:09:59', 'Asia/Makassar'),
+            'hari_tidak_cocok' => ['Sabtu: ada pelajaran, tetapi tidak ada jam gerbang siswa.', 'Minggu: ada jam gerbang siswa, tetapi tidak ada pelajaran.'],
         ]));
 
         $this->assertSame([
@@ -65,6 +83,7 @@ class KesehatanServerTest extends TestCase
             ['Penjadwal (schedule:run)', 'terakhir berjalan 07/12/2026 07.04', false, 'Kurang'],
             ['Batas foto', '15 MB (unggahan sementara Livewire 12 MB)', false, 'Kurang'],
             ['Penutupan jurnal terakhir berhasil', '06/12/2026 07.09', false, 'Perlu dicek'],
+            ['Hari pelajaran dan hari gerbang siswa', 'Sabtu: ada pelajaran, tetapi tidak ada jam gerbang siswa. Minggu: ada jam gerbang siswa, tetapi tidak ada pelajaran.', false, 'Perlu dicek'],
         ], array_map(fn (array $baris): array => [$baris['nama'], $baris['nilai'], $baris['cukup'], $baris['tanda']], $hasil));
     }
 
@@ -131,7 +150,7 @@ class KesehatanServerTest extends TestCase
     {
         $hasil = $this->service()->periksa();
 
-        $this->assertCount(11, $hasil);
+        $this->assertCount(12, $hasil);
         $this->assertSame(PHP_VERSION, $hasil[0]['nilai']);
         $this->assertSame((string) ini_get('upload_max_filesize'), $hasil[1]['nilai']);
         $this->assertSame('15 MB (unggahan sementara Livewire 15 MB)', $hasil[9]['nilai']);
@@ -164,11 +183,11 @@ class KesehatanServerTest extends TestCase
      * Bacaan server yang memenuhi semua syarat, kecuali $ubah.
      *
      * @param  array<string, mixed>  $ubah
-     * @return array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null}
+     * @return array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, hari_tidak_cocok: list<string>}
      */
     private function bacaan(array $ubah = []): array
     {
-        /** @var array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null} */
+        /** @var array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, hari_tidak_cocok: list<string>} */
         return [
             'versi_php' => '8.4.12',
             'upload_max_filesize' => '16M',
@@ -184,6 +203,7 @@ class KesehatanServerTest extends TestCase
             'batas_livewire_kb' => 15360,
             'jurnal_mulai_berlaku' => '2026-12-01',
             'penutupan_jurnal_terakhir' => CarbonImmutable::parse('2026-12-07 00:15:00', 'Asia/Makassar'),
+            'hari_tidak_cocok' => [],
             ...$ubah,
         ];
     }

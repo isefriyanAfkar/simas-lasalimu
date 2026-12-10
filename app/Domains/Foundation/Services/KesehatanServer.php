@@ -30,7 +30,9 @@ use Illuminate\Support\Facades\Cache;
  *   (catatPenutupanJurnal, dipanggil modul jurnal sesudah semua tanggal
  *   tertutup tanpa galat). Selama jurnal belum berlaku
  *   (PengaturanPresensi::jurnal_mulai_berlaku kosong) baris ini tidak
- *   diperiksa.
+ *   diperiksa;
+ * - hari pelajaran cocok dengan hari gerbang siswa (KecocokanHariSekolah,
+ *   diisi Attendance); hari yang tidak cocok ditandai Perlu dicek.
  *
  * Tidak ada nilai .env, kunci, atau path server yang dikembalikan.
  */
@@ -77,13 +79,14 @@ class KesehatanServer
             'batas_livewire_kb' => $batasLivewire,
             'jurnal_mulai_berlaku' => app(PengaturanPresensi::class)->jurnal_mulai_berlaku,
             'penutupan_jurnal_terakhir' => is_int($penutupan) ? CarbonImmutable::createFromTimestamp($penutupan, date_default_timezone_get()) : null,
+            'hari_tidak_cocok' => app(KecocokanHariSekolah::class)->ketidakcocokan(),
         ]);
     }
 
     /**
      * Menilai satu bacaan server.
      *
-     * @param  array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null}  $bacaan
+     * @param  array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, hari_tidak_cocok: list<string>}  $bacaan
      * @return list<array{nama: string, nilai: string, cukup: bool, tanda: string, alasan: string}>
      */
     public function nilai(array $bacaan): array
@@ -128,6 +131,13 @@ class KesehatanServer
                 $penutupanCukup,
                 'Penutupan jurnal (simas:tutup-jurnal) berjalan setiap 15 menit. Lebih dari 1 hari tanpa penutupan yang berhasil berarti ada tanggal yang gagal ditutup; lihat log aplikasi.',
                 $penutupanCukup ? 'Cukup' : 'Perlu dicek',
+            ),
+            self::baris(
+                'Hari pelajaran dan hari gerbang siswa',
+                $bacaan['hari_tidak_cocok'] === [] ? 'cocok' : implode(' ', $bacaan['hari_tidak_cocok']),
+                $bacaan['hari_tidak_cocok'] === [],
+                'Hari yang punya pelajaran di jadwal jam pelajaran mingguan harus punya jam gerbang siswa di Pengaturan Presensi, dan sebaliknya.',
+                $bacaan['hari_tidak_cocok'] === [] ? 'Cukup' : 'Perlu dicek',
             ),
         ];
     }

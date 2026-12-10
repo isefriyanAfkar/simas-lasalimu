@@ -12,11 +12,13 @@ use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\PenutupanJurnal;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\BlokPertemuan;
 use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Domains\Attendance\Services\PenutupanJurnalService;
 use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Attendance\Services\PresensiGerbangService;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Ptk;
@@ -206,6 +208,22 @@ class PenutupanJurnalTest extends TestCase
         ], KehadiranKelas::query()->with(['siswa.user', 'pertemuan'])->orderBy('id')->get()->map(fn (KehadiranKelas $baris): string => $baris->siswa->user->name.' jam '.$baris->pertemuan->jam_mulai_ke.' '.$baris->status->value)->all());
         $penutupan = PenutupanJurnal::query()->sole();
         $this->assertSame([2, 2], [$penutupan->jumlah_alpa, $penutupan->jumlah_bolos]);
+    }
+
+    /**
+     * Senin ini tidak punya jadwal gerbang siswa: "tidak hadir" menjadi alpa
+     * tanpa pemeriksaan bolos, juga kalau ada catatan masuk gerbang.
+     */
+    public function test_hari_tanpa_jadwal_gerbang_siswa_tidak_hadir_menjadi_alpa_tanpa_pemeriksaan_bolos(): void
+    {
+        $this->gerbang($this->andi, '06:50:00');
+        WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', Hari::Senin->value)->update(['hari_sekolah' => false, 'mulai_masuk' => null, 'batas_masuk' => null, 'mulai_pulang' => null, 'batas_pulang' => null]);
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->andi->id => 'tidak_hadir']);
+
+        $hasil = $this->tutup('2026-12-08 00:10:00');
+
+        $this->assertSame([[1, 0]], array_map(fn (array $hari): array => [$hari['alpa'], $hari['bolos']], $hasil));
+        $this->assertSame(['Andi alpa penutupan'], array_values(array_filter($this->kehadiranJam(1), fn (string $baris): bool => str_starts_with($baris, 'Andi'))));
     }
 
     public function test_tidak_hadir_yang_sakit_atau_izin_di_gerbang_menjadi_sakit_atau_izin_dari_penutupan(): void

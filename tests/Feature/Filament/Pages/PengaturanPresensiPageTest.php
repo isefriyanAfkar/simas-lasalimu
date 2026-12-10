@@ -8,6 +8,7 @@ use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\WaktuPresensiService;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\KecocokanHariSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanPresensi;
 use Carbon\CarbonImmutable;
@@ -41,6 +42,25 @@ class PengaturanPresensiPageTest extends TestCase
         Livewire::test(KelolaPengaturanPresensi::class)
             ->assertCanSeeTableRecords(WaktuPresensi::query()->get())
             ->assertCountTableRecords(14);
+    }
+
+    public function test_peringatan_hari_pelajaran_yang_tidak_cocok_dengan_hari_gerbang_siswa(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertDontSeeText('Hari pelajaran dan hari gerbang siswa tidak cocok');
+
+        $this->app->instance(KecocokanHariSekolah::class, new class implements KecocokanHariSekolah
+        {
+            public function ketidakcocokan(): array
+            {
+                return ['Sabtu: ada pelajaran, tetapi tidak ada jam gerbang siswa.'];
+            }
+        });
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertSeeText('Hari pelajaran dan hari gerbang siswa tidak cocok')
+            ->assertSeeText('Sabtu: ada pelajaran, tetapi tidak ada jam gerbang siswa.');
     }
 
     public function test_a_user_without_role_gets_403(): void

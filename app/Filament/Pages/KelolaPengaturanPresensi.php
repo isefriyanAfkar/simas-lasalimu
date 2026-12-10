@@ -9,6 +9,7 @@ use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\PengaturanPresensiService;
 use App\Domains\Attendance\Services\WaktuPresensiService;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\KecocokanHariSekolah;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Filament\Support\GalatValidasi;
@@ -23,6 +24,7 @@ use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
@@ -34,6 +36,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
@@ -94,7 +97,16 @@ class KelolaPengaturanPresensi extends Page implements HasTable
 
     public function content(Schema $schema): Schema
     {
+        $tidakCocok = app(KecocokanHariSekolah::class)->ketidakcocokan();
+
         return $schema->components([
+            Callout::make('Hari pelajaran dan hari gerbang siswa tidak cocok')
+                ->warning()
+                ->description(new HtmlString(implode('<br>', array_map(e(...), [
+                    ...$tidakCocok,
+                    'Samakan waktu presensi siswa di bawah dengan jadwal jam pelajaran mingguan, supaya Isi jurnal dan penutupan memakai hari yang sama.',
+                ]))))
+                ->visible($tidakCocok !== []),
             EmbeddedTable::make(),
         ]);
     }
