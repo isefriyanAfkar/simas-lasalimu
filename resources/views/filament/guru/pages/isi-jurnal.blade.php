@@ -53,7 +53,7 @@
                 @endif
             </div>
 
-            @foreach (['blok', 'sasaran', 'jam_mulai_ke', 'asli_tanggal', 'asli_blok'] as $isian)
+            @foreach (['tanggal', 'blok', 'sasaran', 'jam_mulai_ke', 'asli_tanggal', 'asli_blok'] as $isian)
                 @error($isian) <div class="galat">{{ $message }}</div> @enderror
             @endforeach
 

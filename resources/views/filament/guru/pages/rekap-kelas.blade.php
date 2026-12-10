@@ -35,12 +35,13 @@
             @endif
             <label>
                 Dari
-                <input type="date" wire:model.live="dari">
+                <input type="date" wire:model="isianDari">
             </label>
             <label>
                 Sampai
-                <input type="date" wire:model.live="sampai">
+                <input type="date" wire:model="isianSampai">
             </label>
+            <x-filament::button type="button" size="sm" wire:click="terapkan">Terapkan</x-filament::button>
         </div>
 
         @if ($perSiswa !== null || isset($galat['perSiswa']))

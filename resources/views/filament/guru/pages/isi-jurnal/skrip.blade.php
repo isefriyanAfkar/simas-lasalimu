@@ -89,8 +89,9 @@
      * jurnal-hitung-ulang), dan draf disimpan. Kartu yang ditolak tampil
      * sebagai notifikasi server. Kode yang sama tidak dikirim lagi selama
      * masih di depan kamera (aturan kios). Kiriman pindai yang gagal karena
-     * sambungan menampilkan pesan di bagian kamera. Kamera dimatikan saat
-     * halaman tersembunyi, saat status berganti dari Terlaksana, dan saat
+     * sambungan menampilkan pesan di bagian kamera; pesan itu hilang saat
+     * pindai berikutnya dikirim dan saat kamera dimatikan, dengan cara apa
+     * pun. Kamera dimatikan saat halaman tersembunyi, saat status berganti dari Terlaksana, dan saat
      * komponen dibongkar (pindah halaman lewat wire:navigate). Pesan galat
      * kamera dari kios berakhir dengan kalimat kios tentang kartu dan
      * pemindai; di sini kalimat itu diganti TETAP.
@@ -294,6 +295,7 @@
                 this.hentikanAliran();
                 this.kamera.status = 'mati';
                 this.kamera.pesan = null;
+                this.pesanPindai = null;
             },
 
             kameraGagal(pesan, nomor) {

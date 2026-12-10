@@ -22,6 +22,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -189,6 +190,28 @@ class GuruPenggantiTest extends TestCase
         $this->assertSame(1, PenggantianGuru::query()->count());
     }
 
+    public function test_pemanggil_tanpa_izin_atau_nonaktif_ditolak_service(): void
+    {
+        $guru = $this->hafida->user;
+        $piketNonaktif = User::factory()->create(['status_aktif' => false]);
+        $piketNonaktif->assignRole(Peran::PetugasPresensi->value);
+        $data = ['tanggal' => '2026-12-07', 'ptk_asal_id' => $this->hafida->id, 'blok' => $this->blokContoh($this->hafida, 3)->kunci(), 'ptk_pengganti_id' => $this->sari->id, 'alasan' => 'sakit'];
+
+        foreach ([$guru, $piketNonaktif] as $pelaku) {
+            $this->assertDitolak('Anda tidak boleh menunjuk guru pengganti.', fn () => $this->service()->tunjukPengganti($pelaku, $data));
+        }
+
+        $this->assertSame(0, PenggantianGuru::query()->count());
+        $penggantian = $this->tunjuk(3, $this->sari);
+
+        foreach ([$guru, $piketNonaktif] as $pelaku) {
+            $this->assertDitolak('Anda tidak boleh membatalkan penunjukan guru pengganti.', fn () => $this->service()->batalkanPengganti($pelaku, $penggantian));
+        }
+
+        $this->assertSame(1, PenggantianGuru::query()->count());
+        $this->assertSame(0, Activity::query()->where('event', 'guru_pengganti_dibatalkan')->count());
+    }
+
     public function test_rombel_dan_kelompok_yang_dipakai_penunjukan_tidak_bisa_dihapus(): void
     {
         $xc = app(RombelService::class)->create(['tahun_ajaran_id' => $this->ganjil->tahun_ajaran_id, 'tingkat' => 10, 'penanda' => 'C']);
@@ -198,6 +221,16 @@ class GuruPenggantiTest extends TestCase
         $pjok2 = KelompokMapelPilihan::factory()->create(['semester_id' => $this->ganjil->id, 'tingkat' => Tingkat::X, 'mata_pelajaran_id' => $this->pjok->mata_pelajaran_id, 'nama' => 'PJOK 2', 'nomor' => 2, 'ptk_id' => $this->sari->id, 'jp' => 1]);
         PenggantianGuru::factory()->kelompok($pjok2)->create(['ptk_asal_id' => $this->sari->id, 'ptk_pengganti_id' => $this->hafida->id]);
         $this->assertPelanggaranAkademik('Kelompok PJOK 2 sudah dipakai oleh 1 penunjukan guru pengganti dan tidak bisa dihapus.', fn () => app(KelompokMapelPilihanService::class)->hapus($this->piket, $pjok2));
+    }
+
+    private function assertDitolak(string $pesan, Closure $aksi): void
+    {
+        try {
+            $aksi();
+            $this->fail("Seharusnya ditolak: {$pesan}");
+        } catch (AuthorizationException $exception) {
+            $this->assertSame($pesan, $exception->getMessage());
+        }
     }
 
     private function assertPelanggaranAkademik(string $pesan, Closure $aksi): void

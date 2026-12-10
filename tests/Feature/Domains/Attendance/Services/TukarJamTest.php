@@ -12,6 +12,7 @@ use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Foundation\Enums\Hari;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -163,6 +164,15 @@ class TukarJamTest extends TestCase
         $this->assertSame(0, PertemuanKelas::query()->count());
     }
 
+    public function test_tanggal_yang_bukan_hari_ini_ditolak(): void
+    {
+        foreach (['2026-12-06', '2026-12-08', null] as $tanggal) {
+            $this->assertValidationError('tanggal', 'Hari sudah berganti sejak halaman ini dibuka. Muat ulang halaman, lalu pilih jamnya lagi.', fn () => $this->tukar(['tanggal' => $tanggal]));
+        }
+
+        $this->assertSame(0, PertemuanKelas::query()->count());
+    }
+
     public function test_tukar_mengikuti_batas_15_menit_sebelum_jam_dimulai(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-07 07:10:00', 'Asia/Jakarta'));
@@ -213,6 +223,7 @@ class TukarJamTest extends TestCase
     private function tukar(array $ubah = []): PertemuanKelas
     {
         return app(JurnalMengajarService::class)->tukar($this->hafida->user, [
+            'tanggal' => app(WaktuSekolah::class)->hariIni(),
             'sasaran' => 'r'.$this->xb->id.'-m'.$this->mtk->id,
             'jam_mulai_ke' => 6,
             'jam_selesai_ke' => 6,

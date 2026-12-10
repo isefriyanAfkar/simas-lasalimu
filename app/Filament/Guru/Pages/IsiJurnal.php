@@ -181,6 +181,7 @@ class IsiJurnal extends Page
             if ($this->tukar !== '') {
                 [$asliTanggal, $asliBlok] = array_pad(explode('|', $this->asli, 2), 2, '');
                 app(JurnalMengajarService::class)->tukar($this->pengguna(), [
+                    'tanggal' => $this->tanggal,
                     'sasaran' => $this->tukar,
                     'jam_mulai_ke' => $this->dari,
                     'jam_selesai_ke' => $this->sampai,

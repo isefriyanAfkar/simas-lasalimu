@@ -49,8 +49,9 @@ use Throwable;
  *   disimpan mulai 15 menit sebelum blok dimulai (terlaksanaMulai); tidak
  *   terlaksana boleh kapan saja di hari itu;
  * - form mengirim versi jurnal yang dibukanya (versi()). Kalau jurnal sudah
- *   disimpan orang lain sesudah itu, simpan ditolak dengan nama pengisi
- *   terakhirnya; setiap simpan memperbarui versinya, juga kalau hanya
+ *   disimpan sesudah itu, simpan ditolak dengan nama akun yang terakhir
+ *   menyimpannya (pesanVersiBasi; tanpa nama kalau itu pengirim sendiri
+ *   dari tab lain); setiap simpan memperbarui versinya, juga kalau hanya
  *   kehadiran yang berubah;
  * - penugasan blok yang sudah hilang saat dikunci membuat simpan ditolak;
  * - terlaksana: materi wajib, foto bukti wajib (foto baru, atau foto yang
@@ -184,6 +185,11 @@ class JurnalMengajarService
      * ditukar_ke_id ke jurnal itu. Jurnal tidak terlaksana di jam asli
      * berubah menjadi ditukar; alasannya dibuang. Dicatat di log aktivitas.
      *
+     * $data['tanggal'] adalah tanggal saat halaman dibuka dan harus sama
+     * dengan hari ini menurut WaktuSekolah; kiriman dari halaman yang
+     * dibuka kemarin ditolak, supaya jam yang dipilih tidak diam-diam
+     * berlaku untuk hari berikutnya.
+     *
      * @param  array<string, mixed>  $data
      *
      * @throws PelanggaranAturanPresensi
@@ -195,6 +201,10 @@ class JurnalMengajarService
 
         if (! $pelaku->status_aktif || $guru === null || ! $guru->adalahGuruAktif()) {
             throw PelanggaranAturanPresensi::bukanGuruAktif();
+        }
+
+        if (($data['tanggal'] ?? null) !== $this->waktuSekolah->hariIni()) {
+            throw ValidationException::withMessages(['tanggal' => 'Hari sudah berganti sejak halaman ini dibuka. Muat ulang halaman, lalu pilih jamnya lagi.']);
         }
 
         $sasaran = is_string($data['sasaran'] ?? null) ? $data['sasaran'] : '';
@@ -223,7 +233,9 @@ class JurnalMengajarService
 
     /**
      * Menunjuk guru pengganti untuk satu blok terjadwal guru yang
-     * berhalangan, hari ini atau sesudahnya. Blok dikenali dari guru asal,
+     * berhalangan, hari ini atau sesudahnya. Hanya akun aktif dengan
+     * Create:PenggantianGuru (piket, operator); yang lain ditolak di sini,
+     * tidak bergantung pada layar. Blok dikenali dari guru asal,
      * tanggal, dan kuncinya (PertemuanGuru::pada); blok yang sudah punya
      * pengganti atau jurnal ditolak. Pengganti harus guru aktif selain guru
      * asal yang tidak sedang mengajar di jam itu (guru blok itu sendiri,
@@ -236,10 +248,15 @@ class JurnalMengajarService
      *
      * @param  array<string, mixed>  $data
      *
+     * @throws AuthorizationException
      * @throws ValidationException
      */
     public function tunjukPengganti(User $pelaku, array $data): PenggantianGuru
     {
+        if (! $pelaku->status_aktif || ! $pelaku->can('Create:PenggantianGuru')) {
+            throw new AuthorizationException('Anda tidak boleh menunjuk guru pengganti.');
+        }
+
         /** @var array{tanggal: string, alasan: string, keterangan_alasan?: string|null} $valid */
         $valid = Validator::make($data, [
             'tanggal' => ['required', 'date_format:Y-m-d'],
@@ -329,12 +346,19 @@ class JurnalMengajarService
 
     /**
      * Membatalkan penunjukan guru pengganti selama penggantinya belum
-     * mengisi jurnal blok itu. Dicatat di log aktivitas.
+     * mengisi jurnal blok itu. Hanya akun aktif dengan
+     * Delete:PenggantianGuru; yang lain ditolak di sini. Dicatat di log
+     * aktivitas.
      *
+     * @throws AuthorizationException
      * @throws PelanggaranAturanPresensi
      */
     public function batalkanPengganti(User $pelaku, PenggantianGuru $penggantian): void
     {
+        if (! $pelaku->status_aktif || ! $pelaku->can('Delete:PenggantianGuru')) {
+            throw new AuthorizationException('Anda tidak boleh membatalkan penunjukan guru pengganti.');
+        }
+
         DB::transaction(function () use ($pelaku, $penggantian): void {
             $terkunci = PenggantianGuru::query()->with(['ptkAsal.user', 'ptkPengganti.user', 'rombel', 'kelompokMapelPilihan', 'mataPelajaran'])->lockForUpdate()->find($penggantian->getKey());
 
@@ -555,6 +579,25 @@ class JurnalMengajarService
     }
 
     /**
+     * Pesan untuk form yang versinya sudah lewat. Menyebut akun yang
+     * terakhir menyimpan (diubah_oleh: nama lengkap PTK-nya, atau nama
+     * akunnya untuk piket dan operator tanpa PTK), bukan guru jurnal itu.
+     * Kalau yang terakhir menyimpan adalah $pelaku sendiri (tab lain),
+     * pesannya tanpa nama.
+     */
+    private function pesanVersiBasi(User $pelaku, PertemuanKelas $jurnal): string
+    {
+        if ((int) $jurnal->diubah_oleh === (int) $pelaku->getKey()) {
+            return 'Jurnal sudah tersimpan. Muat ulang untuk melihat isinya.';
+        }
+
+        $pengubah = $jurnal->diubah_oleh === null ? null : User::query()->with('ptk')->find($jurnal->diubah_oleh);
+        $nama = $pengubah === null ? $jurnal->ptk->nama_lengkap : ($pengubah->ptk->nama_lengkap ?? $pengubah->name);
+
+        return "Jurnal ini baru saja disimpan oleh {$nama}. Muat ulang untuk melihat isinya.";
+    }
+
+    /**
      * Versi jurnal yang dikirim form bersama isiannya: waktu simpan
      * terakhir sampai detik. Dua simpan di detik yang sama tidak terbedakan.
      */
@@ -618,7 +661,7 @@ class JurnalMengajarService
         }
 
         if ($terkunci !== null && $versi !== self::versi($terkunci)) {
-            throw ValidationException::withMessages(['blok' => "Jurnal ini baru saja disimpan oleh {$terkunci->ptk->nama_lengkap}. Muat ulang untuk melihat isinya."]);
+            throw ValidationException::withMessages(['blok' => $this->pesanVersiBasi($pelaku, $terkunci)]);
         }
 
         $kehadiran = $terkunci === null

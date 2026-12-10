@@ -1,6 +1,7 @@
 {{--
     Kesehatan server: satu tabel, satu baris per pemeriksaan dari
-    KesehatanServer::periksa (nama, nilai, tanda Cukup/Kurang, alasan).
+    KesehatanServer::periksa (nama, nilai, tanda Cukup/Kurang/Perlu dicek,
+    alasan).
 --}}
 <x-filament-panels::page>
     <style>
@@ -29,7 +30,7 @@
                 <tr>
                     <td>{{ $satu['nama'] }}</td>
                     <td>{{ $satu['nilai'] }}</td>
-                    <td class="tanda {{ $satu['cukup'] ? 'cukup' : 'kurang' }}">{{ $satu['cukup'] ? 'Cukup' : 'Kurang' }}</td>
+                    <td class="tanda {{ $satu['cukup'] ? 'cukup' : 'kurang' }}">{{ $satu['tanda'] }}</td>
                     <td class="alasan">{{ $satu['alasan'] }}</td>
                 </tr>
             @endforeach

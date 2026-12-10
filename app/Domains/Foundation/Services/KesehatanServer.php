@@ -2,6 +2,7 @@
 
 namespace App\Domains\Foundation\Services;
 
+use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
@@ -13,8 +14,9 @@ use Illuminate\Support\Facades\Cache;
  * lewat .htaccess), bukan PHP baris perintah atau pengaturan paket di
  * hPanel.
  *
- * Setiap baris diberi tanda cukup atau kurang dengan alasannya. Batasnya
- * sama dengan docs/pemasangan-hostinger.md:
+ * Setiap baris diberi tanda dengan alasannya: Cukup atau Kurang untuk
+ * pengaturan server, Cukup atau Perlu dicek untuk catatan pekerjaan
+ * terjadwal. Batasnya sama dengan docs/pemasangan-hostinger.md:
  * - PHP 8.4 atau lebih baru;
  * - upload_max_filesize minimal 16M, post_max_size minimal 20M,
  *   memory_limit minimal 512M (atau -1), max_execution_time minimal 30
@@ -23,13 +25,20 @@ use Illuminate\Support\Facades\Cache;
  * - zona waktu aplikasi sama dengan zona waktu sekolah;
  * - schedule:run tercatat berjalan paling lama 5 menit yang lalu
  *   (catatJadwalBerjalan, dipanggil setiap kali perintah itu dimulai);
- * - batas foto PemrosesFoto sama dengan batas unggahan sementara Livewire.
+ * - batas foto PemrosesFoto sama dengan batas unggahan sementara Livewire;
+ * - penutupan jurnal terakhir yang berhasil paling lama 1 hari yang lalu
+ *   (catatPenutupanJurnal, dipanggil modul jurnal sesudah semua tanggal
+ *   tertutup tanpa galat). Selama jurnal belum berlaku
+ *   (PengaturanPresensi::jurnal_mulai_berlaku kosong) baris ini tidak
+ *   diperiksa.
  *
  * Tidak ada nilai .env, kunci, atau path server yang dikembalikan.
  */
 class KesehatanServer
 {
     public const string KUNCI_JADWAL = 'simas.kesehatan.jadwal_terakhir';
+
+    public const string KUNCI_PENUTUPAN_JURNAL = 'simas.kesehatan.penutupan_jurnal_terakhir';
 
     private const int MENIT_JADWAL_MAKS = 5;
 
@@ -38,11 +47,12 @@ class KesehatanServer
     /**
      * Pemeriksaan atas PHP yang sedang berjalan.
      *
-     * @return list<array{nama: string, nilai: string, cukup: bool, alasan: string}>
+     * @return list<array{nama: string, nilai: string, cukup: bool, tanda: string, alasan: string}>
      */
     public function periksa(): array
     {
         $tercatat = Cache::get(self::KUNCI_JADWAL);
+        $penutupan = Cache::get(self::KUNCI_PENUTUPAN_JURNAL);
         $aturan = (array) config('livewire.temporary_file_upload.rules', []);
         $batasLivewire = null;
 
@@ -65,20 +75,25 @@ class KesehatanServer
             'jadwal_terakhir' => is_int($tercatat) ? CarbonImmutable::createFromTimestamp($tercatat, date_default_timezone_get()) : null,
             'sekarang' => $this->waktuSekolah->sekarang(),
             'batas_livewire_kb' => $batasLivewire,
+            'jurnal_mulai_berlaku' => app(PengaturanPresensi::class)->jurnal_mulai_berlaku,
+            'penutupan_jurnal_terakhir' => is_int($penutupan) ? CarbonImmutable::createFromTimestamp($penutupan, date_default_timezone_get()) : null,
         ]);
     }
 
     /**
      * Menilai satu bacaan server.
      *
-     * @param  array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null}  $bacaan
-     * @return list<array{nama: string, nilai: string, cukup: bool, alasan: string}>
+     * @param  array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null}  $bacaan
+     * @return list<array{nama: string, nilai: string, cukup: bool, tanda: string, alasan: string}>
      */
     public function nilai(array $bacaan): array
     {
         $memori = (string) $bacaan['memory_limit'];
         $waktuEksekusi = (int) $bacaan['max_execution_time'];
         $jadwal = $bacaan['jadwal_terakhir'];
+        $penutupan = $bacaan['penutupan_jurnal_terakhir'];
+        $jurnalBerlaku = $bacaan['jurnal_mulai_berlaku'] !== null;
+        $penutupanCukup = ! $jurnalBerlaku || ($penutupan !== null && $penutupan->greaterThanOrEqualTo($bacaan['sekarang']->subDay()));
         $batasFotoMb = intdiv(PemrosesFoto::MAKS_BYTE, 1024 * 1024);
         $batasLivewireMb = $bacaan['batas_livewire_kb'] === null ? null : intdiv($bacaan['batas_livewire_kb'], 1024);
 
@@ -103,6 +118,17 @@ class KesehatanServer
                 $bacaan['batas_livewire_kb'] !== null && $bacaan['batas_livewire_kb'] * 1024 === PemrosesFoto::MAKS_BYTE,
                 'Batas PemrosesFoto dan unggahan sementara Livewire harus sama, supaya guru selalu melihat pesan yang sama.',
             ),
+            self::baris(
+                'Penutupan jurnal terakhir berhasil',
+                match (true) {
+                    ! $jurnalBerlaku => 'jurnal belum berlaku',
+                    $penutupan === null => 'belum pernah tercatat',
+                    default => $penutupan->setTimezone($bacaan['sekarang']->getTimezone())->format('d/m/Y H.i'),
+                },
+                $penutupanCukup,
+                'Penutupan jurnal (simas:tutup-jurnal) berjalan setiap 15 menit. Lebih dari 1 hari tanpa penutupan yang berhasil berarti ada tanggal yang gagal ditutup; lihat log aplikasi.',
+                $penutupanCukup ? 'Cukup' : 'Perlu dicek',
+            ),
         ];
     }
 
@@ -116,11 +142,23 @@ class KesehatanServer
     }
 
     /**
-     * @return array{nama: string, nilai: string, cukup: bool, alasan: string}
+     * Mencatat bahwa penutupan jurnal baru saja selesai tanpa galat di
+     * tanggal mana pun (dipanggil PenutupanJurnalService::jalankan).
      */
-    private static function baris(string $nama, string $nilai, bool $cukup, string $alasan): array
+    public function catatPenutupanJurnal(): void
     {
-        return ['nama' => $nama, 'nilai' => $nilai, 'cukup' => $cukup, 'alasan' => $alasan];
+        Cache::forever(self::KUNCI_PENUTUPAN_JURNAL, $this->waktuSekolah->sekarang()->getTimestamp());
+    }
+
+    /**
+     * Satu baris pemeriksaan; tandanya Cukup atau Kurang kalau tidak
+     * diberikan.
+     *
+     * @return array{nama: string, nilai: string, cukup: bool, tanda: string, alasan: string}
+     */
+    private static function baris(string $nama, string $nilai, bool $cukup, string $alasan, ?string $tanda = null): array
+    {
+        return ['nama' => $nama, 'nilai' => $nilai, 'cukup' => $cukup, 'tanda' => $tanda ?? ($cukup ? 'Cukup' : 'Kurang'), 'alasan' => $alasan];
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Domains\Foundation\Services;
 
 use App\Domains\Foundation\Services\KesehatanServer;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -22,16 +23,17 @@ class KesehatanServerTest extends TestCase
     public function test_server_yang_memenuhi_semua_syarat_cukup_semua(): void
     {
         $this->assertSame([
-            ['nama' => 'Versi PHP', 'nilai' => '8.4.12', 'cukup' => true, 'alasan' => 'SIMAS memerlukan PHP 8.4 atau lebih baru.'],
-            ['nama' => 'upload_max_filesize', 'nilai' => '16M', 'cukup' => true, 'alasan' => 'Minimal 16M, supaya foto 15 MB tidak dibuang PHP sebelum sampai ke SIMAS.'],
-            ['nama' => 'post_max_size', 'nilai' => '20M', 'cukup' => true, 'alasan' => 'Minimal 20M, supaya kiriman foto beserta isian form tidak ditolak.'],
-            ['nama' => 'memory_limit', 'nilai' => '512M', 'cukup' => true, 'alasan' => 'Minimal 512M, supaya foto sampai 40 megapiksel bisa dibuka GD.'],
-            ['nama' => 'max_execution_time', 'nilai' => '30 detik', 'cukup' => true, 'alasan' => 'Minimal 30 detik (atau tanpa batas), supaya pemrosesan foto dan cetak roster selesai.'],
-            ['nama' => 'Ekstensi gd', 'nilai' => 'aktif', 'cukup' => true, 'alasan' => 'Dipakai untuk mengecilkan foto bukti mengajar.'],
-            ['nama' => 'Ekstensi exif', 'nilai' => 'aktif', 'cukup' => true, 'alasan' => 'Dipakai untuk membaca arah foto dari kamera ponsel.'],
-            ['nama' => 'Zona waktu', 'nilai' => 'aplikasi Asia/Makassar, sekolah Asia/Makassar', 'cukup' => true, 'alasan' => 'Zona waktu aplikasi harus sama dengan zona waktu sekolah di Pengaturan Sekolah.'],
-            ['nama' => 'Penjadwal (schedule:run)', 'nilai' => 'terakhir berjalan 07/12/2026 07.08', 'cukup' => true, 'alasan' => 'Cron menjalankan schedule:run setiap menit. Lebih dari 5 menit tanpa catatan berarti cron tidak berjalan.'],
-            ['nama' => 'Batas foto', 'nilai' => '15 MB (unggahan sementara Livewire 15 MB)', 'cukup' => true, 'alasan' => 'Batas PemrosesFoto dan unggahan sementara Livewire harus sama, supaya guru selalu melihat pesan yang sama.'],
+            ['nama' => 'Versi PHP', 'nilai' => '8.4.12', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'SIMAS memerlukan PHP 8.4 atau lebih baru.'],
+            ['nama' => 'upload_max_filesize', 'nilai' => '16M', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Minimal 16M, supaya foto 15 MB tidak dibuang PHP sebelum sampai ke SIMAS.'],
+            ['nama' => 'post_max_size', 'nilai' => '20M', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Minimal 20M, supaya kiriman foto beserta isian form tidak ditolak.'],
+            ['nama' => 'memory_limit', 'nilai' => '512M', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Minimal 512M, supaya foto sampai 40 megapiksel bisa dibuka GD.'],
+            ['nama' => 'max_execution_time', 'nilai' => '30 detik', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Minimal 30 detik (atau tanpa batas), supaya pemrosesan foto dan cetak roster selesai.'],
+            ['nama' => 'Ekstensi gd', 'nilai' => 'aktif', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Dipakai untuk mengecilkan foto bukti mengajar.'],
+            ['nama' => 'Ekstensi exif', 'nilai' => 'aktif', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Dipakai untuk membaca arah foto dari kamera ponsel.'],
+            ['nama' => 'Zona waktu', 'nilai' => 'aplikasi Asia/Makassar, sekolah Asia/Makassar', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Zona waktu aplikasi harus sama dengan zona waktu sekolah di Pengaturan Sekolah.'],
+            ['nama' => 'Penjadwal (schedule:run)', 'nilai' => 'terakhir berjalan 07/12/2026 07.08', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Cron menjalankan schedule:run setiap menit. Lebih dari 5 menit tanpa catatan berarti cron tidak berjalan.'],
+            ['nama' => 'Batas foto', 'nilai' => '15 MB (unggahan sementara Livewire 15 MB)', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Batas PemrosesFoto dan unggahan sementara Livewire harus sama, supaya guru selalu melihat pesan yang sama.'],
+            ['nama' => 'Penutupan jurnal terakhir berhasil', 'nilai' => '07/12/2026 00.15', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Penutupan jurnal (simas:tutup-jurnal) berjalan setiap 15 menit. Lebih dari 1 hari tanpa penutupan yang berhasil berarti ada tanggal yang gagal ditutup; lihat log aplikasi.'],
         ], $this->service()->nilai($this->bacaan()));
     }
 
@@ -48,20 +50,45 @@ class KesehatanServerTest extends TestCase
             'zona_aplikasi' => 'UTC',
             'jadwal_terakhir' => CarbonImmutable::parse('2026-12-07 07:04:59', 'Asia/Makassar'),
             'batas_livewire_kb' => 12288,
+            'penutupan_jurnal_terakhir' => CarbonImmutable::parse('2026-12-06 07:09:59', 'Asia/Makassar'),
         ]));
 
         $this->assertSame([
-            ['Versi PHP', '8.2.28', false],
-            ['upload_max_filesize', '2M', false],
-            ['post_max_size', '8M', false],
-            ['memory_limit', '128M', false],
-            ['max_execution_time', '10 detik', false],
-            ['Ekstensi gd', 'tidak aktif', false],
-            ['Ekstensi exif', 'tidak aktif', false],
-            ['Zona waktu', 'aplikasi UTC, sekolah Asia/Makassar', false],
-            ['Penjadwal (schedule:run)', 'terakhir berjalan 07/12/2026 07.04', false],
-            ['Batas foto', '15 MB (unggahan sementara Livewire 12 MB)', false],
-        ], array_map(fn (array $baris): array => [$baris['nama'], $baris['nilai'], $baris['cukup']], $hasil));
+            ['Versi PHP', '8.2.28', false, 'Kurang'],
+            ['upload_max_filesize', '2M', false, 'Kurang'],
+            ['post_max_size', '8M', false, 'Kurang'],
+            ['memory_limit', '128M', false, 'Kurang'],
+            ['max_execution_time', '10 detik', false, 'Kurang'],
+            ['Ekstensi gd', 'tidak aktif', false, 'Kurang'],
+            ['Ekstensi exif', 'tidak aktif', false, 'Kurang'],
+            ['Zona waktu', 'aplikasi UTC, sekolah Asia/Makassar', false, 'Kurang'],
+            ['Penjadwal (schedule:run)', 'terakhir berjalan 07/12/2026 07.04', false, 'Kurang'],
+            ['Batas foto', '15 MB (unggahan sementara Livewire 12 MB)', false, 'Kurang'],
+            ['Penutupan jurnal terakhir berhasil', '06/12/2026 07.09', false, 'Perlu dicek'],
+        ], array_map(fn (array $baris): array => [$baris['nama'], $baris['nilai'], $baris['cukup'], $baris['tanda']], $hasil));
+    }
+
+    public function test_penutupan_jurnal_tepat_1_hari_cukup_belum_tercatat_perlu_dicek_dan_belum_berlaku_tidak_diperiksa(): void
+    {
+        $penutupan = fn (array $ubah): array => array_values(array_intersect_key($this->service()->nilai($this->bacaan($ubah))[10], ['nilai' => 0, 'cukup' => 0, 'tanda' => 0]));
+
+        $this->assertSame(['06/12/2026 07.10', true, 'Cukup'], $penutupan(['penutupan_jurnal_terakhir' => CarbonImmutable::parse('2026-12-06 07:10:00', 'Asia/Makassar')]));
+        $this->assertSame(['belum pernah tercatat', false, 'Perlu dicek'], $penutupan(['penutupan_jurnal_terakhir' => null]));
+        $this->assertSame(['jurnal belum berlaku', true, 'Cukup'], $penutupan(['penutupan_jurnal_terakhir' => null, 'jurnal_mulai_berlaku' => null]));
+    }
+
+    public function test_penutupan_jurnal_yang_berhasil_tercatat_untuk_halaman(): void
+    {
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->jurnal_mulai_berlaku = '2026-12-01';
+        $pengaturan->save();
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 00:15:00', (string) config('app.timezone')));
+        $this->assertSame('belum pernah tercatat', $this->baris('Penutupan jurnal terakhir berhasil')['nilai']);
+
+        $this->service()->catatPenutupanJurnal();
+        $this->travel(3)->hours();
+
+        $this->assertSame(['07/12/2026 00.15', 'Cukup'], array_values(array_intersect_key($this->baris('Penutupan jurnal terakhir berhasil'), ['nilai' => 0, 'tanda' => 0])));
     }
 
     public function test_batas_tepat_dan_tanpa_batas_cukup(): void
@@ -104,7 +131,7 @@ class KesehatanServerTest extends TestCase
     {
         $hasil = $this->service()->periksa();
 
-        $this->assertCount(10, $hasil);
+        $this->assertCount(11, $hasil);
         $this->assertSame(PHP_VERSION, $hasil[0]['nilai']);
         $this->assertSame((string) ini_get('upload_max_filesize'), $hasil[1]['nilai']);
         $this->assertSame('15 MB (unggahan sementara Livewire 15 MB)', $hasil[9]['nilai']);
@@ -120,7 +147,7 @@ class KesehatanServerTest extends TestCase
     }
 
     /**
-     * @return array{nama: string, nilai: string, cukup: bool, alasan: string}
+     * @return array{nama: string, nilai: string, cukup: bool, tanda: string, alasan: string}
      */
     private function baris(string $nama): array
     {
@@ -137,11 +164,11 @@ class KesehatanServerTest extends TestCase
      * Bacaan server yang memenuhi semua syarat, kecuali $ubah.
      *
      * @param  array<string, mixed>  $ubah
-     * @return array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null}
+     * @return array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null}
      */
     private function bacaan(array $ubah = []): array
     {
-        /** @var array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null} */
+        /** @var array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null} */
         return [
             'versi_php' => '8.4.12',
             'upload_max_filesize' => '16M',
@@ -155,6 +182,8 @@ class KesehatanServerTest extends TestCase
             'jadwal_terakhir' => CarbonImmutable::parse('2026-12-07 07:08:00', 'Asia/Makassar'),
             'sekarang' => CarbonImmutable::parse('2026-12-07 07:10:00', 'Asia/Makassar'),
             'batas_livewire_kb' => 15360,
+            'jurnal_mulai_berlaku' => '2026-12-01',
+            'penutupan_jurnal_terakhir' => CarbonImmutable::parse('2026-12-07 00:15:00', 'Asia/Makassar'),
             ...$ubah,
         ];
     }

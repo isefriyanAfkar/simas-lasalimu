@@ -286,6 +286,18 @@ class JurnalMengajarServiceTest extends TestCase
         $this->assertPelanggaranAkademik('Kelompok PJOK 2 sudah dipakai oleh 1 jurnal mengajar dan tidak bisa dihapus.', fn () => app(KelompokMapelPilihanService::class)->hapus($this->operator, $pjok2));
     }
 
+    public function test_form_basi_menyebut_pengubah_terakhir_dan_pesan_sendiri_kalau_itu_dirinya(): void
+    {
+        $this->isi($this->darto, 1);
+        $this->assertValidationError('blok', 'Jurnal sudah tersimpan. Muat ulang untuk melihat isinya.', fn () => $this->isi($this->darto, 1, ['versi' => null]));
+
+        $this->travel(1)->minutes();
+        PertemuanKelas::query()->update(['diubah_oleh' => $this->operator->id, 'updated_at' => now()]);
+
+        $this->assertValidationError('blok', "Jurnal ini baru saja disimpan oleh {$this->operator->name}. Muat ulang untuk melihat isinya.", fn () => $this->isi($this->hafida, 1, ['versi' => null]));
+        $this->assertValidationError('blok', "Jurnal ini baru saja disimpan oleh {$this->operator->name}. Muat ulang untuk melihat isinya.", fn () => $this->isi($this->darto, 1, ['versi' => null]));
+    }
+
     public function test_simpan_dari_form_basi_ditolak_dengan_nama_pengisinya(): void
     {
         $this->assertValidationError('blok', 'Jurnal ini baru saja disimpan oleh Darto. Muat ulang untuk melihat isinya.', function (): void {

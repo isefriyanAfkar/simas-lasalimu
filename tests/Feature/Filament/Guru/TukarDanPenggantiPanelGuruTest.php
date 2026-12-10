@@ -108,6 +108,23 @@ class TukarDanPenggantiPanelGuruTest extends TestCase
             ->assertSeeText('Di luar jadwal');
     }
 
+    public function test_mode_tukar_yang_dikirim_sesudah_tanggal_berganti_ditolak(): void
+    {
+        $this->actingAs($this->hafida->user);
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 23:58:00', 'Asia/Jakarta'));
+        $halaman = Livewire::withQueryParams(['tukar' => 'r'.$this->xb->id.'-m'.$this->mtk->id, 'dari' => 6, 'sampai' => 6, 'asli' => '2026-12-07|'.$this->blokContoh($this->hafida, 3)->kunci()])
+            ->test(IsiJurnal::class)
+            ->set('materi', 'Persamaan kuadrat')
+            ->upload('foto', [$this->fotoContoh()]);
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 11:00:00', 'Asia/Jakarta'));
+
+        $halaman->call('simpan')
+            ->assertHasErrors(['tanggal' => 'Hari sudah berganti sejak halaman ini dibuka. Muat ulang halaman, lalu pilih jamnya lagi.'])
+            ->assertSeeText('Hari sudah berganti sejak halaman ini dibuka.');
+
+        $this->assertSame(0, PertemuanKelas::query()->count());
+    }
+
     public function test_galat_service_tukar_tampil_di_halaman(): void
     {
         $this->actingAs($this->hafida->user);

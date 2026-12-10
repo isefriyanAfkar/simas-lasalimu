@@ -197,6 +197,13 @@ composer audit --no-interaction
   keluarannya terlalu panjang, alihkan **seluruhnya** ke file
   (`> file 2>&1`), lalu baca bagian akhir file itu. Verifikasi yang
   keluarannya dipotong tidak sah dan harus diulang.
+- **Jangan mengubah file apa pun selama pemeriksaan sedang berjalan**,
+  termasuk file tugas berikutnya, test, dokumentasi, dan skill ini. Hasil
+  pemeriksaan hanya sah untuk isi folder kerja saat pemeriksaan dimulai;
+  file yang berubah di tengah lari membuat hasilnya tidak mencerminkan isi
+  commit. Selama menunggu, yang boleh hanya membaca. Kalau aturan ini
+  terlanggar, hentikan lari itu dan ulangi pemeriksaan dari awal sesudah
+  perubahan terakhir.
 - Laporkan baris ringkasan asli dari setiap perintah.
 - Baca keluaran setiap perintah. Kalau ada kegagalan, perbaiki penyebabnya,
   jangan menyembunyikannya (tanpa baseline atau `@phpstan-ignore`).

@@ -74,6 +74,7 @@ class RekapPresensiKelasTest extends TestCase
     {
         $this->pukul('10:50');
         app(JurnalMengajarService::class)->tukar($this->hafida->user, [
+            'tanggal' => '2026-12-07',
             'sasaran' => 'r'.$this->xb->id.'-m'.$this->mtk->id,
             'jam_mulai_ke' => 6,
             'jam_selesai_ke' => 6,

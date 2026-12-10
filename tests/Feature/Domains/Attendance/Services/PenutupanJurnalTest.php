@@ -13,7 +13,9 @@ use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\BlokPertemuan;
 use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Domains\Attendance\Services\PenutupanJurnalService;
+use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Attendance\Services\PresensiGerbangService;
+use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
@@ -22,7 +24,10 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
+use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
 use Tests\TestCase;
@@ -101,6 +106,27 @@ class PenutupanJurnalTest extends TestCase
         $this->assertSame([true, false, false], array_column($hasil, 'ada_pelajaran'));
     }
 
+    public function test_galat_di_satu_tanggal_dicatat_di_log_dan_tanggal_lain_tetap_ditutup(): void
+    {
+        $asli = app(PertemuanGuru::class);
+        $this->instance(PertemuanGuru::class, Mockery::mock(PertemuanGuru::class)->makePartial()
+            ->shouldReceive('blokTerjadwal')
+            ->andReturnUsing(fn (string $tanggal): array => $tanggal === '2026-12-08' ? throw new RuntimeException('Galat uji.') : $asli->blokTerjadwal($tanggal))
+            ->getMock());
+        Log::spy();
+
+        $this->assertSame(['2026-12-07', '2026-12-09'], array_column($this->tutup('2026-12-10 06:00:00'), 'tanggal'));
+
+        $this->assertSame(['2026-12-07', '2026-12-09'], PenutupanJurnal::query()->orderBy('tanggal')->get()->map(fn (PenutupanJurnal $baris): string => $baris->tanggal->toDateString())->all());
+        Log::shouldHaveReceived('error')->once()->withArgs(fn (string $pesan, array $konteks): bool => $pesan === 'Penutupan jurnal tanggal 2026-12-08 gagal.'
+            && $konteks['exception'] instanceof RuntimeException && $konteks['exception']->getMessage() === 'Galat uji.');
+        $this->assertSame('belum pernah tercatat', $this->barisPenutupanDiKesehatanServer());
+
+        $this->instance(PertemuanGuru::class, $asli);
+        $this->assertSame(['2026-12-08'], array_column($this->tutup('2026-12-10 06:15:00'), 'tanggal'));
+        $this->assertSame('10/12/2026 06.15', $this->barisPenutupanDiKesehatanServer());
+    }
+
     public function test_dijalankan_dua_kali_tetap_satu_baris(): void
     {
         $this->tutup('2026-12-08 00:10:00');
@@ -122,6 +148,7 @@ class PenutupanJurnalTest extends TestCase
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-07 10:50:00', 'Asia/Jakarta'));
         app(JurnalMengajarService::class)->tukar($this->hafida->user, [
+            'tanggal' => '2026-12-07',
             'sasaran' => 'r'.$this->xb->id.'-m'.$this->mtk->id,
             'jam_mulai_ke' => 6,
             'jam_selesai_ke' => 6,
@@ -281,6 +308,20 @@ class PenutupanJurnalTest extends TestCase
         $this->travelTo(CarbonImmutable::parse($waktu, 'Asia/Jakarta'));
 
         return app(PenutupanJurnalService::class)->jalankan();
+    }
+
+    /**
+     * Nilai baris "Penutupan jurnal terakhir berhasil" di Kesehatan Server.
+     */
+    private function barisPenutupanDiKesehatanServer(): string
+    {
+        foreach (app(KesehatanServer::class)->periksa() as $baris) {
+            if ($baris['nama'] === 'Penutupan jurnal terakhir berhasil') {
+                return $baris['nilai'];
+            }
+        }
+
+        $this->fail('Baris penutupan jurnal tidak ada di Kesehatan Server.');
     }
 
     private function jurnalMulaiBerlaku(?string $tanggal): void

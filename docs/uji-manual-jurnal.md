@@ -85,6 +85,7 @@ halaman aman.
 | 26 | Arahkan ke QR kartu siswa rombel lain | Notifikasi merah "Kartu &lt;nama&gt; bukan untuk peserta pertemuan ini."; isian tidak berubah |
 | 27 | Arahkan ke QR kartu guru, kartu yang sudah dinonaktifkan, atau QR yang bukan kartu | "Ini kartu guru atau staf, bukan kartu siswa.", "Kartu ini sudah nonaktif.", atau "Kartu tidak dikenali." |
 | 28 | Matikan jaringan, arahkan ke QR kartu peserta lain | Pesan "Kartu belum terkirim. Periksa sambungan internet, lalu pindai lagi." di bagian kamera |
+| 28a | Sesudah langkah 28, tekan **Matikan kamera** (atau pilih Tidak terlaksana) | Pesan "Kartu belum terkirim…" hilang bersama kamera, dan tidak muncul lagi saat kamera dinyalakan kembali |
 | 29 | Pilih **Tidak terlaksana**; atau pindah ke aplikasi lain; atau tekan ← Hari ini | Kamera mati (lampu kamera padam) |
 | 30 | Tolak izin kamera di browser, tekan Nyalakan kamera | "Izin kamera ditolak. … lalu tekan Nyalakan kamera lagi. Kehadiran tetap bisa diubah lewat daftar siswa." |
 | 31 | Buka kios presensi di perangkat yang sama sesudah memakai kamera di Isi jurnal | Pilihan kamera kios (nyala/mati) tidak berubah oleh Isi jurnal |
@@ -105,4 +106,24 @@ langkah 12, 14–16, 19–21 (Kirim ulang tanpa foto ditolak, lalu dengan foto
 tersimpan), 17 (draf versi lama dipasang langsung di localStorage),
 pembersihan draf berumur lebih dari 3 hari, 24–26, 28–30, dan 31 (kunci
 localStorage `kios-kamera` tetap kosong). Langkah 13, 18, 22, 23, dan 27
-hanya diuji manual.
+hanya diuji manual. Langkah 28a ditambahkan sesudah lari headless itu dan
+belum diuji ulang di Edge headless.
+
+Uji Edge headless berikutnya memakai database tersendiri yang namanya
+berakhiran `_test` (misalnya `simas_lasalimu_browser_test`), bukan
+database milik proses paratest (`simas_lasalimu_test_test_<n>`), supaya
+lari paratest tidak menghapus data uji browser dan sebaliknya.
+
+## Batasan yang diketahui
+
+- **Baris jurnal ganda kalau roster berubah di hari yang sama.** Roster
+  baru boleh berlaku hari ini selama jam pelajaran pertama belum dimulai,
+  sedangkan jurnal "tidak terlaksana" sudah bisa disimpan sejak pagi.
+  Kalau guru menyimpan "tidak terlaksana" lalu roster hari itu diterbitkan
+  ulang sehingga blok itu bergeser jam ke-nya (misalnya dari jam ke-3
+  menjadi jam ke-4), jurnal lama tetap tersimpan di jam ke-3, dan
+  penutupan malamnya menambah jurnal "tidak terisi" untuk blok jam ke-4.
+  Rekap jam tidak terisi guru itu bertambah satu. Jendelanya sempit
+  (sebelum jam pertama, di hari roster diterbitkan) dan belum diperbaiki.
+  Kalau terjadi, piket mengisi alasan jam tidak terisi itu (misalnya
+  "lainnya: roster berubah") supaya terbaca di rekap.

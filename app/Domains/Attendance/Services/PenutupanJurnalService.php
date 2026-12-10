@@ -14,11 +14,14 @@ use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PenutupanJurnal;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Penutupan jurnal mengajar (simas:tutup-jurnal, setiap 15 menit).
@@ -56,20 +59,31 @@ use Illuminate\Support\Facades\DB;
  * izin juga (sesuaikanDenganGerbang, dipanggil PresensiGerbangService).
  *
  * Jadwal dan presensi gerbang dibaca tanpa kunci; baris kehadiran_kelas
- * yang diubah dikunci. Modul ini tidak mengambil kunci identitas dan tidak
- * menulis presensi_harian.
+ * yang diubah dikunci. Daftar jurnal tanggal itu dibaca dengan kunci
+ * bersama, supaya jurnal yang disimpan guru di sesi lain sesudah snapshot
+ * transaksi ini terbentuk tetap ikut ditetapkan. Di MariaDB dengan
+ * innodb_snapshot_isolation menyala, pembacaan itu ditolak (galat 1020)
+ * dan transaksinya diulang dari awal (ATTEMPTS). Modul ini tidak mengambil
+ * kunci identitas dan tidak menulis presensi_harian.
  */
 class PenutupanJurnalService
 {
+    private const int ATTEMPTS = 3;
+
     public function __construct(
         private WaktuSekolah $waktuSekolah,
         private PertemuanGuru $pertemuanGuru,
         private PresensiGerbang $presensiGerbang,
+        private KesehatanServer $kesehatanServer,
     ) {}
 
     /**
      * Menutup setiap tanggal yang sudah waktunya; mengembalikan yang
-     * ditutup, urut dari yang terlama.
+     * ditutup, urut dari yang terlama. Galat di satu tanggal dicatat di log
+     * aplikasi dan transaksinya dibatalkan; tanggal lain tetap diproses, dan
+     * tanggal yang gagal dicoba lagi di jalan berikutnya. Kalau tidak ada
+     * tanggal yang gagal, waktunya dicatat untuk Kesehatan Server
+     * (KesehatanServer::catatPenutupanJurnal).
      *
      * @return list<array{tanggal: string, ada_pelajaran: bool, tidak_terisi: int, alpa: int, bolos: int}>
      */
@@ -88,6 +102,7 @@ class PenutupanJurnalService
             ->map(fn (PenutupanJurnal $baris): string => $baris->tanggal->toDateString())
             ->flip();
         $hasil = [];
+        $adaGalat = false;
 
         for ($tanggal = CarbonImmutable::parse($mulaiBerlaku); $tanggal->toDateString() < $hariIni; $tanggal = $tanggal->addDay()) {
             $hari = $tanggal->toDateString();
@@ -96,11 +111,22 @@ class PenutupanJurnalService
                 continue;
             }
 
-            $tertutup = $this->tutup($hari);
+            try {
+                $tertutup = $this->tutup($hari);
+            } catch (Throwable $galat) {
+                Log::error("Penutupan jurnal tanggal {$hari} gagal.", ['exception' => $galat]);
+                $adaGalat = true;
+
+                continue;
+            }
 
             if ($tertutup !== null) {
                 $hasil[] = $tertutup;
             }
+        }
+
+        if (! $adaGalat) {
+            $this->kesehatanServer->catatPenutupanJurnal();
         }
 
         return $hasil;
@@ -261,7 +287,7 @@ class PenutupanJurnalService
                 }
             }
 
-            $jumlah = $this->tetapkanAlpaBolos($tanggal, PertemuanKelas::query()->where('tanggal', $tanggal)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all());
+            $jumlah = $this->tetapkanAlpaBolos($tanggal, PertemuanKelas::query()->where('tanggal', $tanggal)->sharedLock()->pluck('id')->map(fn (mixed $id): int => (int) $id)->all());
 
             PenutupanJurnal::query()->where('tanggal', $tanggal)->update([
                 'ada_pelajaran' => $blok !== [],
@@ -271,7 +297,7 @@ class PenutupanJurnalService
             ]);
 
             return ['tanggal' => $tanggal, 'ada_pelajaran' => $blok !== [], 'tidak_terisi' => $tidakTerisi, 'alpa' => $jumlah['alpa'], 'bolos' => $jumlah['bolos']];
-        });
+        }, self::ATTEMPTS);
     }
 
     /**

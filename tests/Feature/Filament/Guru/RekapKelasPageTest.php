@@ -137,13 +137,34 @@ class RekapKelasPageTest extends TestCase
         $this->actingAs($this->hafida->user);
 
         Livewire::test(RekapKelas::class)
-            ->set('dari', '2026-07-13')
+            ->set('isianDari', '2026-07-13')
+            ->call('terapkan')
             ->assertSeeText('Daftar rinci paling panjang 62 hari. Persempit rentang tanggalnya.')
             ->assertViewHas('pertemuan', null)
             ->assertViewHas('perSiswa', fn (?array $baris): bool => $baris !== null && count($baris) === 3)
-            ->set('sampai', '2027-01-20')
+            ->set('isianSampai', '2027-01-20')
+            ->call('terapkan')
             ->assertSeeText('Ringkasan paling panjang 186 hari (satu semester). Persempit rentang tanggalnya.')
             ->assertViewHas('perSiswa', null);
+    }
+
+    public function test_tanggal_baru_berlaku_sesudah_tombol_terapkan(): void
+    {
+        $this->actingAs($this->hafida->user);
+
+        Livewire::test(RekapKelas::class)
+            ->assertSet('isianDari', '2026-12-01')
+            ->assertSet('isianSampai', '2026-12-08')
+            ->assertSeeHtml('wire:click="terapkan"')
+            ->assertDontSeeHtml('wire:model.live="dari"')
+            ->set('isianDari', '2026-12-08')
+            ->set('isianSampai', '2026-12-08')
+            ->assertSet('dari', '2026-12-01')
+            ->assertViewHas('pertemuan', fn (?array $baris): bool => $baris !== null && count($baris) === 2)
+            ->call('terapkan')
+            ->assertSet('dari', '2026-12-08')
+            ->assertSet('sampai', '2026-12-08')
+            ->assertViewHas('pertemuan', []);
     }
 
     public function test_halaman_tidak_dibuatkan_izin_shield(): void

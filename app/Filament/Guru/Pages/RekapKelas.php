@@ -64,6 +64,15 @@ class RekapKelas extends Page
     #[Url]
     public string $sampai = '';
 
+    /**
+     * Isian tanggal di layar. Rentang $dari dan $sampai (yang dibaca rekap)
+     * baru berubah saat tombol Terapkan ditekan, supaya memilih tanggal
+     * tidak menghitung ulang rekap di setiap ketukan.
+     */
+    public string $isianDari = '';
+
+    public string $isianSampai = '';
+
     public static function getRoutePath(Panel $panel): string
     {
         return '/rekap';
@@ -96,6 +105,18 @@ class RekapKelas extends Page
         if ($this->rombel === '') {
             $this->rombel = array_key_first($this->pilihanRombel()) ?? '';
         }
+
+        $this->isianDari = $this->dari;
+        $this->isianSampai = $this->sampai;
+    }
+
+    /**
+     * Memakai isian tanggal sebagai rentang rekap.
+     */
+    public function terapkan(): void
+    {
+        $this->dari = $this->isianDari;
+        $this->sampai = $this->isianSampai;
     }
 
     /**

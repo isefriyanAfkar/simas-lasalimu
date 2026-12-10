@@ -500,11 +500,6 @@ class PresensiGerbangService
     }
 
     /**
-     * A time from the correction form (HH:MM), or null when emptied. The
-     * form shows the stored time without seconds, so a time given back with
-     * the same minute keeps the stored one with its seconds.
-     */
-    /**
      * Pesan kalau jam masuk untuk tanggal hari ini lebih lambat dari jam
      * sekolah saat dicatat (menit yang sama masih boleh), atau null.
      */
@@ -519,6 +514,11 @@ class PresensiGerbangService
         return 'Jam masuk hari ini paling lambat '.$sekarang->format('H:i').', jam saat dicatat.';
     }
 
+    /**
+     * Jam dari form koreksi (JJ:MM), atau null kalau dikosongkan. Form
+     * menampilkan jam tersimpan tanpa detik, jadi jam yang dikirim kembali
+     * dengan menit yang sama mempertahankan jam tersimpan beserta detiknya.
+     */
     private static function jamKoreksi(mixed $isian, ?string $tersimpan): ?string
     {
         if (blank($isian)) {
