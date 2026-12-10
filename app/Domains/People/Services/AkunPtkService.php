@@ -29,7 +29,9 @@ class AkunPtkService
 
     /**
      * Akun yang akan diberi kartu untuk pilihan ini, akun yang dilewati
-     * beserta alasannya, dan jumlah akun yang sudah pernah masuk. Urut nama.
+     * beserta alasannya, jumlah akun yang sudah aktif dipakai (pernah masuk
+     * dan tidak sedang memakai kartu), dan tanggal cetak kartu yang masih
+     * berlaku. Urut nama.
      *
      * @param  list<int>  $ptkIds  dipakai hanya untuk pilihan PerOrang
      */
@@ -38,6 +40,7 @@ class AkunPtkService
         $akun = [];
         $dilewati = [];
         $sudahPernahMasuk = 0;
+        $kartuMasihBerlaku = [];
 
         foreach ($this->ptkAktif($pilihan, $ptkIds) as $ptk) {
             $user = $ptk->user;
@@ -56,18 +59,22 @@ class AkunPtkService
             }
 
             $akun[] = $user;
+            $tanggalCetak = $this->userService->tanggalCetakKartuMasihBerlaku($user);
 
-            if ($user->terakhir_masuk_pada !== null) {
+            if ($tanggalCetak !== null) {
+                $kartuMasihBerlaku[] = $tanggalCetak;
+            } elseif ($user->terakhir_masuk_pada !== null && ! $user->harus_ganti_kata_sandi) {
                 $sudahPernahMasuk++;
             }
         }
 
-        return new RencanaKartuAkun($akun, $dilewati, $sudahPernahMasuk);
+        return new RencanaKartuAkun($akun, $dilewati, $sudahPernahMasuk, $kartuMasihBerlaku);
     }
 
     /**
      * Mencetak kartu untuk akun di rencana pilihan ini. Pelaku wajib memegang
-     * izin AturUlangMassal:User.
+     * izin AturUlangMassal:User. Untuk pilihan "yang belum pernah masuk",
+     * syarat itu diperiksa ulang pada baris yang dikunci.
      *
      * @param  list<int>  $ptkIds  dipakai hanya untuk pilihan PerOrang
      *
@@ -84,7 +91,7 @@ class AkunPtkService
         return $this->kartuAkunService->cetakBanyak($pelaku, $rencana->akun, $kertas, [
             'pilihan' => $pilihan->label(),
             'dilewati' => count($rencana->dilewati),
-        ]);
+        ], $pilihan === PilihanAkunPtk::BelumPernahMasuk);
     }
 
     /**

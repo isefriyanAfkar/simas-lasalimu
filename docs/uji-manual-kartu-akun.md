@@ -48,3 +48,18 @@ bisa dipindai HP. Jalankan daftar ini setiap kali templat
 11. Masuk dengan kata sandi dari kartu sesudah lewat 7 hari (atau ubah jam
     server uji): ditolak dengan pesan "Kata sandi sementara sudah tidak
     berlaku. Minta operator membuat kartu akun baru."
+12. Masuk dengan kartu sambil mencentang **Ingat saya**, lalu jangan buat
+    kata sandi. Sesudah lewat 7 hari, buka panel lagi: Anda dibawa ke
+    halaman masuk, tidak ke Buat kata sandi.
+13. Cetak kartu untuk guru yang kartunya belum dipakai. Dialog menyebut
+    "1 akun punya kartu yang masih berlaku (dicetak …). Kartu itu tidak bisa
+    dipakai lagi."
+
+## Catatan data
+
+`terakhir_masuk_pada` baru diisi sejak kolom itu ada, dan masuk dengan
+kartu baru dihitung saat pemiliknya membuat kata sandi sendiri. Akun hasil
+migrasi data lama nanti mulai dengan `terakhir_masuk_pada` kosong, sehingga
+ikut pilihan "Yang belum pernah masuk". Itu memang yang diinginkan: semua
+guru dan staf dari data lama menerima kartu pertama mereka lewat pilihan
+bawaan.

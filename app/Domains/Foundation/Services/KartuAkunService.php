@@ -45,7 +45,8 @@ class KartuAkunService
      * Kartu banyak akun sekaligus. Pelaku wajib memegang izin
      * AturUlangMassal:User. Selain log per akun dari UserService, dicatat
      * satu log "Kartu akun dicetak" berisi ringkasan pilihan, jumlah akun,
-     * dan kertas.
+     * dan kertas. Dengan $hanyaBelumPernahMasuk, akun yang ternyata sudah
+     * masuk sesudah daftarnya disusun membatalkan seluruh cetak.
      *
      * @param  list<User>  $akun
      * @param  array<string, int|string>  $ringkasan
@@ -53,7 +54,7 @@ class KartuAkunService
      * @throws AuthorizationException
      * @throws PelanggaranAturanPengguna kalau daftar akun kosong atau salah satu akun tidak bisa diberi kartu
      */
-    public function cetakBanyak(User $pelaku, array $akun, KertasKartuAkun $kertas, array $ringkasan): string
+    public function cetakBanyak(User $pelaku, array $akun, KertasKartuAkun $kertas, array $ringkasan, bool $hanyaBelumPernahMasuk = false): string
     {
         if (! $pelaku->can('AturUlangMassal:User')) {
             throw new AuthorizationException('Anda tidak boleh mencetak kartu akun massal.');
@@ -63,8 +64,8 @@ class KartuAkunService
             throw new PelanggaranAturanPengguna('Tidak ada akun yang bisa diberi kartu.');
         }
 
-        return DB::transaction(function () use ($pelaku, $akun, $kertas, $ringkasan): string {
-            $kartu = array_map(fn (User $user): KartuAkun => $this->userService->buatKataSandiSementara($pelaku, $user), $akun);
+        return DB::transaction(function () use ($pelaku, $akun, $kertas, $ringkasan, $hanyaBelumPernahMasuk): string {
+            $kartu = $this->userService->buatKataSandiSementaraBanyak($pelaku, $akun, $hanyaBelumPernahMasuk);
             $pdf = $this->pdfKartuAkun->buat($kartu, $kertas);
 
             activity('pengguna')

@@ -5,6 +5,8 @@ namespace Tests\Feature\Domains\People\Services;
 use App\Domains\Foundation\Enums\KertasKartuAkun;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\KartuAkunService;
+use App\Domains\Foundation\Services\UserService;
 use App\Domains\People\Enums\PilihanAkunPtk;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
@@ -15,6 +17,7 @@ use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Mockery;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
@@ -88,6 +91,44 @@ class AkunPtkServiceTest extends TestCase
         $this->assertSame('1 akun sudah aktif dipakai. Pemiliknya akan keluar dari semua perangkat dan tidak bisa masuk sampai menerima kartu baru.', $rencana->peringatan());
     }
 
+    /**
+     * Akun yang masih punya kartu berlaku disebut terpisah beserta tanggal
+     * cetaknya, dan tidak dihitung "sudah aktif dipakai" (kata sandinya
+     * sudah diganti kartu itu).
+     */
+    public function test_akun_dengan_kartu_yang_masih_berlaku_disebut_terpisah(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 13:00:00', config('app.timezone')));
+        app(UserService::class)->buatKataSandiSementara($this->operator, $this->ptk['ani']->user);
+        $this->travelTo(CarbonImmutable::parse('2026-12-09 08:00:00', config('app.timezone')));
+        app(UserService::class)->buatKataSandiSementara($this->operator, $this->ptk['budi']->user);
+        $this->travelTo(CarbonImmutable::parse('2026-12-10 10:00:00', config('app.timezone')));
+
+        $bawaan = $this->service()->rencana($this->operator, PilihanAkunPtk::BelumPernahMasuk);
+        $this->assertSame('1 akun punya kartu yang masih berlaku (dicetak 8 Desember). Kartu itu tidak bisa dipakai lagi.', $bawaan->peringatanKartuMasihBerlaku());
+
+        $semua = $this->service()->rencana($this->operator, PilihanAkunPtk::Semua);
+        $this->assertSame(['ani', 'budi', 'fani'], $this->username($semua));
+        $this->assertSame(0, $semua->sudahPernahMasuk);
+        $this->assertNull($semua->peringatan());
+        $this->assertSame('2 akun punya kartu yang masih berlaku (dicetak 8 Desember dan 9 Desember). Kartu itu tidak bisa dipakai lagi.', $semua->peringatanKartuMasihBerlaku());
+    }
+
+    public function test_tanpa_kartu_yang_masih_berlaku_tanpa_peringatan_kartu(): void
+    {
+        $this->assertNull($this->service()->rencana($this->operator, PilihanAkunPtk::Semua)->peringatanKartuMasihBerlaku());
+    }
+
+    /**
+     * Pilihan "yang belum pernah masuk" diperiksa ulang di KartuAkunService
+     * pada baris yang dikunci; pilihan lain tidak.
+     */
+    public function test_cetak_meneruskan_syarat_belum_pernah_masuk(): void
+    {
+        $this->assertSyaratDiteruskan(PilihanAkunPtk::BelumPernahMasuk, true);
+        $this->assertSyaratDiteruskan(PilihanAkunPtk::Semua, false);
+    }
+
     public function test_cetak_mengganti_kata_sandi_yang_diberi_kartu_saja(): void
     {
         $pdf = $this->service()->cetak($this->operator, PilihanAkunPtk::Semua, [], KertasKartuAkun::A4);
@@ -124,6 +165,21 @@ class AkunPtkServiceTest extends TestCase
             $this->ptk['eka']->id => 'Eka (eka)',
             $this->ptk['fani']->id => 'Fani (fani)',
         ], $this->service()->pilihanPtk());
+    }
+
+    private function assertSyaratDiteruskan(PilihanAkunPtk $pilihan, bool $hanyaBelumPernahMasuk): void
+    {
+        $kartuAkun = Mockery::mock(KartuAkunService::class);
+        $kartuAkun->shouldReceive('cetakBanyak')
+            ->once()
+            ->withArgs(fn (User $pelaku, array $akun, KertasKartuAkun $kertas, array $ringkasan, bool $syarat = false): bool => $syarat === $hanyaBelumPernahMasuk)
+            ->andReturn('%PDF-');
+        $this->app->instance(KartuAkunService::class, $kartuAkun);
+        $this->app->forgetInstance(AkunPtkService::class);
+
+        $this->service()->cetak($this->operator, $pilihan, [], KertasKartuAkun::A4);
+
+        $this->app->forgetInstance(KartuAkunService::class);
     }
 
     /**

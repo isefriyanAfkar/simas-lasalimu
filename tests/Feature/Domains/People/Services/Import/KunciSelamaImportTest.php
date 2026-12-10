@@ -20,7 +20,6 @@ use Closure;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -120,11 +119,11 @@ class KunciSelamaImportTest extends TestCase
     }
 
     /**
-     * An operator resets the password of a student in the file and
-     * deactivates the account while the import runs, before the import
-     * reaches that row: the import still saves (MariaDB 11.6.2+ with
-     * innodb_snapshot_isolation ON would otherwise refuse the row with
-     * "Record has changed since last read"), and the operator's changes stay.
+     * Operator menonaktifkan akun seorang siswa yang ada di berkas selagi
+     * import berjalan, sebelum import sampai ke baris itu: import tetap
+     * tersimpan (tanpa penanganan ini, MariaDB 11.6.2+ dengan
+     * innodb_snapshot_isolation ON menolak baris itu dengan "Record has
+     * changed since last read"), dan perubahan dari operator tetap ada.
      */
     public function test_an_account_changed_by_someone_else_during_the_import_is_still_saved_without_losing_that_change(): void
     {
@@ -153,18 +152,16 @@ class KunciSelamaImportTest extends TestCase
                 return;
             }
 
-            $this->coba('atur ulang kata sandi Fani', $kedua, fn () => app(UserService::class)->resetPassword(User::query()->findOrFail($superAdmin->id), User::query()->findOrFail($fani->user_id), 'kata-sandi-baru-123'));
             $this->coba('nonaktifkan Fani', $kedua, fn () => app(UserService::class)->deactivate(User::query()->findOrFail($superAdmin->id), User::query()->findOrFail($fani->user_id)));
         });
 
         $import = $service->simpan($import, $operator);
 
-        $this->assertSame(['atur ulang kata sandi Fani' => self::BERJALAN, 'nonaktifkan Fani' => self::BERJALAN], $this->hasil);
+        $this->assertSame(['nonaktifkan Fani' => self::BERJALAN], $this->hasil);
         $this->assertSame(StatusImportSiswa::Selesai, $import->status, (string) $import->pesan);
         $akun = User::query()->findOrFail($fani->user_id);
         $this->assertSame('Jl. Baru', $akun->alamat);
         $this->assertFalse($akun->status_aktif);
-        $this->assertTrue(Hash::check('kata-sandi-baru-123', $akun->password));
     }
 
     /**

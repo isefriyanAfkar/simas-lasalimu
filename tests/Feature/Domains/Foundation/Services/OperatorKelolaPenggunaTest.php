@@ -119,16 +119,23 @@ class OperatorKelolaPenggunaTest extends TestCase
         $this->assertSame(['peran' => 'petugas_presensi'], $log->attribute_changes['attributes']);
     }
 
-    public function test_an_operator_deactivates_and_resets_a_teacher_account_and_both_are_logged(): void
+    /**
+     * Akun guru tidak diatur ulang dengan kata sandi yang diketik (memakai
+     * kartu akun); akun perangkat presensi masih.
+     */
+    public function test_an_operator_deactivates_a_teacher_account_and_resets_a_device_account_and_both_are_logged(): void
     {
         $operator = User::factory()->operator()->create();
         $guru = Ptk::factory()->create()->user;
+        $perangkat = User::factory()->create();
+        $perangkat->assignRole(Peran::PerangkatPresensi->value);
 
         $this->service()->deactivate($operator, $guru);
-        $this->service()->resetPassword($operator, $guru, 'rahasia-baru-123');
+        $this->service()->resetPassword($operator, $perangkat, 'rahasia-baru-123');
 
         $this->assertFalse($guru->refresh()->status_aktif);
-        $this->assertSame(2, Activity::query()->where('causer_id', $operator->id)->where('subject_id', $guru->id)->count());
+        $this->assertSame(1, Activity::query()->where('causer_id', $operator->id)->where('subject_id', $guru->id)->count());
+        $this->assertSame(1, Activity::query()->where('causer_id', $operator->id)->where('subject_id', $perangkat->id)->count());
     }
 
     /**

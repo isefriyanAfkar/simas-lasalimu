@@ -4,6 +4,7 @@ namespace Tests\Feature\Filament\Resources\Users;
 
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\UserService;
 use App\Domains\People\Models\Ptk;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use Carbon\CarbonImmutable;
@@ -68,7 +69,26 @@ class KartuAkunPenggunaTest extends TestCase
 
         Livewire::test(ListUsers::class)
             ->mountAction(TestAction::make('buatKartuAkun')->table($this->guru('ani')))
-            ->assertSchemaComponentHidden('peringatan');
+            ->assertSchemaComponentHidden('peringatan')
+            ->assertSchemaComponentHidden('kartuMasihBerlaku');
+    }
+
+    public function test_dialog_menyebut_kartu_yang_masih_berlaku(): void
+    {
+        $operator = User::factory()->operator()->create();
+        $this->actingAs($operator);
+        $guru = $this->guru('ani');
+        $guru->forceFill(['terakhir_masuk_pada' => '2026-12-01 07:00:00'])->save();
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 13:00:00', config('app.timezone')));
+        app(UserService::class)->buatKataSandiSementara($operator, $guru);
+        $this->travelTo(CarbonImmutable::parse('2026-12-10 10:00:00', config('app.timezone')));
+
+        Livewire::test(ListUsers::class)
+            ->mountAction(TestAction::make('buatKartuAkun')->table($guru->fresh()))
+            ->assertSchemaComponentHidden('peringatan')
+            ->assertSchemaComponentVisible('kartuMasihBerlaku')
+            ->assertSchemaComponentExists('kartuMasihBerlaku', checkComponentUsing: fn (Text $teks): bool => (string) $teks->getContent()
+                === 'Akun ini punya kartu yang masih berlaku (dicetak 8 Desember). Kartu itu tidak bisa dipakai lagi.');
     }
 
     /**

@@ -3,7 +3,9 @@
 namespace Tests\Feature\Domains\Foundation\Services;
 
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\PelanggaranAturanPengguna;
 use App\Domains\Foundation\Services\UserService;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -30,6 +32,7 @@ class GantiKataSandiSendiriTest extends TestCase
         parent::setUp();
 
         $this->seed(PeranDanIzinSeeder::class);
+        $this->travelTo(CarbonImmutable::parse('2026-12-10 10:00:00', config('app.timezone')));
         $this->akun = User::factory()->operator()->create(['name' => 'Rina Wati', 'username' => 'rinawati', 'remember_token' => 'token-lama']);
         $this->sementara = app(UserService::class)->buatKataSandiSementara(User::factory()->superAdmin()->create(), $this->akun)->kataSandi;
         $this->akun->refresh();
@@ -51,6 +54,51 @@ class GantiKataSandiSendiriTest extends TestCase
         $this->assertTrue($log->causer->is($this->akun));
         $this->assertTrue($log->subject->is($this->akun));
         $this->assertStringNotContainsString('melati-pagi-27', (string) json_encode($log->toArray()));
+    }
+
+    /**
+     * Masuk dengan kartu belum dihitung masuk; yang dihitung adalah saat
+     * pemilik membuat kata sandinya sendiri.
+     */
+    public function test_kata_sandi_baru_mencatat_saat_masuk(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-11 07:15:00', config('app.timezone')));
+
+        app(UserService::class)->gantiKataSandiSendiri($this->akun, ['password' => 'melati-pagi-27', 'password_confirmation' => 'melati-pagi-27']);
+
+        $this->assertSame('2026-12-11 07:15:00', $this->akun->fresh()->terakhir_masuk_pada?->format('Y-m-d H:i:s'));
+    }
+
+    /**
+     * Tanpa kewajiban ganti, kata sandi hanya diganti lewat Profil (yang
+     * meminta kata sandi lama), jadi halaman Buat kata sandi tidak bisa
+     * diputar ulang.
+     */
+    public function test_akun_tanpa_kewajiban_ganti_ditolak(): void
+    {
+        $akun = User::factory()->operator()->create();
+
+        $this->assertDitolak('Akun ini tidak sedang wajib membuat kata sandi baru. Ganti kata sandi lewat Profil.', $akun);
+        $this->assertTrue(Hash::check('password', $akun->fresh()->password));
+    }
+
+    public function test_kata_sandi_sementara_kedaluwarsa_ditolak(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-17 10:01:00', config('app.timezone')));
+
+        $this->assertDitolak('Kata sandi sementara sudah tidak berlaku. Minta operator membuat kartu akun baru.', $this->akun);
+        $this->assertTrue($this->akun->fresh()->harus_ganti_kata_sandi);
+        $this->assertTrue(Hash::check($this->sementara, $this->akun->fresh()->password));
+    }
+
+    private function assertDitolak(string $pesan, User $akun): void
+    {
+        try {
+            app(UserService::class)->gantiKataSandiSendiri($akun, ['password' => 'melati-pagi-27', 'password_confirmation' => 'melati-pagi-27']);
+            $this->fail('Seharusnya ditolak.');
+        } catch (PelanggaranAturanPengguna $exception) {
+            $this->assertSame($pesan, $exception->getMessage());
+        }
     }
 
     /**

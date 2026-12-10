@@ -114,7 +114,11 @@ class UsersTable
                         Text::make(UnduhKartuAkun::PERINGATAN_SATU_AKUN)
                             ->key('peringatan')
                             ->color('danger')
-                            ->visible($record->terakhir_masuk_pada !== null),
+                            ->visible($record->terakhir_masuk_pada !== null && ! $record->harus_ganti_kata_sandi),
+                        Text::make(app(UserService::class)->peringatanKartuMasihBerlaku($record))
+                            ->key('kartuMasihBerlaku')
+                            ->color('warning')
+                            ->visible(app(UserService::class)->peringatanKartuMasihBerlaku($record) !== null),
                     ])
                     ->action(fn (User $record, array $data): ?StreamedResponse => UnduhKartuAkun::unduh(
                         fn (): string => app(KartuAkunService::class)->cetakSatu(self::pelaku(), $record, KertasKartuAkun::from($data['kertas'])),

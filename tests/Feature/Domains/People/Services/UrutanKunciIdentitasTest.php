@@ -118,7 +118,9 @@ class UrutanKunciIdentitasTest extends TestCase
 
         $this->assertIdentityLocks([], fn () => $users->deactivate($this->superAdmin, $guru));
         $this->assertIdentityLocks([], fn () => $users->activate($this->superAdmin, $guru->fresh()));
-        $this->assertIdentityLocks([], fn () => $users->resetPassword($this->superAdmin, $guru->fresh(), 'kata-sandi-baru-123'));
+        $perangkat = User::factory()->create();
+        $perangkat->assignRole(Peran::PerangkatPresensi->value);
+        $this->assertIdentityLocks([], fn () => $users->resetPassword($this->superAdmin, $perangkat, 'kata-sandi-baru-123'));
     }
 
     public function test_staff_writes_take_the_account_lock_first(): void

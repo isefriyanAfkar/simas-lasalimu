@@ -4,6 +4,7 @@ namespace Tests\Feature\Filament\Resources\Ptks;
 
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\UserService;
 use App\Domains\People\Models\Ptk;
 use App\Filament\Resources\Ptks\Pages\ListPtks;
 use Carbon\CarbonImmutable;
@@ -47,7 +48,8 @@ class CetakKartuAkunPtkTest extends TestCase
             ->assertSchemaStateSet(['pilihan' => 'belum_pernah_masuk', 'kertas' => 'a4'])
             ->assertSchemaComponentExists('jumlah', checkComponentUsing: $this->berisi('1 akun akan diberi kartu.'))
             ->assertSchemaComponentExists('dilewati', checkComponentUsing: $this->berisi('Dilewati:<br>Citra: Belum punya panel untuk dibuka.'))
-            ->assertSchemaComponentHidden('peringatan');
+            ->assertSchemaComponentHidden('peringatan')
+            ->assertSchemaComponentHidden('kartuMasihBerlaku');
     }
 
     /**
@@ -66,6 +68,22 @@ class CetakKartuAkunPtkTest extends TestCase
             ->assertSchemaComponentExists('jumlah', checkComponentUsing: $this->berisi('2 akun akan diberi kartu.'))
             ->assertSchemaComponentVisible('peringatan')
             ->assertSchemaComponentExists('peringatan', checkComponentUsing: $this->berisi(self::PERINGATAN));
+    }
+
+    public function test_dialog_menyebut_kartu_yang_masih_berlaku(): void
+    {
+        $operator = User::factory()->operator()->create();
+        $this->actingAs($operator);
+        $ani = $this->ptkBaru('Ani');
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 13:00:00', config('app.timezone')));
+        app(UserService::class)->buatKataSandiSementara($operator, $ani->user);
+        $this->travelTo(CarbonImmutable::parse('2026-12-10 10:00:00', config('app.timezone')));
+
+        Livewire::test(ListPtks::class)
+            ->mountAction('cetakKartuAkun')
+            ->assertSchemaComponentVisible('kartuMasihBerlaku')
+            ->assertSchemaComponentExists('kartuMasihBerlaku', checkComponentUsing: $this->berisi('1 akun punya kartu yang masih berlaku (dicetak 8 Desember). Kartu itu tidak bisa dipakai lagi.'))
+            ->assertSchemaComponentHidden('peringatan');
     }
 
     public function test_cetak_mengunduh_pdf_dan_mengganti_kata_sandi(): void

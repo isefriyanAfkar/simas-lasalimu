@@ -38,8 +38,9 @@ class ListPtks extends ListRecords
      * "Cetak kartu akun": kartu massal guru dan staf aktif lewat
      * AkunPtkService. Dialognya menampilkan ringkasan dari
      * AkunPtkService::rencana untuk pilihan saat itu: jumlah akun, peringatan
-     * terpisah kalau ada akun yang sudah aktif dipakai, dan akun yang
-     * dilewati beserta alasannya. Hanya untuk pemegang izin
+     * terpisah kalau ada akun yang sudah aktif dipakai atau yang kartunya
+     * masih berlaku, dan akun yang dilewati beserta alasannya. Hanya untuk
+     * pemegang izin
      * AturUlangMassal:User.
      */
     private function aksiCetakKartuAkun(): Action
@@ -84,6 +85,10 @@ class ListPtks extends ListRecords
                     ->key('peringatan')
                     ->color('danger')
                     ->visible(fn (Get $get): bool => $rencana($get)->peringatan() !== null),
+                Text::make(fn (Get $get): ?string => $rencana($get)->peringatanKartuMasihBerlaku())
+                    ->key('kartuMasihBerlaku')
+                    ->color('warning')
+                    ->visible(fn (Get $get): bool => $rencana($get)->peringatanKartuMasihBerlaku() !== null),
                 Text::make(fn (Get $get): HtmlString => self::daftarDilewati($rencana($get)))
                     ->key('dilewati')
                     ->visible(fn (Get $get): bool => $rencana($get)->dilewati !== []),

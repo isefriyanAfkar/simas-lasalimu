@@ -3,6 +3,7 @@
 namespace App\Filament\Pages\Auth;
 
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\PelanggaranAturanPengguna;
 use App\Domains\Foundation\Services\UserService;
 use App\Filament\Support\GalatValidasi;
 use Filament\Actions\Action;
@@ -16,6 +17,8 @@ use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
+use Illuminate\Auth\SessionGuard;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -142,14 +145,29 @@ class BuatKataSandi extends Page
             app(UserService::class)->gantiKataSandiSendiri($pengguna, $this->form->getState());
         } catch (ValidationException $exception) {
             throw GalatValidasi::prefix($exception, 'data');
+        } catch (PelanggaranAturanPengguna $exception) {
+            Notification::make()->danger()->title($exception->getMessage())->send();
+
+            return;
         }
 
-        if (request()->hasSession()) {
-            request()->session()->put('password_hash_'.Filament::getAuthGuard(), $pengguna->fresh()?->getAuthPassword());
-        }
+        $this->perbaruiHashSesi($pengguna);
 
         Notification::make()->success()->title('Kata sandi tersimpan')->send();
         $this->redirect(Filament::getUrl());
+    }
+
+    /**
+     * Sesi ini tetap masuk sesudah kata sandi berganti: hash kata sandi yang
+     * diperiksa AuthenticateSession diperbarui dengan format yang sama
+     * (hashPasswordForCookie), sedangkan sesi di perangkat lain keluar.
+     */
+    private function perbaruiHashSesi(User $pengguna): void
+    {
+        $penjaga = Auth::guard(Filament::getAuthGuard());
+        $hash = (string) $pengguna->fresh()?->getAuthPassword();
+
+        session()->put('password_hash_'.Filament::getAuthGuard(), $penjaga instanceof SessionGuard ? $penjaga->hashPasswordForCookie($hash) : $hash);
     }
 
     private function pengguna(): User

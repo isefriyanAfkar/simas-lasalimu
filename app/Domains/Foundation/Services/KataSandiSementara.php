@@ -2,6 +2,8 @@
 
 namespace App\Domains\Foundation\Services;
 
+use Carbon\CarbonInterface;
+
 /**
  * Kata sandi sementara untuk kartu akun: tiga kata Indonesia pendek huruf
  * kecil dan dua angka 2–9, dipisah tanda hubung (misalnya
@@ -46,5 +48,26 @@ final class KataSandiSementara
         }
 
         return implode('-', $kata).'-'.random_int(2, 9).random_int(2, 9);
+    }
+
+    /**
+     * Peringatan kartu yang masih berlaku, misalnya "5 akun punya kartu yang
+     * masih berlaku (dicetak 8 Desember dan 9 Desember). Kartu itu tidak bisa
+     * dipakai lagi." Tanggal cetak yang sama disebut sekali, urut tanggal.
+     *
+     * @param  string  $subjek  misalnya "Akun ini" atau "5 akun"
+     * @param  list<CarbonInterface>  $tanggalCetak
+     */
+    public static function peringatanKartuMasihBerlaku(string $subjek, array $tanggalCetak): string
+    {
+        usort($tanggalCetak, fn (CarbonInterface $a, CarbonInterface $b): int => $a <=> $b);
+        $tanggal = array_values(array_unique(array_map(
+            fn (CarbonInterface $satu): string => $satu->locale('id')->translatedFormat('j F'),
+            $tanggalCetak,
+        )));
+        $terakhir = array_pop($tanggal);
+        $daftar = $tanggal === [] ? $terakhir : implode(', ', $tanggal).' dan '.$terakhir;
+
+        return "{$subjek} punya kartu yang masih berlaku (dicetak {$daftar}). Kartu itu tidak bisa dipakai lagi.";
     }
 }

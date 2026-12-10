@@ -136,6 +136,76 @@ class KartuAkunTest extends TestCase
         $this->assertTrue($this->service()->kataSandiSementaraKedaluwarsa($akun->fresh()));
     }
 
+    /**
+     * Operator tidak pernah mengetik kata sandi orang lain: kata sandi yang
+     * diketik hanya untuk akun perangkat presensi, dijaga Service sendiri.
+     */
+    public function test_atur_ulang_kata_sandi_diketik_hanya_untuk_akun_perangkat_presensi(): void
+    {
+        $operator = User::factory()->operator()->create();
+
+        $this->assertDitolak(
+            'Kata sandi yang diketik hanya untuk akun perangkat presensi. Akun lain memakai kartu akun.',
+            fn () => $this->service()->resetPassword(User::factory()->superAdmin()->create(), $operator, 'kata-sandi-baru-123'),
+        );
+        $this->assertTrue(Hash::check('password', $operator->fresh()->password));
+    }
+
+    /**
+     * Akun yang pernah diberi kartu lalu dijadikan perangkat presensi tidak
+     * terkunci: atur ulang kata sandinya menghapus penanda kartu.
+     */
+    public function test_atur_ulang_akun_perangkat_menghapus_penanda_kartu(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $akun = User::factory()->operator()->create();
+        $this->service()->buatKataSandiSementara($superAdmin, $akun);
+        $akun->syncRoles([Peran::PerangkatPresensi->value]);
+
+        $this->service()->resetPassword($superAdmin, $akun->fresh(), 'kata-sandi-kios-99');
+
+        $akun->refresh();
+        $this->assertTrue(Hash::check('kata-sandi-kios-99', $akun->password));
+        $this->assertFalse($akun->harus_ganti_kata_sandi);
+        $this->assertNull($akun->kata_sandi_sementara_sampai);
+    }
+
+    /**
+     * Kartu yang masih berlaku disebut di dialog beserta tanggal cetaknya
+     * (batas berlaku dikurangi 7 hari); kartu yang sudah lewat tidak.
+     */
+    public function test_peringatan_kartu_yang_masih_berlaku(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $akun = User::factory()->operator()->create();
+        $this->assertNull($this->service()->peringatanKartuMasihBerlaku($akun));
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 13:20:00', config('app.timezone')));
+        $this->service()->buatKataSandiSementara($superAdmin, $akun);
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-15 13:20:00', config('app.timezone')));
+        $this->assertSame('Akun ini punya kartu yang masih berlaku (dicetak 8 Desember). Kartu itu tidak bisa dipakai lagi.', $this->service()->peringatanKartuMasihBerlaku($akun->fresh()));
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-15 13:21:00', config('app.timezone')));
+        $this->assertNull($this->service()->peringatanKartuMasihBerlaku($akun->fresh()));
+    }
+
+    /**
+     * Pilihan "yang belum pernah masuk" diperiksa ulang pada baris yang
+     * dikunci: akun yang masuk sesudah daftar disusun tidak diatur ulang.
+     */
+    public function test_syarat_belum_pernah_masuk_diperiksa_ulang_saat_baris_dikunci(): void
+    {
+        $akun = User::factory()->operator()->create(['name' => 'Rina']);
+        User::query()->whereKey($akun->id)->update(['terakhir_masuk_pada' => '2026-12-10 09:59:00']);
+
+        $this->assertDitolak(
+            'Rina baru saja masuk sesudah daftar disusun. Buka lagi Cetak kartu akun.',
+            fn () => $this->service()->buatKataSandiSementara(User::factory()->superAdmin()->create(), $akun, hanyaBelumPernahMasuk: true),
+        );
+        $this->assertFalse($akun->fresh()->harus_ganti_kata_sandi);
+    }
+
     public function test_catat_masuk_mengisi_terakhir_masuk_pada(): void
     {
         $akun = User::factory()->operator()->create();

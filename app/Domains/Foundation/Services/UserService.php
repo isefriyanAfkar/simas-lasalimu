@@ -11,10 +11,12 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Services\JenisKelaminWali;
 use BackedEnum;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Closure;
 use finfo;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -107,6 +109,12 @@ use Spatie\Activitylog\Models\Activity;
 class UserService
 {
     private const string LOG_NAME = 'pengguna';
+
+    /**
+     * Pesan untuk kata sandi sementara yang sudah lewat batas berlakunya,
+     * dipakai juga oleh halaman masuk dan penjaga panel.
+     */
+    public const string PESAN_KARTU_KEDALUWARSA = 'Kata sandi sementara sudah tidak berlaku. Minta operator membuat kartu akun baru.';
 
     /**
      * Saves that check username/email uniqueness take the akun identity lock
@@ -425,14 +433,30 @@ class UserService
     }
 
     /**
-     * @param  string  $kataSandiBaru  plaintext; hashed by the model's `hashed` cast
+     * Kata sandi yang diketik operator, hanya untuk akun perangkat presensi
+     * (laptop gerbang); akun lain memakai kartu akun, sehingga operator tidak
+     * pernah mengetahui kata sandi orang. Penanda kartu akun yang mungkin
+     * tertinggal (akun yang pernah diberi kartu sebelum dijadikan perangkat
+     * presensi) ikut dihapus, supaya akunnya tidak terkunci.
+     *
+     * @param  string  $kataSandiBaru  teks asli; di-hash oleh cast `hashed` pada model
+     *
+     * @throws PelanggaranAturanPengguna
      */
     public function resetPassword(User $pelaku, User $user, string $kataSandiBaru): User
     {
         $this->ensureCanManageAccount($pelaku, $user);
 
+        if (! $user->adalahPerangkatPresensi()) {
+            throw new PelanggaranAturanPengguna('Kata sandi yang diketik hanya untuk akun perangkat presensi. Akun lain memakai kartu akun.');
+        }
+
         return DB::transaction(function () use ($pelaku, $user, $kataSandiBaru): User {
-            $user->update(['password' => $kataSandiBaru]);
+            $user->forceFill([
+                'password' => $kataSandiBaru,
+                'harus_ganti_kata_sandi' => false,
+                'kata_sandi_sementara_sampai' => null,
+            ])->save();
 
             $this->log(AksiPengguna::KataSandiDiaturUlang, $pelaku, $user);
 
@@ -467,40 +491,95 @@ class UserService
      * kata sandinya berubah (AuthenticateSession). Kata sandinya hanya
      * dikembalikan di KartuAkun; log mencatat batas berlakunya saja.
      * Ditolak dengan alasan dari alasanTanpaKartu, yang diperiksa ulang
-     * pada baris akun yang dikunci.
+     * pada baris akun yang dikunci. Dengan $hanyaBelumPernahMasuk (pilihan
+     * "yang belum pernah masuk"), akun yang ternyata sudah masuk sesudah
+     * daftarnya disusun juga ditolak.
      *
      * @throws PelanggaranAturanPengguna
      */
-    public function buatKataSandiSementara(User $pelaku, User $user): KartuAkun
+    public function buatKataSandiSementara(User $pelaku, User $user, bool $hanyaBelumPernahMasuk = false): KartuAkun
     {
-        return DB::transaction(function () use ($pelaku, $user): KartuAkun {
-            $terkunci = User::query()->lockForUpdate()->findOrFail($user->getKey());
-            $alasan = $this->alasanTanpaKartu($pelaku, $terkunci);
+        return $this->buatKataSandiSementaraBanyak($pelaku, [$user], $hanyaBelumPernahMasuk)[0];
+    }
 
-            if ($alasan !== null) {
-                throw new PelanggaranAturanPengguna($alasan);
+    /**
+     * buatKataSandiSementara untuk banyak akun dalam satu transaksi. Semua
+     * baris akun dikunci dan dimuat (beserta peran dan data guru) dengan satu
+     * query; satu akun yang ditolak membatalkan semuanya. Urutan kartu sama
+     * dengan urutan $akun.
+     *
+     * @param  list<User>  $akun
+     * @return list<KartuAkun>
+     *
+     * @throws PelanggaranAturanPengguna
+     */
+    public function buatKataSandiSementaraBanyak(User $pelaku, array $akun, bool $hanyaBelumPernahMasuk = false): array
+    {
+        return DB::transaction(function () use ($pelaku, $akun, $hanyaBelumPernahMasuk): array {
+            $kunci = array_map(fn (User $user): int => (int) $user->getKey(), $akun);
+            $terkunciPerId = User::query()->with(['roles', 'ptk'])->whereKey($kunci)->lockForUpdate()->get()->keyBy('id');
+            $sampai = app(WaktuSekolah::class)->sekarang()->startOfMinute()->addDays(KataSandiSementara::BERLAKU_HARI);
+            $kartu = [];
+
+            foreach ($kunci as $id) {
+                $terkunci = $terkunciPerId->get($id) ?? throw (new ModelNotFoundException)->setModel(User::class, [$id]);
+                $alasan = $this->alasanTanpaKartu($pelaku, $terkunci);
+
+                if ($alasan !== null) {
+                    throw new PelanggaranAturanPengguna($alasan);
+                }
+
+                if ($hanyaBelumPernahMasuk && $terkunci->terakhir_masuk_pada !== null) {
+                    throw new PelanggaranAturanPengguna("{$terkunci->namaUntukKartu()} baru saja masuk sesudah daftar disusun. Buka lagi Cetak kartu akun.");
+                }
+
+                $kataSandi = KataSandiSementara::buat();
+                $terkunci->forceFill([
+                    'password' => $kataSandi,
+                    'harus_ganti_kata_sandi' => true,
+                    'kata_sandi_sementara_sampai' => $sampai,
+                ]);
+                $terkunci->setRememberToken(Str::random(60));
+                $terkunci->save();
+
+                $this->log(AksiPengguna::KataSandiSementaraDibuat, $pelaku, $terkunci, ['attributes' => ['berlaku_sampai' => $sampai->format('Y-m-d H:i')]]);
+
+                $kartu[] = new KartuAkun(
+                    $terkunci->namaUntukKartu(),
+                    (string) $terkunci->username,
+                    $kataSandi,
+                    route($terkunci->hasAnyRole(Peran::nilaiPanel()) ? 'filament.admin.auth.login' : 'filament.guru.auth.login'),
+                    $sampai,
+                );
             }
 
-            $kataSandi = KataSandiSementara::buat();
-            $sampai = app(WaktuSekolah::class)->sekarang()->startOfMinute()->addDays(KataSandiSementara::BERLAKU_HARI);
-            $terkunci->forceFill([
-                'password' => $kataSandi,
-                'harus_ganti_kata_sandi' => true,
-                'kata_sandi_sementara_sampai' => $sampai,
-            ]);
-            $terkunci->setRememberToken(Str::random(60));
-            $terkunci->save();
-
-            $this->log(AksiPengguna::KataSandiSementaraDibuat, $pelaku, $terkunci, ['attributes' => ['berlaku_sampai' => $sampai->format('Y-m-d H:i')]]);
-
-            return new KartuAkun(
-                $terkunci->namaUntukKartu(),
-                (string) $terkunci->username,
-                $kataSandi,
-                route($terkunci->hasAnyRole(Peran::nilaiPanel()) ? 'filament.admin.auth.login' : 'filament.guru.auth.login'),
-                $sampai,
-            );
+            return $kartu;
         });
+    }
+
+    /**
+     * Tanggal cetak kartu akun $user yang kata sandi sementaranya masih
+     * berlaku (batas berlaku dikurangi KataSandiSementara::BERLAKU_HARI
+     * hari), atau null kalau tidak ada kartu yang masih berlaku.
+     */
+    public function tanggalCetakKartuMasihBerlaku(User $user): ?CarbonImmutable
+    {
+        if (! $user->harus_ganti_kata_sandi || $user->kata_sandi_sementara_sampai === null || $this->kataSandiSementaraKedaluwarsa($user)) {
+            return null;
+        }
+
+        return CarbonImmutable::instance($user->kata_sandi_sementara_sampai)->subDays(KataSandiSementara::BERLAKU_HARI);
+    }
+
+    /**
+     * Peringatan di dialog kartu satu akun kalau akun itu masih punya kartu
+     * yang berlaku; kartu baru membuat kartu itu tidak bisa dipakai lagi.
+     */
+    public function peringatanKartuMasihBerlaku(User $user): ?string
+    {
+        $tanggal = $this->tanggalCetakKartuMasihBerlaku($user);
+
+        return $tanggal === null ? null : KataSandiSementara::peringatanKartuMasihBerlaku('Akun ini', [$tanggal]);
     }
 
     /**
@@ -517,12 +596,17 @@ class UserService
     /**
      * Pemilik akun membuat kata sandinya sendiri (sesudah masuk dengan kata
      * sandi sementara): aturan aturanKataSandiBaru, lalu penanda wajib ganti
-     * dan batas berlaku dihapus, token "ingat saya" diganti, dan dicatat
-     * sebagai KataSandiDiubahSendiri tanpa isi kata sandinya.
+     * dan batas berlaku dihapus, token "ingat saya" diganti, saat masuk
+     * dicatat (masuk dengan kartu belum dihitung masuk), dan dicatat sebagai
+     * KataSandiDiubahSendiri tanpa isi kata sandinya. Ditolak, pada baris
+     * akun yang dikunci, kalau akun tidak sedang wajib ganti (kata sandi
+     * biasa diganti lewat Profil, yang meminta kata sandi lama) atau kata
+     * sandi sementaranya sudah kedaluwarsa.
      *
      * @param  array<string, mixed>  $data  password dan password_confirmation
      *
      * @throws ValidationException
+     * @throws PelanggaranAturanPengguna
      */
     public function gantiKataSandiSendiri(User $user, #[SensitiveParameter] array $data): void
     {
@@ -535,13 +619,25 @@ class UserService
         ])->validate();
 
         DB::transaction(function () use ($user, $valid): void {
-            $user->forceFill([
+            $terkunci = User::query()->lockForUpdate()->findOrFail($user->getKey());
+
+            if (! $terkunci->harus_ganti_kata_sandi) {
+                throw new PelanggaranAturanPengguna('Akun ini tidak sedang wajib membuat kata sandi baru. Ganti kata sandi lewat Profil.');
+            }
+
+            if ($this->kataSandiSementaraKedaluwarsa($terkunci)) {
+                throw new PelanggaranAturanPengguna(self::PESAN_KARTU_KEDALUWARSA);
+            }
+
+            $terkunci->forceFill([
                 'password' => $valid['password'],
                 'harus_ganti_kata_sandi' => false,
                 'kata_sandi_sementara_sampai' => null,
+                'terakhir_masuk_pada' => app(WaktuSekolah::class)->sekarang(),
             ]);
-            $user->setRememberToken(Str::random(60));
-            $user->save();
+            $terkunci->setRememberToken(Str::random(60));
+            $terkunci->save();
+            $user->setRawAttributes($terkunci->getAttributes(), true);
 
             $this->log(AksiPengguna::KataSandiDiubahSendiri, $user, $user);
         });

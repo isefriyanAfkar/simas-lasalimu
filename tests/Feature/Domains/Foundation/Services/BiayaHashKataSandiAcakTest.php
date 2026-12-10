@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Domains\Foundation\Services;
 
+use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\UserService;
 use App\Domains\People\Models\Siswa;
@@ -82,11 +83,12 @@ class BiayaHashKataSandiAcakTest extends TestCase
 
     public function test_a_password_set_by_an_admin_gets_the_configured_cost(): void
     {
-        $siswa = Siswa::factory()->create();
+        $perangkat = User::factory()->create();
+        $perangkat->assignRole(Peran::PerangkatPresensi->value);
 
-        app(UserService::class)->resetPassword(User::factory()->superAdmin()->create(), $siswa->user, 'Rahasia#2026!');
+        app(UserService::class)->resetPassword(User::factory()->superAdmin()->create(), $perangkat, 'Rahasia#2026!');
 
-        $this->assertSame(12, $this->cost($siswa->user->fresh()));
+        $this->assertSame(12, $this->cost($perangkat->fresh()));
     }
 
     public function test_a_cheap_hash_is_raised_to_the_configured_cost_at_login(): void

@@ -12,6 +12,7 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
@@ -93,6 +94,39 @@ class KartuAkunServiceTest extends TestCase
         $this->assertSame(2, Activity::query()->where('event', 'kata_sandi_sementara_dibuat')->count());
     }
 
+    /**
+     * Pilihan "yang belum pernah masuk" diperiksa ulang pada baris yang
+     * dikunci: kalau satu akun ternyata sudah masuk, seluruh cetak batal.
+     */
+    public function test_kartu_banyak_memeriksa_ulang_yang_belum_pernah_masuk(): void
+    {
+        $akun = [$this->petugas('petugas1'), $this->petugas('petugas2')];
+        User::query()->whereKey($akun[1]->id)->update(['terakhir_masuk_pada' => '2026-12-10 09:59:00']);
+
+        try {
+            $this->service()->cetakBanyak(User::factory()->superAdmin()->create(), $akun, KertasKartuAkun::A4, [], hanyaBelumPernahMasuk: true);
+            $this->fail('Seharusnya ditolak.');
+        } catch (PelanggaranAturanPengguna $exception) {
+            $this->assertStringEndsWith('baru saja masuk sesudah daftar disusun. Buka lagi Cetak kartu akun.', $exception->getMessage());
+        }
+
+        $this->assertSame(0, User::query()->where('harus_ganti_kata_sandi', true)->count());
+    }
+
+    /**
+     * Semua akun dikunci dan dimuat (beserta peran dan data guru) dalam satu
+     * query, sehingga setiap akun tambahan hanya menambah penyimpanan kata
+     * sandinya dan lognya (2 query).
+     */
+    public function test_kartu_banyak_mengunci_semua_akun_sekaligus(): void
+    {
+        $pelaku = User::factory()->superAdmin()->create();
+        $satu = $this->jumlahQueryCetak($pelaku, [$this->petugas('petugas1')]);
+        $empat = $this->jumlahQueryCetak($pelaku, [$this->petugas('petugas2'), $this->petugas('petugas3'), $this->petugas('petugas4'), $this->petugas('petugas5')]);
+
+        $this->assertLessThanOrEqual(2 * 3, $empat - $satu, "1 akun: {$satu} query, 4 akun: {$empat} query.");
+    }
+
     public function test_kartu_banyak_tanpa_izin_atur_ulang_massal_ditolak(): void
     {
         $operator = User::factory()->operator()->create();
@@ -109,6 +143,21 @@ class KartuAkunServiceTest extends TestCase
         $this->expectExceptionMessage('Tidak ada akun yang bisa diberi kartu.');
 
         $this->service()->cetakBanyak(User::factory()->operator()->create(), [], KertasKartuAkun::A4, []);
+    }
+
+    /**
+     * @param  list<User>  $akun
+     */
+    private function jumlahQueryCetak(User $pelaku, array $akun): int
+    {
+        $pelaku = $pelaku->fresh();
+        $akun = array_map(fn (User $satu): User => $satu->fresh(), $akun);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->service()->cetakBanyak($pelaku, $akun, KertasKartuAkun::A4, []);
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
     }
 
     private function petugas(string $username): User

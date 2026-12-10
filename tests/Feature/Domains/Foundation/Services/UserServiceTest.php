@@ -46,7 +46,7 @@ class UserServiceTest extends TestCase
     public function test_super_admin_resets_another_users_password(): void
     {
         $superAdmin = User::factory()->superAdmin()->create();
-        $operator = User::factory()->operator()->create();
+        $operator = $this->perangkatPresensi();
 
         $this->service()->resetPassword($superAdmin, $operator, 'kata-sandi-baru-123');
 
@@ -275,7 +275,7 @@ class UserServiceTest extends TestCase
     public function test_logs_password_reset_without_any_changes(): void
     {
         $superAdmin = User::factory()->superAdmin()->create();
-        $operator = User::factory()->operator()->create();
+        $operator = $this->perangkatPresensi();
 
         $this->service()->resetPassword($superAdmin, $operator, 'kata-sandi-baru-123');
 
@@ -566,7 +566,7 @@ class UserServiceTest extends TestCase
         ]);
 
         $this->service()->update($superAdmin, $user, ['name' => 'Budi S', 'username' => 'budi', 'email' => null, 'peran' => Peran::SuperAdmin->value]);
-        $this->service()->resetPassword($superAdmin, $user, 'sandi-reset-12345');
+        $this->service()->resetPassword($superAdmin, $this->perangkatPresensi(), 'sandi-reset-12345');
         $this->service()->deactivate($superAdmin, $user);
         $this->service()->activate($superAdmin, $user);
         $this->service()->updateOwnProfile($user->fresh(), ['name' => 'Budi Santoso', 'password' => 'sandi-sendiri-12345']);
@@ -688,6 +688,18 @@ class UserServiceTest extends TestCase
     private function service(): UserService
     {
         return app(UserService::class);
+    }
+
+    /**
+     * Akun perangkat presensi, satu-satunya akun yang kata sandinya diatur
+     * ulang dengan diketik.
+     */
+    private function perangkatPresensi(): User
+    {
+        $perangkat = User::factory()->create();
+        $perangkat->assignRole(Peran::PerangkatPresensi->value);
+
+        return $perangkat;
     }
 
     private function perform(string $operation, User $pelaku, User $user): void

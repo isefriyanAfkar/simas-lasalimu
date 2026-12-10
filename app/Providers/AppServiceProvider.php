@@ -58,14 +58,15 @@ class AppServiceProvider extends ServiceProvider
 
     /**
      * Setiap kali akun berhasil masuk (form masuk atau "ingat saya"), waktunya
-     * dicatat di terakhir_masuk_pada lewat UserService::catatMasuk. Masuk
-     * dengan kata sandi sementara yang sudah kedaluwarsa tidak dicatat,
-     * karena dibatalkan halaman masuk.
+     * dicatat di terakhir_masuk_pada lewat UserService::catatMasuk, kecuali
+     * masuk dengan kata sandi sementara dari kartu akun: itu baru dihitung
+     * masuk saat pemiliknya membuat kata sandi sendiri
+     * (UserService::gantiKataSandiSendiri).
      */
     private function catatSaatMasuk(): void
     {
         Event::listen(Login::class, function (Login $event): void {
-            if ($event->user instanceof User && ! app(UserService::class)->kataSandiSementaraKedaluwarsa($event->user)) {
+            if ($event->user instanceof User && ! $event->user->harus_ganti_kata_sandi) {
                 app(UserService::class)->catatMasuk($event->user);
             }
         });

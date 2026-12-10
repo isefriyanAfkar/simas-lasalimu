@@ -90,6 +90,27 @@ class EditProfileTest extends TestCase
     }
 
     /**
+     * Mengganti kata sandi lewat Profil selalu meminta kata sandi lama;
+     * dikosongkan pun ditolak.
+     */
+    public function test_ganti_kata_sandi_tanpa_kata_sandi_lama_ditolak(): void
+    {
+        $operator = User::factory()->operator()->create();
+        $this->actingAs($operator);
+
+        Livewire::test(EditProfile::class)
+            ->fillForm([
+                'password' => 'kenari-sore-38',
+                'passwordConfirmation' => 'kenari-sore-38',
+                'currentPassword' => '',
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['currentPassword' => 'required']);
+
+        $this->assertTrue(Hash::check('password', $operator->fresh()->password));
+    }
+
+    /**
      * Profil memakai aturan kata sandi yang sama dengan Buat kata sandi.
      */
     public function test_kata_sandi_profil_memakai_aturan_kata_sandi_baru(): void

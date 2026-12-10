@@ -84,7 +84,7 @@ class Login extends BaseLogin
         session()->regenerateToken();
 
         throw ValidationException::withMessages([
-            'data.username' => 'Kata sandi sementara sudah tidak berlaku. Minta operator membuat kartu akun baru.',
+            'data.username' => UserService::PESAN_KARTU_KEDALUWARSA,
         ]);
     }
 
