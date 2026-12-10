@@ -143,6 +143,26 @@ class JadwalPresensi
     }
 
     /**
+     * Apakah presensi gerbang sebuah jadwal harian (dari untuk) sudah
+     * selesai: tanggal lampau sudah selesai, tanggal mendatang belum. Hari
+     * ini selesai kalau bukan hari sekolah, atau menit Batas pulang sudah
+     * lewat (pukul 17.00 masih menerima scan sampai 17.00.59). Satu aturan
+     * untuk scan yang ditolak (PresensiGerbangService::pindai) dan hari yang
+     * ditutup (PenutupanPresensiService::jalankan).
+     */
+    public function sudahSelesai(JadwalHarian $jadwal): bool
+    {
+        $sekarang = app(WaktuSekolah::class)->sekarang();
+        $hariIni = $sekarang->toDateString();
+
+        if ($jadwal->tanggal !== $hariIni) {
+            return $jadwal->tanggal < $hariIni;
+        }
+
+        return $jadwal->jam === null || $sekarang->format('H:i') > substr($jadwal->jam->batasPulang, 0, 5);
+    }
+
+    /**
      * Status sebuah versi mingguan hari ini: Terjadwal kalau tanggalnya
      * sesudah hari ini, Berlaku kalau versi itu yang berlaku hari ini
      * ($idBerlakuHariIni, dari idVersiBerlaku hari ini, dibaca sekali oleh

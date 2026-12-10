@@ -165,7 +165,7 @@ class PresensiGerbangService
             return $this->tolak($scan, 'Presensi masuk dibuka pukul '.self::tampilJam($jadwal->jam->mulaiMasuk).'.', $jam, $orang);
         }
 
-        if ($menit > substr($jadwal->jam->batasPulang, 0, 5)) {
+        if ($this->jadwalPresensi->sudahSelesai($jadwal)) {
             return $this->tolak($scan, 'Presensi hari ini sudah ditutup pukul '.self::tampilJam($jadwal->jam->batasPulang).'.', $jam, $orang);
         }
 

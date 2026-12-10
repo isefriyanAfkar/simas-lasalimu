@@ -9,6 +9,7 @@ use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\JadwalHarian;
 use App\Domains\Attendance\Services\JadwalPresensi;
 use App\Domains\Foundation\Enums\Hari;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -121,6 +122,38 @@ class JadwalPresensiTest extends TestCase
         $this->assertSame('07:15:00', $this->jadwal(KelompokPresensi::Ptk, '2026-12-14')->jam?->batasMasuk);
         $this->assertFalse($this->jadwal(KelompokPresensi::Siswa, '2026-12-12')->hariSekolah());
         $this->assertTrue($this->jadwal(KelompokPresensi::Siswa, '2026-12-19')->hariSekolah());
+    }
+
+    /**
+     * @return array<string, array{string, string, bool}>
+     */
+    public static function saatSelesai(): array
+    {
+        return [
+            'tanggal lampau' => ['2026-11-30', '2026-12-01 06:00:00', true],
+            'hari ini, menit Batas pulang' => ['2026-12-01', '2026-12-01 17:00:59', false],
+            'hari ini, menit sesudahnya' => ['2026-12-01', '2026-12-01 17:01:00', true],
+            'hari ini tanpa sekolah' => ['2026-12-05', '2026-12-05 06:00:00', true],
+            'tanggal mendatang' => ['2026-12-02', '2026-12-01 18:00:00', false],
+        ];
+    }
+
+    /**
+     * Presensi sebuah tanggal selesai sesudah menit Batas pulang; tanggal
+     * lampau dan hari ini tanpa sekolah sudah selesai.
+     */
+    #[DataProvider('saatSelesai')]
+    public function test_presensi_selesai_sesudah_menit_batas_pulang(string $tanggal, string $sekarang, bool $selesai): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse($sekarang, 'Asia/Makassar'));
+
+        try {
+            $jadwalPresensi = app(JadwalPresensi::class);
+
+            $this->assertSame($selesai, $jadwalPresensi->sudahSelesai($jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)));
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
     }
 
     /**

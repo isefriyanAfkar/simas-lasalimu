@@ -98,7 +98,7 @@ class PenutupanPresensiService
 
                 $jadwal = $this->jadwalPresensi->untuk($kelompok, $hari);
 
-                if ($hari === $hariIni && ($jadwal->jam === null || $sekarang->format('H:i') <= substr($jadwal->jam->batasPulang, 0, 5))) {
+                if (! $this->jadwalPresensi->sudahSelesai($jadwal)) {
                     continue;
                 }
 
