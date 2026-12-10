@@ -21,6 +21,7 @@ use App\Domains\Foundation\Services\PemrosesFoto;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
+use finfo;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\UploadedFile;
@@ -81,7 +82,10 @@ use Throwable;
  * dicatat di log aktivitas.
  *
  * Foto diproses PemrosesFoto (tegak, dikecilkan, tanpa metadata) sebelum
- * transaksi, disimpan di FOTO_FOLDER pada disk privat FOTO_DISK, dan
+ * transaksi. Foto HEIC atau HEIF (bawaan kamera iPhone) ditolak lebih dulu
+ * dengan PESAN_HEIC, yang menunjukkan cara mengganti format kamera, bukan
+ * pesan format umum PemrosesFoto. Foto disimpan di FOTO_FOLDER pada disk
+ * privat FOTO_DISK, dan
  * dihapus lagi kalau penyimpanan gagal. Foto yang diganti atau dibuang
  * dihapus sesudah transaksi selesai, dan hanya di dalam FOTO_FOLDER.
  *
@@ -101,6 +105,13 @@ class JurnalMengajarService
     public const string FOTO_FOLDER = 'jurnal-mengajar';
 
     public const string PESAN_BERSAMAAN = 'Jurnal pertemuan ini baru saja disimpan guru lain. Muat ulang halaman, lalu simpan lagi.';
+
+    public const string PESAN_HEIC = 'Format foto belum didukung. Di iPhone, buka Pengaturan > Kamera > Format, lalu pilih Paling Kompatibel.';
+
+    /**
+     * Jenis isi berkas (finfo) foto HEIC dan HEIF.
+     */
+    private const array JENIS_HEIC = ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'];
 
     /**
      * Dua simpan pertama untuk blok yang sama bisa saling mengunci di celah
@@ -918,8 +929,14 @@ class JurnalMengajarService
      */
     private function simpanFoto(UploadedFile $foto, string $tanggal): string
     {
+        $isi = (string) $foto->get();
+
+        if (in_array((new finfo(FILEINFO_MIME_TYPE))->buffer($isi), self::JENIS_HEIC, true)) {
+            throw ValidationException::withMessages(['foto' => self::PESAN_HEIC]);
+        }
+
         try {
-            $jpeg = $this->pemrosesFoto->proses((string) $foto->get());
+            $jpeg = $this->pemrosesFoto->proses($isi);
         } catch (FotoTidakSah $exception) {
             throw ValidationException::withMessages(['foto' => $exception->getMessage()]);
         }

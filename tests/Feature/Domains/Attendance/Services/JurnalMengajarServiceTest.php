@@ -117,6 +117,17 @@ class JurnalMengajarServiceTest extends TestCase
         $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
+    public function test_foto_heic_dari_iphone_ditolak_dengan_petunjuk_pengaturan_kamera(): void
+    {
+        $pesan = 'Format foto belum didukung. Di iPhone, buka Pengaturan > Kamera > Format, lalu pilih Paling Kompatibel.';
+        $heic = "\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic".str_repeat("\x00", 64);
+        $heif = "\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00mif1heic".str_repeat("\x00", 64);
+
+        $this->assertValidationError('foto', $pesan, fn () => $this->isi($this->hafida, 1, foto: UploadedFile::fake()->createWithContent('IMG_0001.HEIC', $heic)));
+        $this->assertValidationError('foto', $pesan, fn () => $this->isi($this->hafida, 1, foto: UploadedFile::fake()->createWithContent('bukti.jpg', $heif)));
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
     public function test_tidak_terlaksana_tanpa_foto_dan_tanpa_kehadiran(): void
     {
         $this->assertValidationError('alasan', 'Pilih alasan pertemuan tidak terlaksana.', fn () => $this->isi($this->hafida, 1, ['status' => 'tidak_terlaksana'], denganFoto: false));

@@ -30,6 +30,10 @@
         .isi-jurnal .siswa select { width: 9.5rem; flex: none; }
         .isi-jurnal .galat { color: rgb(220 38 38); font-size: 0.85rem; }
         .isi-jurnal .foto-tersimpan { max-width: 12rem; border-radius: 0.5rem; }
+        .isi-jurnal .foto-terpilih { display: flex; flex-direction: column; gap: 0.35rem; }
+        .isi-jurnal .tombol-foto { text-align: center; cursor: pointer; }
+        .isi-jurnal .tautan-galeri { align-self: center; font-size: 0.875rem; color: rgb(180 83 9); text-decoration: underline; cursor: pointer; }
+        .isi-jurnal .input-tersembunyi { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; opacity: 0; }
         .isi-jurnal .tombol { background: rgb(217 119 6); color: white; font-weight: 600; border-radius: 0.5rem; padding: 0.7rem 1rem; width: 100%; }
         .isi-jurnal .tombol[disabled] { opacity: 0.6; }
         .isi-jurnal .tombol-kedua { border: 1px solid rgb(217 119 6); color: rgb(180 83 9); font-weight: 600; border-radius: 0.5rem; padding: 0.55rem 1rem; background: white; }
@@ -124,16 +128,27 @@
                     </div>
 
                     <div class="bagian">
-                        <label class="judul-bagian" for="foto">Foto bukti mengajar *</label>
+                        <div class="judul-bagian">Foto bukti mengajar *</div>
                         @if ($tampilan['fotoTersimpan'] !== null)
                             <img class="foto-tersimpan" src="{{ $tampilan['fotoTersimpan'] }}" alt="Foto bukti yang tersimpan">
-                            <div class="petunjuk">Pilih foto baru hanya kalau ingin menggantinya.</div>
+                            <div class="petunjuk">Ambil atau pilih foto baru hanya kalau ingin menggantinya.</div>
                         @endif
-                        <input id="foto" type="file" accept="image/jpeg,image/png,image/webp" wire:model="foto">
-                        <div class="petunjuk" wire:loading wire:target="foto">Mengunggah foto…</div>
                         @if ($foto)
-                            <div class="petunjuk">Foto baru terlampir.</div>
+                            <div class="foto-terpilih">
+                                @if ($foto->isPreviewable())
+                                    <img class="foto-tersimpan" src="{{ $foto->temporaryUrl() }}" alt="Pratinjau foto terpilih">
+                                @endif
+                                <div>Foto terpilih: <strong>{{ $foto->getClientOriginalName() }}</strong></div>
+                                <div class="petunjuk">Ganti foto dengan Ambil foto atau pilih dari galeri.</div>
+                            </div>
                         @endif
+                        {{-- Dua input mengisi properti foto yang sama. capture membuka kamera belakang langsung; tanpa capture, Chrome Android membuka galeri (pemilih foto). --}}
+                        <label class="tombol-kedua tombol-foto" for="foto-kamera">Ambil foto</label>
+                        <input id="foto-kamera" type="file" class="input-tersembunyi" accept="image/jpeg,image/png,image/webp" capture="environment" wire:model="foto">
+                        <label class="tautan-galeri" for="foto-galeri">atau pilih dari galeri</label>
+                        <input id="foto-galeri" type="file" class="input-tersembunyi" accept="image/jpeg,image/png,image/webp" wire:model="foto">
+                        <div class="petunjuk">Kamera tidak terbuka? Pakai pilih dari galeri.</div>
+                        <div class="petunjuk" wire:loading wire:target="foto">Mengunggah foto…</div>
                         <div class="petunjuk">JPG, PNG, atau WebP, paling besar 15 MB.</div>
                         @error('foto') <div class="galat">{{ $message }}</div> @enderror
                     </div>

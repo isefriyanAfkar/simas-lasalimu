@@ -188,6 +188,52 @@ class IsiJurnalPageTest extends TestCase
             ->assertHasErrors(['foto' => 'Foto gagal terkirim. Periksa sambungan internet, lalu pilih foto lagi.']);
     }
 
+    public function test_tombol_ambil_foto_dan_pilih_dari_galeri_mengisi_properti_foto_yang_sama(): void
+    {
+        $halaman = $this->halaman();
+        $html = $halaman->html();
+
+        $this->assertSame(1, preg_match_all('#<input[^>]*type="file"[^>]*capture="environment"[^>]*>#', $html, $kamera));
+        $this->assertSame(2, preg_match_all('#<input[^>]*type="file"[^>]*>#', $html, $semua));
+        foreach ($semua[0] as $input) {
+            $this->assertStringContainsString('wire:model="foto"', $input);
+            $this->assertStringContainsString('accept="image/jpeg,image/png,image/webp"', $input);
+        }
+        $halaman->assertSeeInOrder(['Ambil foto', 'atau pilih dari galeri', 'Kamera tidak terbuka? Pakai pilih dari galeri.']);
+
+        $halaman->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()])->call('simpan')->assertHasNoErrors();
+        $this->assertNotNull(PertemuanKelas::query()->sole()->foto_bukti);
+    }
+
+    public function test_foto_terpilih_tampil_dengan_nama_dan_pratinjau_dan_bisa_diganti(): void
+    {
+        $halaman = $this->halaman()->upload('foto', [$this->fotoContoh()]);
+
+        $halaman->assertSee('bukti.jpg')
+            ->assertSee('Ganti foto')
+            ->assertSeeHtml('alt="Pratinjau foto terpilih"');
+
+        $halaman->upload('foto', [UploadedFile::fake()->createWithContent('IMG_0002.HEIC', 'isi')])
+            ->assertSee('IMG_0002.HEIC')
+            ->assertDontSee('bukti.jpg')
+            ->assertDontSeeHtml('alt="Pratinjau foto terpilih"');
+    }
+
+    public function test_foto_heic_ditolak_dengan_petunjuk_iphone_yang_tampil_satu_kali(): void
+    {
+        $pesan = 'Format foto belum didukung. Di iPhone, buka Pengaturan &gt; Kamera &gt; Format, lalu pilih Paling Kompatibel.';
+        $heic = "\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic".str_repeat("\x00", 64);
+
+        $halaman = $this->halaman()
+            ->set('materi', 'Persamaan kuadrat')
+            ->upload('foto', [UploadedFile::fake()->createWithContent('IMG_0001.HEIC', $heic)])
+            ->call('simpan')
+            ->assertHasErrors('foto');
+
+        $this->assertSame(1, substr_count($halaman->html(), $pesan));
+        $this->assertSame(0, PertemuanKelas::query()->count());
+    }
+
     public function test_blok_yang_bukan_milik_guru_tidak_bisa_dibuka(): void
     {
         $this->actingAs($this->sari->user);

@@ -34,7 +34,7 @@ kali skrip atau tampilan Isi jurnal, atau kamera kios, diubah.
 | 3 | Ubah siswa yang sama menjadi **Sakit**, lalu siswa lain menjadi **Izin** | Ringkasan "N−2 hadir · 2 tidak", tetap tanpa request |
 | 4 | Kembalikan keduanya ke **Hadir** | Ringkasan kembali "N hadir · 0 tidak" |
 | 5 | Ubah satu siswa menjadi **Dispensasi**, lalu pilih **Tidak terlaksana**, lalu **Terlaksana** lagi | Ada satu request per ganti status. Sesudah kembali ke Terlaksana, siswa itu masih Dispensasi dan ringkasan "N−1 hadir · 1 tidak" |
-| 6 | Pilih foto, tunggu "Foto baru terlampir." | Pilihan kehadiran dan ringkasan tidak berubah sesudah unggahan selesai |
+| 6 | Pilih foto lewat **atau pilih dari galeri**, tunggu "Foto terpilih: &lt;nama berkas&gt;" | Pilihan kehadiran dan ringkasan tidak berubah sesudah unggahan selesai |
 | 7 | Isi materi, tekan **Simpan jurnal**, lalu buka lagi jurnalnya dari Hari ini | Status kehadiran yang disimpan sama dengan yang dipilih; ringkasan sesuai |
 
 ## Keadaan gagal
@@ -66,7 +66,7 @@ Siapkan seperti di atas. Buka alat pengembang, tab **Application** →
 
 | No | Langkah | Hasil yang diharapkan |
 |----|---------|-----------------------|
-| 19 | Isi kehadiran, materi, dan foto (tunggu "Foto baru terlampir."). Matikan jaringan (DevTools → Offline, atau matikan WiFi dan data di HP), tekan **Simpan jurnal** | Pesan kuning "Jurnal belum terkirim karena perangkat tidak tersambung ke internet. Isian tetap tersimpan di perangkat ini. Tekan Kirim ulang setelah sambungan kembali." dengan tombol **Kirim ulang**. Isian di layar tidak berubah; kunci draf ada |
+| 19 | Isi kehadiran, materi, dan foto (tunggu "Foto terpilih: &lt;nama berkas&gt;"). Matikan jaringan (DevTools → Offline, atau matikan WiFi dan data di HP), tekan **Simpan jurnal** | Pesan kuning "Jurnal belum terkirim karena perangkat tidak tersambung ke internet. Isian tetap tersimpan di perangkat ini. Tekan Kirim ulang setelah sambungan kembali." dengan tombol **Kirim ulang**. Isian di layar tidak berubah; kunci draf ada |
 | 20 | Hidupkan jaringan lagi | Pesan berganti "Sambungan internet kembali. Tekan Kirim ulang untuk mengirim jurnal." Tidak ada kiriman otomatis (tab Network kosong) |
 | 21 | Tekan **Kirim ulang** | Jurnal tersimpan dengan foto yang tadi terlampir; kembali ke Hari ini; kunci draf hilang |
 | 22 | Ulangi langkah 19, tetapi sesudah jaringan hidup muat ulang halaman, lalu tekan Simpan | Draf dipulihkan (langkah 14). Simpan ditolak dengan "Lampirkan foto bukti mengajar." sampai foto dipilih lagi |
@@ -90,6 +90,42 @@ halaman aman.
 | 30 | Tolak izin kamera di browser, tekan Nyalakan kamera | "Izin kamera ditolak. … lalu tekan Nyalakan kamera lagi. Kehadiran tetap bisa diubah lewat daftar siswa." |
 | 31 | Buka kios presensi di perangkat yang sama sesudah memakai kamera di Isi jurnal | Pilihan kamera kios (nyala/mati) tidak berubah oleh Isi jurnal |
 
+## Foto bukti dari kamera
+
+Kolom foto punya dua input yang mengisi foto yang sama: tombol **Ambil
+foto** (input dengan `capture="environment"`) dan tautan **atau pilih dari
+galeri** (input tanpa `capture`). Tanpa `capture`, Chrome Android membuka
+pemilih foto, yang tidak menawarkan kamera; karena itu kamera dibuka lewat
+input tersendiri. Uji di HP sungguhan, lewat https. Mode HP di browser
+laptop tidak membuka kamera.
+
+### Android (Chrome)
+
+| No | Langkah | Hasil yang diharapkan |
+|----|---------|-----------------------|
+| 32 | Tekan **Ambil foto** | Kamera belakang langsung terbuka, tanpa daftar pilihan dan tanpa keluar dari browser |
+| 33 | Potret, lalu tekan tanda centang/OK di kamera | Kembali ke Isi jurnal; "Mengunggah foto…", lalu pratinjau kecil dan "Foto terpilih: &lt;nama berkas&gt;". Isian kehadiran dan materi tidak berubah |
+| 34 | Tekan **atau pilih dari galeri**, pilih foto lain | Pratinjau dan nama berganti ke foto dari galeri; hanya satu foto yang terpilih |
+| 35 | Tekan **Ambil foto** lagi, lalu batalkan kamera (tombol kembali) | Foto yang sudah terpilih tetap ada |
+| 36 | Isi materi, tekan **Simpan jurnal**, buka lagi jurnalnya | Foto tersimpan tampil tegak (tidak miring), walaupun dipotret dengan HP berdiri atau miring |
+| 37 | Cabut izin kamera Chrome untuk situs ini (ikon gembok → Izin → Kamera → Blokir, atau Setelan Android → Aplikasi → Chrome → Izin → Kamera → Jangan izinkan), lalu tekan **Ambil foto** | Kamera tidak terbuka. Teks "Kamera tidak terbuka? Pakai pilih dari galeri." terlihat di bawah tombol; **atau pilih dari galeri** tetap bisa dipakai |
+| 38 | Matikan data dan WiFi, tekan **Ambil foto** dan potret | Kamera tetap terbuka; sesudahnya pesan "Foto gagal terkirim. Periksa sambungan internet, lalu pilih foto lagi." tampil satu kali. Hidupkan jaringan, pilih foto itu dari galeri: terunggah |
+
+### iPhone (Safari)
+
+| No | Langkah | Hasil yang diharapkan |
+|----|---------|-----------------------|
+| 39 | Tekan **Ambil foto** | Kamera belakang langsung terbuka |
+| 40 | Potret, tekan **Gunakan Foto** | Kembali ke Isi jurnal; pratinjau kecil dan "Foto terpilih: &lt;nama berkas&gt;" |
+| 41 | Tekan **atau pilih dari galeri** | Menu Safari (Perpustakaan Foto, Ambil Foto, Pilih File) atau galeri terbuka; pilih satu foto, pratinjau dan nama berganti |
+| 42 | Dengan Pengaturan → Kamera → Format → **Efisiensi Tinggi**, ambil foto lewat **Ambil foto**, lalu simpan jurnal | Catat hasilnya: tersimpan (Safari mengubahnya menjadi JPEG), atau ditolak dengan "Format foto belum didukung. Di iPhone, buka Pengaturan > Kamera > Format, lalu pilih Paling Kompatibel." Tidak boleh galat umum |
+| 43 | Ulangi langkah 42 dengan foto HEIC lama dari galeri (atau dikirim lewat AirDrop sebagai berkas lewat **Pilih File**) | Sama seperti langkah 42; catat hasilnya |
+| 44 | Ubah ke **Paling Kompatibel**, ambil foto, simpan | Tersimpan, foto tampil tegak |
+| 45 | Tolak akses kamera Safari (Pengaturan → Safari → Kamera → Tolak), tekan **Ambil foto** | Kamera tidak terbuka; teks "Kamera tidak terbuka? Pakai pilih dari galeri." terlihat dan galeri tetap bisa dipakai |
+
+Hasil langkah 42 dan 43 menentukan apakah HEIC perlu diterima server
+(PemrosesFoto belum menerimanya).
+
 ## Uji otomatis di Edge headless
 
 Selain daftar di atas, `window.jurnalKehadiran` diuji di Edge headless
@@ -106,8 +142,13 @@ langkah 12, 14–16, 19–21 (Kirim ulang tanpa foto ditolak, lalu dengan foto
 tersimpan), 17 (draf versi lama dipasang langsung di localStorage),
 pembersihan draf berumur lebih dari 3 hari, 24–26, 28–30, dan 31 (kunci
 localStorage `kios-kamera` tetap kosong). Langkah 13, 18, 22, 23, dan 27
-hanya diuji manual. Langkah 28a ditambahkan sesudah lari headless itu dan
-belum diuji ulang di Edge headless.
+hanya diuji manual. Langkah 28a diuji tersendiri di Edge headless dengan
+database `simas_lasalimu_browser_test`: pesan hilang sesudah Matikan
+kamera dan sesudah memilih Tidak terlaksana, dan tidak muncul lagi saat
+kamera dinyalakan kembali. Langkah 32–45 (foto dari kamera) hanya diuji
+manual di HP. Jam aplikasi yang dipalsukan harus sesudah jam nyata
+perangkat yang menjalankan Edge; kalau tidak, cookie sesi langsung
+kedaluwarsa dan login gagal.
 
 Uji Edge headless berikutnya memakai database tersendiri yang namanya
 berakhiran `_test` (misalnya `simas_lasalimu_browser_test`), bukan
