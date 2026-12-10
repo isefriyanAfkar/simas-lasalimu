@@ -6,11 +6,14 @@ use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Attendance\Services\KartuPresensiService;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
+use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Resources\PresensiHarians\Pages\ListPresensiHarians;
@@ -83,6 +86,25 @@ class PresensiHarianResourceTest extends TestCase
 
         $rekap = PresensiHarian::query()->sole();
         $this->assertSame([StatusPresensi::Hadir, '07:20:00', 5], [$rekap->status, $rekap->jam_masuk, $rekap->menit_terlambat]);
+    }
+
+    /**
+     * Presensi manual boleh untuk siswa yang sudah lulus atau keluar
+     * (tanggal sebelum tanggal keluarnya), jadi pencarian nama di form ini
+     * juga menemukannya, dengan statusnya. Pencarian di layar kartu tetap
+     * hanya siswa aktif.
+     */
+    public function test_pencarian_nama_presensi_manual_menemukan_siswa_yang_sudah_lulus(): void
+    {
+        $citra = Siswa::factory()->for(User::factory()->state(['name' => 'Citra Lestari']))->create(['status' => StatusSiswa::Lulus, 'tanggal_keluar' => '2026-11-20']);
+        $this->actingAs($this->petugas);
+
+        $halaman = Livewire::test(ListPresensiHarians::class)
+            ->mountAction('manual')
+            ->call('callSchemaComponentMethod', 'mountedActionSchema0.orang_id', 'getSearchResultsForJs', ['search' => 'Citra']);
+
+        $this->assertSame([['label' => "Citra Lestari (NIS {$citra->nis}) — Lulus", 'value' => (string) $citra->id, 'isDisabled' => false]], $halaman->effects['returns'][0] ?? null);
+        $this->assertSame([], app(KartuPresensiService::class)->cariPemegang(KelompokPresensi::Siswa, 'Citra'));
     }
 
     public function test_jam_masuk_manual_berisi_jam_sekolah_saat_form_dibuka(): void

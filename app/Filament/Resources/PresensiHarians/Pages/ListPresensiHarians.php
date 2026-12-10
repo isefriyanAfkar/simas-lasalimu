@@ -54,7 +54,7 @@ class ListPresensiHarians extends ListRecords
                     Select::make('orang_id')
                         ->label('Nama')
                         ->searchable()
-                        ->getSearchResultsUsing(fn (string $search, Get $get): array => app(KartuPresensiService::class)->cariPemegang(self::kelompokDari($get), $search))
+                        ->getSearchResultsUsing(fn (string $search, Get $get): array => app(KartuPresensiService::class)->cariPemegang(self::kelompokDari($get), $search, termasukSiswaTidakAktif: true))
                         ->getOptionLabelUsing(fn (mixed $value, Get $get): ?string => is_numeric($value) ? app(KartuPresensiService::class)->labelPemegang(self::kelompokDari($get), (int) $value) : null)
                         ->helperText('Ketik nama atau NIS/NIP.')
                         ->required(),

@@ -137,19 +137,24 @@ class KartuPresensiService
     }
 
     /**
-     * Active students or staff matching a name, NIS or NIP, for the holder
-     * field: at most 20, by name.
+     * Siswa atau PTK aktif yang cocok dengan nama, NIS, atau NIP, untuk
+     * kolom pemegang: paling banyak 20, urut nama. Dengan
+     * $termasukSiswaTidakAktif (form presensi manual), siswa yang sudah
+     * Lulus atau Keluar ikut dicari, dengan statusnya di label, karena
+     * presensi manual untuk tanggal sebelum tanggal keluarnya masih boleh
+     * (PresensiGerbangService::catatManual). Kartu tetap hanya untuk yang
+     * aktif.
      *
      * @return array<int, string>
      */
-    public function cariPemegang(KelompokPresensi $kelompok, string $cari): array
+    public function cariPemegang(KelompokPresensi $kelompok, string $cari, bool $termasukSiswaTidakAktif = false): array
     {
         $cari = '%'.addcslashes(trim($cari), '%_\\').'%';
 
         if ($kelompok === KelompokPresensi::Siswa) {
             return Siswa::query()
                 ->with('user')
-                ->where('status', StatusSiswa::Aktif->value)
+                ->when(! $termasukSiswaTidakAktif, fn (Builder $query): Builder => $query->where('status', StatusSiswa::Aktif->value))
                 ->where(fn (Builder $query): Builder => $query->where('nis', 'like', $cari)->orWhereHas('user', fn (Builder $user): Builder => $user->where('name', 'like', $cari)))
                 ->orderBy(User::query()->select('name')->whereColumn('users.id', 'siswa.user_id'))
                 ->orderBy('siswa.id')
@@ -346,7 +351,7 @@ class KartuPresensiService
 
     private static function labelSiswa(Siswa $siswa): string
     {
-        return "{$siswa->user->name} (NIS {$siswa->nis})";
+        return "{$siswa->user->name} (NIS {$siswa->nis})".($siswa->status === StatusSiswa::Aktif ? '' : " — {$siswa->status->label()}");
     }
 
     private static function labelPtk(Ptk $ptk): string

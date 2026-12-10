@@ -199,7 +199,9 @@ class PresensiGerbangService
      * hari itu (misalnya kartu tertinggal, atau kabar sakit dari orang tua).
      *
      * Aturan:
-     * - kelompok dan orang_id menunjuk siswa aktif, atau PTK aktif. Rombel
+     * - kelompok dan orang_id menunjuk siswa, atau PTK aktif. Siswa yang
+     *   sudah Lulus atau Keluar boleh untuk tanggal sebelum hari ini yang
+     *   tidak sesudah tanggal_keluar-nya; hari ini siswa harus aktif. Rombel
      *   siswa diambil dari tahun ajaran yang memuat tanggal catatan (aktif
      *   atau tidak), jadi 26 Juni yang dicatat awal Juli memakai rombel
      *   tahun ajaran lama; ditolak kalau tanggal itu tidak masuk tahun
@@ -258,6 +260,10 @@ class PresensiGerbangService
                 if ($pesan !== null) {
                     $galat->add('tanggal', $pesan);
                 }
+            }
+
+            if (! $galat->hasAny(['kelompok', 'orang_id', 'tanggal']) && $orang['model'] instanceof Siswa) {
+                $this->siswaTidakAktifPadaTanggal($orang['model'], $orang['nama'], (string) $data['tanggal'], $galat);
             }
 
             if (! $galat->hasAny(['kelompok', 'orang_id', 'tanggal']) && $orang['model'] instanceof Siswa) {
@@ -455,13 +461,7 @@ class PresensiGerbangService
                 return ['model' => null, 'nama' => '', 'rombel_id' => null, 'pesan' => 'Siswa tidak ditemukan.'];
             }
 
-            $nama = $siswa->user->name;
-
-            if ($siswa->status !== StatusSiswa::Aktif) {
-                return ['model' => $siswa, 'nama' => $nama, 'rombel_id' => null, 'pesan' => "{$nama} tidak aktif ({$siswa->status->label()})."];
-            }
-
-            return ['model' => $siswa, 'nama' => $nama, 'rombel_id' => null, 'pesan' => null];
+            return ['model' => $siswa, 'nama' => $siswa->user->name, 'rombel_id' => null, 'pesan' => null];
         }
 
         $ptk = Ptk::query()->with('user')->find($id);
@@ -471,6 +471,28 @@ class PresensiGerbangService
         }
 
         return ['model' => $ptk, 'nama' => $ptk->nama_lengkap, 'rombel_id' => null, 'pesan' => $ptk->status === StatusPtk::Aktif ? null : "{$ptk->nama_lengkap} tidak aktif ({$ptk->status->label()})."];
+    }
+
+    /**
+     * Siswa yang tidak aktif lagi (Lulus, Mutasi keluar, Keluar) boleh
+     * dicatat untuk tanggal sebelum hari ini selama tanggal itu tidak
+     * sesudah tanggal_keluar-nya. Hari ini, atau tanpa tanggal_keluar,
+     * ditolak sebagai tidak aktif; tanggal sesudah tanggal_keluar ditolak
+     * dengan menyebut tanggal itu.
+     */
+    private function siswaTidakAktifPadaTanggal(Siswa $siswa, string $nama, string $tanggal, MessageBag $galat): void
+    {
+        if ($siswa->status === StatusSiswa::Aktif) {
+            return;
+        }
+
+        $tanggalKeluar = $siswa->tanggal_keluar?->toDateString();
+
+        if ($tanggalKeluar === null || $tanggal === $this->waktuSekolah->hariIni()) {
+            $galat->add('orang_id', "{$nama} tidak aktif ({$siswa->status->label()}).");
+        } elseif ($tanggal > $tanggalKeluar) {
+            $galat->add('tanggal', "{$nama} berstatus {$siswa->status->label()} sejak {$tanggalKeluar}; presensi sesudah tanggal itu tidak bisa dicatat.");
+        }
     }
 
     /**

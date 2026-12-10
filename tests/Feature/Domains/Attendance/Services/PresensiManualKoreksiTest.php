@@ -14,7 +14,9 @@ use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\PresensiGerbangService;
+use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
@@ -216,6 +218,38 @@ class PresensiManualKoreksiTest extends TestCase
         $this->tahunAjaranLamaDenganBudi();
 
         $this->assertGalat('tanggal', 'Tanggal 2026-07-06 tidak termasuk tahun ajaran mana pun.', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-07-06', 'status' => 'sakit'])));
+    }
+
+    /**
+     * Siswa kelas XII yang lulus 1 Juli 2026: surat sakit tertanggal 26 Juni
+     * masih bisa dicatat dengan rombel tahun ajaran lamanya.
+     */
+    public function test_siswa_lulus_boleh_dicatat_untuk_tanggal_lampau_sebelum_lulus(): void
+    {
+        $xb = $this->tahunAjaranLamaDenganBudi();
+        $this->budi->update(['status' => StatusSiswa::Lulus, 'tanggal_keluar' => '2026-07-01']);
+
+        $rekap = $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-06-26', 'status' => 'sakit']));
+
+        $this->assertSame([StatusPresensi::Sakit, $xb->id], [$rekap->status, $rekap->rombel_id]);
+    }
+
+    /**
+     * Siswa yang keluar 1 Maret 2027: 1 Maret masih boleh, 15 Mei (Sabtu,
+     * hari sekolah di sini) ditolak dengan menyebut tanggal keluarnya, dan
+     * hari ini ditolak karena tidak aktif.
+     */
+    public function test_siswa_keluar_ditolak_untuk_tanggal_sesudah_tanggal_keluarnya(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-05-20 10:00:00', 'Asia/Makassar'));
+        WaktuPresensi::query()->where('hari', Hari::Sabtu->value)->update(['hari_sekolah' => true, 'mulai_masuk' => '06:00:00', 'batas_masuk' => '07:15:00', 'mulai_pulang' => '12:00:00', 'batas_pulang' => '14:00:00']);
+        $this->budi->update(['status' => StatusSiswa::Keluar, 'tanggal_keluar' => '2027-03-01']);
+
+        $this->assertGalat('tanggal', 'Budi Santoso berstatus Keluar sejak 2027-03-01; presensi sesudah tanggal itu tidak bisa dicatat.', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2027-05-15', 'status' => 'sakit'])));
+        $this->assertGalat('orang_id', 'Budi Santoso tidak aktif (Keluar).', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2027-05-20', 'status' => 'sakit'])));
+
+        $rekap = $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2027-03-01', 'status' => 'izin']));
+        $this->assertSame($this->xa->id, $rekap->rombel_id);
     }
 
     public function test_attendance_without_a_start_date_takes_no_manual_entry(): void
