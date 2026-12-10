@@ -135,6 +135,7 @@ class GuruPenggantiTest extends TestCase
         $this->assertValidationError('tanggal', 'Guru pengganti hanya bisa ditunjuk untuk hari ini atau sesudahnya.', fn () => $this->tunjuk(3, $this->sari, ['tanggal' => '2026-12-06']));
         $this->assertValidationError('blok', 'Pilih jam mengajar guru yang berhalangan.', fn () => $this->tunjuk(3, $this->sari, ['blok' => 'r999-m1-j3']));
         $this->assertValidationError('alasan', 'Pilih alasan guru berhalangan.', fn () => $this->tunjuk(3, $this->sari, ['alasan' => null]));
+        $this->assertValidationError('alasan', 'Pilih alasan guru berhalangan.', fn () => $this->tunjuk(3, $this->sari, ['alasan' => 'pulang_lebih_awal']));
         $this->assertValidationError('keterangan_alasan', 'Tulis keterangan alasannya.', fn () => $this->tunjuk(3, $this->sari, ['alasan' => 'lainnya']));
 
         $this->tunjuk(3, $this->sari);

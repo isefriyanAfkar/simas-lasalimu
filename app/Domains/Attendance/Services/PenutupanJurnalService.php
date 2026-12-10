@@ -5,8 +5,10 @@ namespace App\Domains\Attendance\Services;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Attendance\Enums\AksiPresensi;
+use App\Domains\Attendance\Enums\AlasanTidakTerlaksana;
 use App\Domains\Attendance\Enums\AsalStatusKehadiran;
 use App\Domains\Attendance\Enums\JenisPertemuan;
+use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
 use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Enums\StatusPresensi;
@@ -50,6 +52,12 @@ use Throwable;
  *   RekapPresensiKelas::jamTidakTerisiPerGuru, sehingga team teaching
  *   terhitung bagi setiap gurunya; blok yang punya guru pengganti dihitung
  *   untuk penggantinya;
+ * - kecuali blok tanpa jurnal yang mulai pada atau sesudah jam pulang
+ *   siswa hari itu (mulai pulang JadwalPresensi kelompok siswa, sesudah
+ *   pengecualian waktu): jurnalnya tidak terlaksana dengan alasan pulang
+ *   lebih awal, tanpa kehadiran, sehingga tanpa alpa dan bolos, dan tidak
+ *   dihitung tidak terisi. Hari tanpa jam gerbang siswa tidak memakai
+ *   aturan ini;
  * - kehadiran "tidak hadir" semua jurnal tanggal itu ditetapkan menjadi
  *   sakit, izin, bolos, atau alpa menurut gerbang (tetapkanAlpaBolos);
  * - jumlah alpa dan bolosnya disimpan di baris penutupan.
@@ -75,6 +83,7 @@ class PenutupanJurnalService
         private PertemuanGuru $pertemuanGuru,
         private PresensiGerbang $presensiGerbang,
         private KesehatanServer $kesehatanServer,
+        private JadwalPresensi $jadwalPresensi,
     ) {}
 
     /**
@@ -277,14 +286,27 @@ class PenutupanJurnalService
             }
 
             $blok = $this->pertemuanGuru->blokTerjadwal($tanggal);
+            $jamPulang = $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)->jam?->mulaiPulang;
             $tidakTerisi = 0;
 
             foreach ($blok as $satu) {
                 $baris = $satu->jurnal === null ? $this->barisTidakTerisi($satu, $sekarang) : null;
 
-                if ($baris !== null) {
-                    $tidakTerisi += DB::table('pertemuan_kelas')->insertOrIgnore($baris);
+                if ($baris === null) {
+                    continue;
                 }
+
+                if ($jamPulang !== null && self::jam($satu->mulai) >= self::jam($jamPulang)) {
+                    DB::table('pertemuan_kelas')->insertOrIgnore([
+                        ...$baris,
+                        'status' => StatusPertemuan::TidakTerlaksana->value,
+                        'alasan' => AlasanTidakTerlaksana::PulangLebihAwal->value,
+                    ]);
+
+                    continue;
+                }
+
+                $tidakTerisi += DB::table('pertemuan_kelas')->insertOrIgnore($baris);
             }
 
             $jumlah = $this->tetapkanAlpaBolos($tanggal, PertemuanKelas::query()->where('tanggal', $tanggal)->sharedLock()->pluck('id')->map(fn (mixed $id): int => (int) $id)->all());

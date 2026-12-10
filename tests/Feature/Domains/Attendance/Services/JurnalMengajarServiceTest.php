@@ -131,6 +131,7 @@ class JurnalMengajarServiceTest extends TestCase
     public function test_tidak_terlaksana_tanpa_foto_dan_tanpa_kehadiran(): void
     {
         $this->assertValidationError('alasan', 'Pilih alasan pertemuan tidak terlaksana.', fn () => $this->isi($this->hafida, 1, ['status' => 'tidak_terlaksana'], denganFoto: false));
+        $this->assertValidationError('alasan', 'Pilih alasan pertemuan tidak terlaksana.', fn () => $this->isi($this->hafida, 1, ['status' => 'tidak_terlaksana', 'alasan' => 'pulang_lebih_awal'], denganFoto: false));
         $this->assertValidationError('keterangan_alasan', 'Tulis keterangan alasannya.', fn () => $this->isi($this->hafida, 1, ['status' => 'tidak_terlaksana', 'alasan' => 'lainnya'], denganFoto: false));
 
         $jurnal = $this->isi($this->hafida, 1);

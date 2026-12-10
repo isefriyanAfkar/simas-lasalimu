@@ -71,6 +71,7 @@ class JamTidakTerisiDanBukaKunciTest extends TestCase
     {
         $this->assertValidationError('alasan', 'Pilih alasan jam tidak terisi.', fn () => $this->isiAlasan([]));
         $this->assertValidationError('alasan', 'Pilih alasan jam tidak terisi.', fn () => $this->isiAlasan(['alasan' => 'libur']));
+        $this->assertValidationError('alasan', 'Pilih alasan jam tidak terisi.', fn () => $this->isiAlasan(['alasan' => 'pulang_lebih_awal']));
         $this->assertValidationError('keterangan_alasan', 'Tulis keterangan alasannya.', fn () => $this->isiAlasan(['alasan' => 'lainnya']));
         $this->assertNull($this->tidakTerisi->refresh()->alasan);
     }

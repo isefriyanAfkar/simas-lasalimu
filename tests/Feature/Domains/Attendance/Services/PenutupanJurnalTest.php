@@ -4,9 +4,11 @@ namespace Tests\Feature\Domains\Attendance\Services;
 
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Models\KehadiranKelas;
+use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\PenutupanJurnal;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
@@ -81,6 +83,26 @@ class PenutupanJurnalTest extends TestCase
 
         $penutupan = PenutupanJurnal::query()->sole();
         $this->assertSame(['2026-12-07', true, 4, 0, 0, '2026-12-08 00:10:00'], [$penutupan->tanggal->toDateString(), $penutupan->ada_pelajaran, $penutupan->jumlah_tidak_terisi, $penutupan->jumlah_alpa, $penutupan->jumlah_bolos, $penutupan->ditutup_pada->format('Y-m-d H:i:s')]);
+    }
+
+    /**
+     * Siswa dipulangkan lebih awal lewat pengecualian waktu (mulai pulang
+     * 10.15): blok yang mulai pukul 10.15 atau sesudahnya menjadi tidak
+     * terlaksana karena pulang lebih awal, tanpa kehadiran, dan tidak
+     * dihitung tidak terisi. Blok sebelumnya tetap tidak terisi.
+     */
+    public function test_blok_sesudah_jam_pulang_lebih_awal_menjadi_tidak_terlaksana_bukan_tidak_terisi(): void
+    {
+        PengecualianWaktuPresensi::factory()->create(['tanggal' => '2026-12-07', 'kelompok' => KelompokPresensi::Siswa, 'mulai_masuk' => '06:00:00', 'batas_masuk' => '07:15:00', 'mulai_pulang' => '10:15:00', 'batas_pulang' => '12:00:00']);
+
+        $hasil = $this->tutup('2026-12-08 00:10:00');
+
+        $this->assertSame([['tanggal' => '2026-12-07', 'ada_pelajaran' => true, 'tidak_terisi' => 3, 'alpa' => 0, 'bolos' => 0]], $hasil);
+        $this->assertSame([[1, 'tidak_terisi', null], [3, 'tidak_terisi', null], [4, 'tidak_terisi', null], [5, 'tidak_terlaksana', 'pulang_lebih_awal'], [6, 'tidak_terlaksana', 'pulang_lebih_awal']], PertemuanKelas::query()->orderBy('jam_mulai_ke')->get()->map(fn (PertemuanKelas $jurnal): array => [
+            $jurnal->jam_mulai_ke, $jurnal->status->value, $jurnal->alasan?->value,
+        ])->all());
+        $this->assertSame(0, KehadiranKelas::query()->count());
+        $this->assertSame(3, PenutupanJurnal::query()->sole()->jumlah_tidak_terisi);
     }
 
     public function test_tanggal_ditutup_sesudah_harinya_lewat_dan_mulai_tanggal_berlaku(): void

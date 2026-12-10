@@ -271,7 +271,7 @@ class JurnalMengajarService
         /** @var array{tanggal: string, alasan: string, keterangan_alasan?: string|null} $valid */
         $valid = Validator::make($data, [
             'tanggal' => ['required', 'date_format:Y-m-d'],
-            'alasan' => ['required', Rule::enum(AlasanTidakTerlaksana::class)],
+            'alasan' => ['required', Rule::enum(AlasanTidakTerlaksana::class)->except(AlasanTidakTerlaksana::PulangLebihAwal)],
             'keterangan_alasan' => ['nullable', 'required_if:alasan,'.AlasanTidakTerlaksana::Lainnya->value, 'string', 'max:500'],
         ], [
             'tanggal.required' => 'Pilih tanggal.',
@@ -461,7 +461,7 @@ class JurnalMengajarService
 
         /** @var array{alasan: string, keterangan_alasan?: string|null} $valid */
         $valid = Validator::make($data, [
-            'alasan' => ['required', Rule::enum(AlasanTidakTerlaksana::class)],
+            'alasan' => ['required', Rule::enum(AlasanTidakTerlaksana::class)->except(AlasanTidakTerlaksana::PulangLebihAwal)],
             'keterangan_alasan' => ['nullable', 'required_if:alasan,'.AlasanTidakTerlaksana::Lainnya->value, 'string', 'max:500'],
         ], [
             'alasan.required' => 'Pilih alasan jam tidak terisi.',
@@ -851,7 +851,7 @@ class JurnalMengajarService
             'materi' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, 'required', 'string', 'max:2000'],
             'kehadiran' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, 'array'],
             'kehadiran.*' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, Rule::in(array_keys(StatusKehadiranKelas::pilihanGuru()))],
-            'alasan' => ['exclude_unless:status,'.StatusPertemuan::TidakTerlaksana->value, 'required', Rule::enum(AlasanTidakTerlaksana::class)],
+            'alasan' => ['exclude_unless:status,'.StatusPertemuan::TidakTerlaksana->value, 'required', Rule::enum(AlasanTidakTerlaksana::class)->except(AlasanTidakTerlaksana::PulangLebihAwal)],
             'keterangan_alasan' => ['exclude_unless:status,'.StatusPertemuan::TidakTerlaksana->value, 'nullable', 'required_if:alasan,'.AlasanTidakTerlaksana::Lainnya->value, 'string', 'max:500'],
         ], [
             'status.required' => 'Pilih apakah pertemuan terlaksana.',
