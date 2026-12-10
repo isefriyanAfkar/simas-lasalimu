@@ -497,6 +497,16 @@ class JadwalPelajaran
         }
 
         $calonPengganti = $this->calonPengganti($entri->flatten(1), $sampai);
+        $perHari = [];
+        $dipakai = [];
+
+        foreach ($entri as $versiId => $entriVersi) {
+            $dipakai[$versiId] = array_flip($entriVersi->pluck('penugasan_mengajar_id')->filter()->map(fn (mixed $id): int => (int) $id)->all());
+
+            foreach ($entriVersi as $satu) {
+                $perHari[$versiId][$satu->hari->value][] = $satu;
+            }
+        }
 
         $hasil = [];
 
@@ -515,14 +525,13 @@ class JadwalPelajaran
                 }
             }
 
-            $hariKe = Hari::dari($tanggal);
-            $entriVersi = $entri->get($versiTanggal->getKey()) ?? new EloquentCollection;
-            $dipakaiVersi = array_flip($entriVersi->pluck('penugasan_mengajar_id')->filter()->map(fn (mixed $id): int => (int) $id)->all());
+            $versiId = $versiTanggal->getKey();
+            $dipakaiVersi = $dipakai[$versiId] ?? [];
 
-            foreach ($entriVersi as $satu) {
+            foreach ($perHari[$versiId][Hari::dari($tanggal)->value] ?? [] as $satu) {
                 $jam = $slot[$satu->jam_ke] ?? null;
 
-                if ($satu->hari !== $hariKe || $jam === null) {
+                if ($jam === null) {
                     continue;
                 }
 

@@ -11,9 +11,11 @@ use App\Filament\Guru\Pages\HariIni;
 use App\Filament\Guru\Pages\IsiJurnal;
 use App\Filament\Guru\Pages\MengajarDiLuarJadwal;
 use Carbon\CarbonImmutable;
+use Closure;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
@@ -66,6 +68,26 @@ class TukarDanPenggantiPanelGuruTest extends TestCase
             ->call('lanjut')
             ->assertHasNoErrors()
             ->assertRedirect(IsiJurnal::getUrl(['tukar' => $sasaran, 'dari' => 6, 'sampai' => 6, 'asli' => $asli]));
+    }
+
+    /**
+     * Calon jam asli dibaca sekali saat kelas dipilih (paling banyak 40
+     * query untuk 13 tanggal); memilih jam sesudahnya tidak membaca ulang
+     * roster (paling banyak 10 query).
+     */
+    public function test_memilih_kelas_dan_jam_dalam_batas_query(): void
+    {
+        $this->actingAs($this->hafida->user);
+        $halaman = Livewire::test(MengajarDiLuarJadwal::class);
+
+        $this->assertLessThanOrEqual(40, $this->hitungQuery(fn () => $halaman->set('sasaran', 'r'.$this->xb->id.'-m'.$this->mtk->id)));
+        $halaman->assertSeeText('Senin, 7 Desember 2026 · Jam ke-3 · 08.30–09.15');
+
+        foreach (['jamMulaiKe' => 6, 'jamSelesaiKe' => 6] as $isian => $nilai) {
+            $this->assertLessThanOrEqual(10, $this->hitungQuery(fn () => $halaman->set($isian, $nilai)));
+        }
+
+        $halaman->assertSeeText(['Senin, 7 Desember 2026 · Jam ke-3 · 08.30–09.15', 'Jam ke-6 · 11.00–11.45']);
     }
 
     public function test_pilihan_yang_tidak_ada_di_daftar_ditolak_sebelum_lanjut(): void
@@ -162,6 +184,20 @@ class TukarDanPenggantiPanelGuruTest extends TestCase
         Livewire::test(HariIni::class)
             ->assertSeeText('Menggantikan Hafida')
             ->assertSeeHtml('href="'.IsiJurnal::getUrl(['blok' => $this->blokContoh($this->hafida, 3)->kunci()]).'"');
+    }
+
+    /**
+     * Jumlah query database selama $aksi berjalan.
+     */
+    private function hitungQuery(Closure $aksi): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $aksi();
+        $jumlah = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $jumlah;
     }
 
     private function fotoContoh(): UploadedFile

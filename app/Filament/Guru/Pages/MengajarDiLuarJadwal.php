@@ -10,6 +10,7 @@ use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Illuminate\Validation\Rule;
+use Livewire\Attributes\Locked;
 
 /**
  * Langkah pertama tukar jam di panel guru: guru memilih kelasnya, jam
@@ -17,7 +18,10 @@ use Illuminate\Validation\Rule;
  * mode tukar. Pilihan dibaca dari PertemuanGuru (pilihanSasaranTukar,
  * pilihanJamTukar, calonJamAsli); yang memutuskan tetap
  * JurnalMengajarService::tukar saat jurnal disimpan. Halaman ini tidak
- * menulis apa pun.
+ * menulis apa pun. Pilihan kelas dan jam dibaca sekali saat halaman
+ * dibuka, calon jam asli sekali setiap kali kelas dipilih; keduanya
+ * disimpan selama halaman terbuka, jadi memilih jam tidak membaca ulang
+ * roster. lanjut() memeriksa pilihan dengan bacaan baru.
  */
 class MengajarDiLuarJadwal extends Page
 {
@@ -38,6 +42,44 @@ class MengajarDiLuarJadwal extends Page
      */
     public string $asli = '';
 
+    /**
+     * Pilihan kelas dan jam hari ini, dibaca sekali saat halaman dibuka.
+     *
+     * @var array<string, string>
+     */
+    #[Locked]
+    public array $pilihanSasaran = [];
+
+    /**
+     * @var array<int, string>
+     */
+    #[Locked]
+    public array $pilihanJam = [];
+
+    /**
+     * Calon jam asli kelas terpilih, dibaca sekali setiap kali kelas
+     * dipilih (updatedSasaran), bukan di setiap request: memilih jam tidak
+     * membaca ulang roster. Hanya untuk tampilan; lanjut() memeriksa
+     * pilihan dengan bacaan baru.
+     *
+     * @var array<string, string>
+     */
+    #[Locked]
+    public array $pilihanAsli = [];
+
+    public function mount(): void
+    {
+        $ptk = $this->ptk();
+        $this->pilihanSasaran = app(PertemuanGuru::class)->pilihanSasaranTukar($ptk);
+        $this->pilihanJam = app(PertemuanGuru::class)->pilihanJamTukar($ptk);
+    }
+
+    public function updatedSasaran(): void
+    {
+        $this->asli = '';
+        $this->pilihanAsli = $this->bacaPilihanAsli();
+    }
+
     public function lanjut(): void
     {
         $ptk = $this->ptk();
@@ -47,7 +89,7 @@ class MengajarDiLuarJadwal extends Page
             'sasaran' => ['required', Rule::in(array_keys(app(PertemuanGuru::class)->pilihanSasaranTukar($ptk)))],
             'jamMulaiKe' => ['required', Rule::in($pilihanJam)],
             'jamSelesaiKe' => ['required', Rule::in($pilihanJam), 'gte:jamMulaiKe'],
-            'asli' => ['required', Rule::in(array_keys($this->pilihanAsli()))],
+            'asli' => ['required', Rule::in(array_keys($this->bacaPilihanAsli()))],
         ], [
             'sasaran.*' => 'Pilih kelas yang Anda ajar.',
             'jamMulaiKe.*' => 'Pilih jam pelajaran hari ini yang kosong.',
@@ -63,12 +105,7 @@ class MengajarDiLuarJadwal extends Page
      */
     protected function getViewData(): array
     {
-        $ptk = $this->ptk();
-
         return [
-            'pilihanSasaran' => app(PertemuanGuru::class)->pilihanSasaranTukar($ptk),
-            'pilihanJam' => app(PertemuanGuru::class)->pilihanJamTukar($ptk),
-            'pilihanAsli' => $this->pilihanAsli(),
             'kembali' => HariIni::getUrl(),
         ];
     }
@@ -79,7 +116,7 @@ class MengajarDiLuarJadwal extends Page
      *
      * @return array<string, string>
      */
-    private function pilihanAsli(): array
+    private function bacaPilihanAsli(): array
     {
         if ($this->sasaran === '') {
             return [];

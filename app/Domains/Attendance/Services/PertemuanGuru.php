@@ -381,20 +381,58 @@ class PertemuanGuru
      * BATAS_HARI_TUKAR hari sebelum atau sesudah hari ini yang boleh
      * menjadi jam asli (bolehJadiJamAsli). Urut tanggal lalu jam.
      *
+     * Jadwal, penunjukan pengganti, dan jurnal sasaran itu masing-masing
+     * dibaca sekali untuk seluruh rentang, jadi jumlah query tidak
+     * bertambah per tanggal.
+     *
      * @return list<BlokPertemuan>
      */
     public function calonJamAsli(Ptk $ptk, string $sasaran): array
     {
         $hariIni = CarbonImmutable::parse($this->waktuSekolah->hariIni());
+        $dari = $hariIni->subDays(self::BATAS_HARI_TUKAR)->toDateString();
+        $sampai = $hariIni->addDays(self::BATAS_HARI_TUKAR)->toDateString();
+        $perTanggal = [];
+
+        foreach ($this->jadwalPelajaran->antara($dari, $sampai) as $kejadian) {
+            $sasaranKejadian = $kejadian->kelompok !== null
+                ? 'k'.$kejadian->kelompok->getKey()
+                : 'r'.$kejadian->rombel?->getKey().'-m'.$kejadian->mataPelajaran->getKey();
+
+            if ($sasaranKejadian === $sasaran) {
+                $perTanggal[$kejadian->tanggal][] = $kejadian;
+            }
+        }
+
+        if ($perTanggal === []) {
+            return [];
+        }
+
+        $penggantian = PenggantianGuru::query()
+            ->with(['ptkAsal.user', 'ptkPengganti.user'])
+            ->whereBetween('tanggal', [$dari, $sampai])
+            ->get()
+            ->mapWithKeys(fn (PenggantianGuru $satu): array => [$satu->tanggal->toDateString().'|'.self::kunciPenggantian($satu) => $satu])
+            ->all();
+        $contoh = $perTanggal[array_key_first($perTanggal)][0];
+        $jurnal = PertemuanKelas::query()
+            ->with('ditukarKe')
+            ->whereBetween('tanggal', [$dari, $sampai])
+            ->where(fn (Builder $query): Builder => $contoh->kelompok !== null
+                ? $query->where('kelompok_mapel_pilihan_id', $contoh->kelompok->getKey())
+                : $query->where('rombel_id', $contoh->rombel?->getKey())->where('mata_pelajaran_id', $contoh->mataPelajaran->getKey()))
+            ->get()
+            ->mapWithKeys(fn (PertemuanKelas $satu): array => [$satu->tanggal->toDateString().'|'.self::kunciJurnal($satu) => $satu])
+            ->all();
+        ksort($perTanggal);
         $calon = [];
 
-        foreach ($this->jamPelajaran->antara($hariIni->subDays(self::BATAS_HARI_TUKAR)->toDateString(), $hariIni->addDays(self::BATAS_HARI_TUKAR)->toDateString()) as $hari) {
-            if (! $hari->adaPelajaran()) {
-                continue;
-            }
+        foreach ($perTanggal as $tanggal => $kejadian) {
+            foreach ($this->blok($kejadian) as $satu) {
+                $kunci = $tanggal.'|'.$satu->kunci();
+                $blok = $satu->denganPenggantian($penggantian[$kunci] ?? null)->denganJurnal($jurnal[$kunci] ?? null);
 
-            foreach ($this->pada($ptk, $hari->tanggal)->blok as $blok) {
-                if (self::sasaranBlok($blok) === $sasaran && self::bolehJadiJamAsli($blok, $ptk)) {
+                if (self::bolehJadiJamAsli($blok, $ptk)) {
                     $calon[] = $blok;
                 }
             }
