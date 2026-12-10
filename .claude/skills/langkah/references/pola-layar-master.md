@@ -151,6 +151,21 @@ CLAUDE.md.
   layar baru tidak cocok ke grup mana pun, usulkan grupnya di rencana,
   jangan menebak. `tests/Feature/Filament/NavigasiPanelTest.php` memeriksa
   grup dan urutan setiap layar, jadi layar baru ikut ditambahkan di sana.
+- **Unggah berkas.** Di panel admin, utamakan `FileUpload` Filament. Input
+  file buatan sendiri dengan `wire:model` (misalnya di panel guru) wajib
+  memakai pengaman unggahan yang sama dengan Isi jurnal
+  (`resources/views/filament/guru/pages/isi-jurnal/skrip.blade.php`):
+  - unggahan dibatalkan kalau perangkat offline saat mulai atau selama
+    mengunggah;
+  - unggahan dibatalkan sesudah 20 detik tanpa kemajuan, dihitung sejak
+    `livewire-upload-start`, sehingga request yang menggantung juga
+    tertangkap; unggahan lambat yang masih bergerak tidak dibatalkan;
+  - pesan "… gagal terkirim …" ditampilkan dari browser, satu kali;
+  - antrean dikosongkan dengan `$wire.cancelUpload(...)`, sehingga berkas
+    bisa dipilih lagi tanpa memuat ulang halaman;
+  - penanda "Mengunggah…" diatur dari keadaan Alpine, bukan `wire:loading`.
+  Saat modul kedua membutuhkan pengaman ini, angkat dulu menjadi komponen
+  bersama, lalu pakai di kedua tempat. Jangan menyalinnya.
 
 ## Ramah pengguna
 
