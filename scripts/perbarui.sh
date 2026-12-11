@@ -232,8 +232,8 @@ backup_database() {
 
 # Pemeriksaan prasyarat: gagal di sini tidak menyentuh situs.
 periksa_prasyarat() {
-    # Validasi DUMP_BIN kalau diatur
-    if [ -n "$DUMP_BIN" ] && [ ! -x "$DUMP_BIN" ]; then
+    # Validasi DUMP_BIN kalau diatur: harus file biasa yang bisa dijalankan.
+    if [ -n "$DUMP_BIN" ] && { [ ! -f "$DUMP_BIN" ] || [ ! -x "$DUMP_BIN" ]; }; then
         echo "DUMP_BIN=$DUMP_BIN tidak ditemukan atau tidak bisa dijalankan." >&2
         return 1
     fi

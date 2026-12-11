@@ -193,6 +193,7 @@ class KesehatanServerTest extends TestCase
         $this->service()->catatJadwalBerjalan();
 
         Cache::flush();
+        $this->app->forgetInstance(CatatanKesehatan::class);
 
         $this->assertSame('07/12/2026 07.08', $this->baris('Penutupan jurnal terakhir berhasil')['nilai']);
         $this->assertSame('terakhir berjalan 07/12/2026 07.08', $this->baris('Penjadwal (schedule:run)')['nilai']);

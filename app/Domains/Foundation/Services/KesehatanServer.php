@@ -62,13 +62,12 @@ class KesehatanServer
             }
         }
 
-        /** @var object{ver: string} $versiDb */
         $versiDb = DB::selectOne('SELECT VERSION() as ver');
 
         return $this->nilai([
             'versi_php' => PHP_VERSION,
             'driver_database' => config('database.default', 'mysql'),
-            'versi_database' => $versiDb->ver,
+            'versi_database' => $versiDb->ver ?? 'tidak diketahui',
             'upload_max_filesize' => ini_get('upload_max_filesize'),
             'post_max_size' => ini_get('post_max_size'),
             'memory_limit' => ini_get('memory_limit'),
