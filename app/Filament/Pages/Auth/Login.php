@@ -4,6 +4,7 @@ namespace App\Filament\Pages\Auth;
 
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\PembatasPercobaanMasuk;
 use App\Domains\Foundation\Services\UserService;
 use App\Filament\Support\ArahkanKePanel;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
@@ -35,6 +36,10 @@ use SensitiveParameter;
  *   berlakunya ditolak dengan pesan khusus, sesudah melewati pembatas
  *   percobaan masuk.
  *
+ * - Percobaan masuk dibatasi PembatasPercobaanMasuk (per nama pengguna
+ *   dan IP, bukan per IP saja seperti bawaan Filament), supaya guru yang
+ *   berbagi satu IP WiFi tidak saling mengunci.
+ *
  * Selebihnya alur masuk milik Filament.
  */
 class Login extends BaseLogin
@@ -51,7 +56,7 @@ class Login extends BaseLogin
             $this->data['remember'] = true;
         }
 
-        $respons = parent::authenticate();
+        $respons = $this->authenticateDenganPembatas($username);
         $pengguna = Filament::auth()->user();
 
         if ($respons === null || ! $pengguna instanceof User) {
@@ -66,6 +71,51 @@ class Login extends BaseLogin
             ? $respons
             : new ArahkanKePanel($panel->getUrl());
     }
+
+    /**
+     * Menjalankan alur masuk Filament di dalam PembatasPercobaanMasuk.
+     * Pengiriman tantangan MFA bukan percobaan masuk baru (Filament
+     * membatasinya sendiri per pengguna), jadi dilewatkan. Hanya galat
+     * validasi yang dihitung gagal; nilai kosong (tantangan MFA diminta
+     * atau notifikasi dibatasi MFA) tidak dihitung dan tidak mengosongkan.
+     */
+    private function authenticateDenganPembatas(string $username): ?LoginResponse
+    {
+        if ($this->isSubmittingMultiFactorChallenge()) {
+            return parent::authenticate();
+        }
+
+        $ip = (string) request()->ip();
+        $pembatas = app(PembatasPercobaanMasuk::class);
+
+        $pembatas->periksa($username, $ip);
+
+        try {
+            $respons = parent::authenticate();
+        } catch (ValidationException $galat) {
+            $pembatas->catatGagal($username, $ip);
+
+            throw $galat;
+        }
+
+        if ($respons !== null) {
+            $pembatas->catatBerhasil($username, $ip);
+        }
+
+        return $respons;
+    }
+
+    /**
+     * Pembatas bawaan Filament (5 percobaan per menit per IP, semuanya
+     * dihitung) dimatikan, diganti PembatasPercobaanMasuk di
+     * authenticateDenganPembatas. Hanya authenticate yang memanggilnya.
+     *
+     * @param  mixed  $maxAttempts
+     * @param  mixed  $decaySeconds
+     * @param  mixed  $method
+     * @param  mixed  $component
+     */
+    protected function rateLimit($maxAttempts, $decaySeconds = 60, $method = null, $component = null): void {}
 
     /**
      * Masuk dengan kata sandi sementara yang sudah lewat batas berlakunya
