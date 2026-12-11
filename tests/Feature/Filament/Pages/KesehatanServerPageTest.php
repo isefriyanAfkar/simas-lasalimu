@@ -43,6 +43,30 @@ class KesehatanServerPageTest extends TestCase
             ->assertSeeText('Nilai dibaca dari PHP yang melayani halaman web ini, bukan dari PHP baris perintah.');
     }
 
+    public function test_menampilkan_ip_terdeteksi_dan_keberadaan_header_x_forwarded_for_tanpa_nilainya(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+
+        $this->actingAs($admin)
+            ->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
+            ->withHeader('X-Forwarded-For', '203.0.113.9')
+            ->get(LihatKesehatanServer::getUrl())
+            ->assertOk()
+            ->assertSeeText('IP terdeteksi untuk permintaan ini')
+            ->assertSeeText('198.51.100.7')
+            ->assertSeeText('Header X-Forwarded-For')
+            ->assertDontSee('203.0.113.9');
+    }
+
+    public function test_menampilkan_tidak_ada_kalau_header_x_forwarded_for_tidak_dikirim(): void
+    {
+        $this->actingAs(User::factory()->superAdmin()->create())
+            ->get(LihatKesehatanServer::getUrl())
+            ->assertOk()
+            ->assertSeeText('Header X-Forwarded-For')
+            ->assertSeeText('tidak ada');
+    }
+
     public function test_tidak_menampilkan_path_server_kunci_atau_isi_env(): void
     {
         $this->actingAs(User::factory()->superAdmin()->create())

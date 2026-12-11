@@ -162,7 +162,7 @@ class KesehatanServerTest extends TestCase
     {
         $hasil = $this->service()->periksa();
 
-        $this->assertCount(13, $hasil);
+        $this->assertCount(15, $hasil);
         $this->assertSame(PHP_VERSION, $hasil[0]['nilai']);
         $this->assertSame('Info', $hasil[1]['tanda']);
         $this->assertSame((string) ini_get('upload_max_filesize'), $hasil[2]['nilai']);
@@ -171,6 +171,36 @@ class KesehatanServerTest extends TestCase
         foreach ($hasil as $baris) {
             $this->assertStringNotContainsString(base_path(), $baris['nilai']);
         }
+    }
+
+    public function test_ip_terdeteksi_dibaca_dari_permintaan_ini_dan_hanya_informasi(): void
+    {
+        request()->server->set('REMOTE_ADDR', '198.51.100.7');
+
+        $baris = $this->baris('IP terdeteksi untuk permintaan ini');
+
+        $this->assertSame('198.51.100.7', $baris['nilai']);
+        $this->assertSame('Info', $baris['tanda']);
+        $this->assertTrue($baris['cukup']);
+    }
+
+    public function test_header_x_forwarded_for_ada_tanpa_menampilkan_nilainya(): void
+    {
+        request()->headers->set('X-Forwarded-For', '203.0.113.9, 192.0.2.1');
+
+        $baris = $this->baris('Header X-Forwarded-For');
+
+        $this->assertSame('ada', $baris['nilai']);
+        $this->assertSame('Info', $baris['tanda']);
+        $this->assertTrue($baris['cukup']);
+        $this->assertStringNotContainsString('203.0.113.9', json_encode($this->service()->periksa(), JSON_THROW_ON_ERROR));
+    }
+
+    public function test_header_x_forwarded_for_tidak_ada_kalau_tidak_dikirim(): void
+    {
+        request()->headers->remove('X-Forwarded-For');
+
+        $this->assertSame('tidak ada', $this->baris('Header X-Forwarded-For')['nilai']);
     }
 
     public function test_versi_database_hanya_informasi(): void

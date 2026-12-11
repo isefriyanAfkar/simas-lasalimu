@@ -33,7 +33,9 @@ use Illuminate\Support\Facades\DB;
  *   (PengaturanPresensi::jurnal_mulai_berlaku kosong) baris ini tidak
  *   diperiksa;
  * - hari pelajaran cocok dengan hari gerbang siswa (KecocokanHariSekolah,
- *   diisi Attendance); hari yang tidak cocok ditandai Perlu dicek.
+ *   diisi Attendance); hari yang tidak cocok ditandai Perlu dicek;
+ * - diagnosis proxy (hanya Info): IP terdeteksi untuk permintaan ini dan
+ *   ada tidaknya header X-Forwarded-For, tanpa nilai headernya.
  *
  * Tidak ada nilai .env, kunci, atau path server yang dikembalikan.
  */
@@ -64,7 +66,7 @@ class KesehatanServer
 
         $versiDb = DB::selectOne('SELECT VERSION() as ver');
 
-        return $this->nilai([
+        return [...$this->nilai([
             'versi_php' => PHP_VERSION,
             'driver_database' => config('database.default', 'mysql'),
             'versi_database' => $versiDb->ver ?? 'tidak diketahui',
@@ -82,7 +84,24 @@ class KesehatanServer
             'jurnal_mulai_berlaku' => app(PengaturanPresensi::class)->jurnal_mulai_berlaku,
             'penutupan_jurnal_terakhir' => is_int($penutupan) ? CarbonImmutable::createFromTimestamp($penutupan, date_default_timezone_get()) : null,
             'hari_tidak_cocok' => app(KecocokanHariSekolah::class)->ketidakcocokan(),
-        ]);
+        ]), ...$this->barisProxy((string) request()->ip(), request()->headers->has('X-Forwarded-For'))];
+    }
+
+    /**
+     * Dua baris diagnosis proxy, hanya informasi: IP yang dikenali untuk
+     * permintaan ini, dan apakah header X-Forwarded-For ikut terkirim.
+     * Kalau IP terdeteksi sama dengan IP proxy hosting padahal headernya
+     * ada, pembatas percobaan masuk per IP menganggap semua pengguna satu
+     * alamat. Nilai header sengaja tidak ditampilkan.
+     *
+     * @return list<array{nama: string, nilai: string, cukup: bool, tanda: string, alasan: string}>
+     */
+    private function barisProxy(string $ip, bool $adaForwardedFor): array
+    {
+        return [
+            self::baris('IP terdeteksi untuk permintaan ini', $ip === '' ? 'tidak diketahui' : $ip, true, 'IP yang dipakai SIMAS untuk permintaan ini, termasuk oleh pembatas percobaan masuk.', 'Info'),
+            self::baris('Header X-Forwarded-For', $adaForwardedFor ? 'ada' : 'tidak ada', true, 'Ada berarti permintaan lewat proxy atau CDN. Nilai headernya tidak ditampilkan.', 'Info'),
+        ];
     }
 
     /**
