@@ -5,6 +5,7 @@ namespace App\Filament\Pages\Auth;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PembatasPercobaanMasuk;
+use App\Domains\Foundation\Services\PercobaanMasukDitolak;
 use App\Domains\Foundation\Services\UserService;
 use App\Filament\Support\ArahkanKePanel;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
@@ -13,10 +14,13 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Panel;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use SensitiveParameter;
 
 /**
@@ -38,12 +42,21 @@ use SensitiveParameter;
  *
  * - Percobaan masuk dibatasi PembatasPercobaanMasuk (per nama pengguna
  *   dan IP, bukan per IP saja seperti bawaan Filament), supaya guru yang
- *   berbagi satu IP WiFi tidak saling mengunci.
+ *   berbagi satu IP WiFi tidak saling mengunci. Saat ditolak, pesannya
+ *   menghitung mundur di browser dan tombol Masuk mati selama nama
+ *   pengguna yang ditolak masih terisi (login/hitung-mundur.blade.php dan
+ *   login/skrip.blade.php).
  *
  * Selebihnya alur masuk milik Filament.
  */
 class Login extends BaseLogin
 {
+    #[Locked]
+    public ?int $sisaDetikTerkunci = null;
+
+    #[Locked]
+    public ?string $namaPenggunaTerkunci = null;
+
     public function authenticate(): ?LoginResponse
     {
         $username = User::normalizeUsername((string) ($this->data['username'] ?? ''));
@@ -78,9 +91,16 @@ class Login extends BaseLogin
      * membatasinya sendiri per pengguna), jadi dilewatkan. Hanya galat
      * validasi yang dihitung gagal; nilai kosong (tantangan MFA diminta
      * atau notifikasi dibatasi MFA) tidak dihitung dan tidak mengosongkan.
+     *
+     * Sisa detik dan nama pengguna yang ditolak pembatas disimpan di
+     * sisaDetikTerkunci dan namaPenggunaTerkunci untuk hitung mundur di
+     * browser, dan dikosongkan di awal setiap percobaan.
      */
     private function authenticateDenganPembatas(string $username): ?LoginResponse
     {
+        $this->sisaDetikTerkunci = null;
+        $this->namaPenggunaTerkunci = null;
+
         if ($this->isSubmittingMultiFactorChallenge()) {
             return parent::authenticate();
         }
@@ -88,7 +108,14 @@ class Login extends BaseLogin
         $ip = (string) request()->ip();
         $pembatas = app(PembatasPercobaanMasuk::class);
 
-        $pembatas->periksa($username, $ip);
+        try {
+            $pembatas->periksa($username, $ip);
+        } catch (PercobaanMasukDitolak $ditolak) {
+            $this->sisaDetikTerkunci = $ditolak->sisaDetik;
+            $this->namaPenggunaTerkunci = $username;
+
+            throw $ditolak;
+        }
 
         try {
             $respons = parent::authenticate();
@@ -158,6 +185,25 @@ class Login extends BaseLogin
         }
 
         return null;
+    }
+
+    /**
+     * Isi halaman login Filament, ditambah penghubung hitung mundur
+     * penolakan masuk sesudah form.
+     */
+    #[Unexposed]
+    public function content(Schema $schema): Schema
+    {
+        return parent::content($schema)
+            ->components([
+                ...$schema->getComponents(withActions: false, withHidden: true),
+                View::make('filament.pages.auth.login.hitung-mundur')
+                    ->liberatedFromContainerGrid()
+                    ->viewData(fn (): array => [
+                        'sisaDetik' => $this->sisaDetikTerkunci,
+                        'namaPengguna' => $this->namaPenggunaTerkunci,
+                    ]),
+            ]);
     }
 
     public function form(Schema $schema): Schema

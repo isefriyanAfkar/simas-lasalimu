@@ -287,6 +287,97 @@ class PembatasMasukTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
+    public function test_sisa_detik_dan_nama_terkunci_dikirim_ke_halaman_saat_ditolak_batas_nama(): void
+    {
+        User::factory()->operator()->create(['username' => 'budi']);
+
+        foreach (range(1, 5) as $ke) {
+            $this->coba('budi', 'salah')
+                ->assertSet('sisaDetikTerkunci', null)
+                ->assertSet('namaPenggunaTerkunci', null);
+        }
+
+        $ditolak = $this->coba(' BUDI ', 'salah');
+
+        $this->assertSisaDetikSamaDenganPesan($ditolak);
+        $ditolak->assertSet('namaPenggunaTerkunci', 'budi');
+    }
+
+    public function test_sisa_detik_dan_nama_terkunci_dikirim_ke_halaman_saat_ditolak_batas_ip(): void
+    {
+        foreach (range(1, 60) as $nomor) {
+            $this->gagalkan("tidak.ada.{$nomor}", '127.0.0.1', 1);
+        }
+
+        $ditolak = $this->coba('Guru.Baru', 'salah');
+
+        $this->assertSisaDetikSamaDenganPesan($ditolak);
+        $ditolak->assertSet('namaPenggunaTerkunci', 'guru.baru');
+    }
+
+    public function test_sisa_detik_dan_nama_terkunci_dikosongkan_saat_percobaan_berikutnya_tidak_ditolak(): void
+    {
+        User::factory()->operator()->create(['username' => 'budi']);
+        User::factory()->operator()->create(['username' => 'guru.b']);
+
+        foreach (range(1, 5) as $ke) {
+            $this->coba('budi', 'salah');
+        }
+
+        $halaman = $this->coba('budi', 'salah');
+        $this->assertSisaDetikSamaDenganPesan($halaman);
+
+        $halaman->fillForm(['username' => 'guru.b', 'password' => 'salah'])
+            ->call('authenticate')
+            ->assertHasErrors(['data.username' => __('filament-panels::auth/pages/login.messages.failed')])
+            ->assertSet('sisaDetikTerkunci', null)
+            ->assertSet('namaPenggunaTerkunci', null);
+
+        $this->coba('budi', 'salah')->assertSet('namaPenggunaTerkunci', 'budi')
+            ->fillForm(['username' => 'guru.b', 'password' => 'password'])
+            ->call('authenticate')
+            ->assertHasNoErrors()
+            ->assertSet('sisaDetikTerkunci', null)
+            ->assertSet('namaPenggunaTerkunci', null);
+    }
+
+    public function test_halaman_memuat_sisa_detik_dan_nama_terkunci_untuk_hitung_mundur(): void
+    {
+        User::factory()->operator()->create(['username' => 'budi']);
+
+        $this->coba('budi', 'salah')
+            ->assertSeeHtml('x-data="hitungMundurMasuk($el.dataset)"')
+            ->assertSeeHtml('data-sisa-detik=""')
+            ->assertSeeHtml('data-nama-pengguna=""');
+
+        foreach (range(1, 4) as $ke) {
+            $this->coba('budi', 'salah');
+        }
+
+        $ditolak = $this->coba('budi', 'salah');
+        $sisaDetik = $ditolak->get('sisaDetikTerkunci');
+
+        $ditolak->assertSeeHtml("data-sisa-detik=\"{$sisaDetik}\"")
+            ->assertSeeHtml('data-nama-pengguna="budi"');
+    }
+
+    /**
+     * Sisa detik yang dikirim ke halaman sama dengan angka di pesan
+     * penolakan, antara 1 dan 60.
+     */
+    private function assertSisaDetikSamaDenganPesan(Testable $halaman): void
+    {
+        $sisaDetik = $halaman->get('sisaDetikTerkunci');
+
+        $this->assertIsInt($sisaDetik);
+        $this->assertGreaterThanOrEqual(1, $sisaDetik);
+        $this->assertLessThanOrEqual(60, $sisaDetik);
+        $this->assertSame(
+            "Terlalu banyak percobaan masuk. Coba lagi dalam {$sisaDetik} detik.",
+            $halaman->errors()->first('data.username'),
+        );
+    }
+
     /**
      * Menjalankan alur pemanggil untuk percobaan gagal: periksa, lalu
      * catatGagal, sebanyak $kali.

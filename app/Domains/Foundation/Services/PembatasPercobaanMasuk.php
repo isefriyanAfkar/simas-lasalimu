@@ -4,7 +4,6 @@ namespace App\Domains\Foundation\Services;
 
 use App\Domains\Foundation\Models\User;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Pembatas percobaan masuk untuk halaman login panel admin dan panel guru.
@@ -23,8 +22,8 @@ use Illuminate\Validation\ValidationException;
  *   WiFi sekolah saat pelatihan tidak menghabiskannya.
  * - IP di kedua kunci dinormalisasi lebih dulu (normalisasiIp): IPv6
  *   dihitung per blok /64, IPv4-mapped sama dengan IPv4-nya.
- * - Penolakan berupa galat validasi pada kolom nama pengguna dengan sisa
- *   detiknya.
+ * - Penolakan berupa PercobaanMasukDitolak: galat validasi pada kolom nama
+ *   pengguna dengan sisa detiknya, yang juga membawa angka sisa detik itu.
  *
  * Alur pemanggil: periksa lebih dulu, lalu catatGagal atau catatBerhasil
  * sesuai hasil pengecekan kata sandi.
@@ -43,7 +42,7 @@ class PembatasPercobaanMasuk
      * ke rem per IP; percobaan yang lolos belum dihitung (baru dihitung di
      * catatGagal kalau ternyata gagal).
      *
-     * @throws ValidationException
+     * @throws PercobaanMasukDitolak
      */
     public function periksa(string $username, string $ip): void
     {
@@ -125,14 +124,12 @@ class PembatasPercobaanMasuk
      * detik kunci yang terkunci. Hitungan tambahan tidak memperpanjang
      * jendela rem IP yang sedang berjalan.
      *
-     * @throws ValidationException
+     * @throws PercobaanMasukDitolak
      */
     private function tolak(string $kunciTerkunci, string $kunciIp): never
     {
         RateLimiter::hit($kunciIp, self::DETIK_JENDELA);
 
-        throw ValidationException::withMessages([
-            'data.username' => 'Terlalu banyak percobaan masuk. Coba lagi dalam '.RateLimiter::availableIn($kunciTerkunci).' detik.',
-        ]);
+        throw PercobaanMasukDitolak::selama(RateLimiter::availableIn($kunciTerkunci));
     }
 }
