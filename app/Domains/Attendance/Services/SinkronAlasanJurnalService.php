@@ -95,7 +95,7 @@ class SinkronAlasanJurnalService
             ->where('tanggal', $tanggal)
             ->where('status', StatusPertemuan::TidakTerisi->value)
             ->where(fn (Builder $q) => $q->whereNull('alasan')->orWhere('asal_alasan', AsalAlasanJurnal::PresensiPtk->value))
-            ->whereIn('semester_id', $this->semesterAktifIds())
+            ->whereIn('semester_id', $this->semesterBelumBerakhirIds())
             ->lockForUpdate()
             ->get();
 
@@ -124,7 +124,7 @@ class SinkronAlasanJurnalService
             ->where('tanggal', $tanggal)
             ->where('status', StatusPertemuan::TidakTerisi->value)
             ->where('asal_alasan', AsalAlasanJurnal::PresensiPtk->value)
-            ->whereIn('semester_id', $this->semesterAktifIds())
+            ->whereIn('semester_id', $this->semesterBelumBerakhirIds())
             ->lockForUpdate()
             ->get();
 
@@ -145,7 +145,12 @@ class SinkronAlasanJurnalService
         }
     }
 
-    private function semesterAktifIds(): \Illuminate\Database\Query\Builder
+    /**
+     * Id semester yang belum berakhir pada hari ini (tanggal selesainya belum
+     * lewat), bukan hanya semester berstatus aktif: pertemuan di semester
+     * yang sudah berganti tetapi belum berakhir tetap boleh disinkronkan.
+     */
+    private function semesterBelumBerakhirIds(): \Illuminate\Database\Query\Builder
     {
         return DB::table('semester')
             ->where('tanggal_selesai', '>=', $this->waktuSekolah->hariIni())

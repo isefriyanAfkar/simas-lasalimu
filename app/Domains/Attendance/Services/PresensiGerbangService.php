@@ -248,11 +248,12 @@ class PresensiGerbangService
      *
      * Dicatat di log atas nama petugas (event presensi_manual) dan diumumkan
      * dengan PresensiTercatat (manual) sesudah commit. Siswa yang dicatat
-     * pada tanggal yang jurnalnya sudah
-     * ditutup: kehadiran kelas dari penutupan ikut dihitung ulang, di transaksi yang sama
+     * pada tanggal yang jurnalnya sudah ditutup: kehadiran kelas dari
+     * penutupan ikut dihitung ulang, di transaksi yang sama
      * (PenutupanJurnalService::sesuaikanDenganGerbang). PTK: alasan jam
-     * tidak terisi ikut disinkronkan (SinkronAlasanJurnalService). Mengunci catatan
-     * orang itu pada tanggal itu, dan baris kehadiran kelas yang berubah.
+     * tidak terisi ikut disinkronkan (SinkronAlasanJurnalService). Mengunci
+     * catatan orang itu pada tanggal itu, dan baris kehadiran kelas yang
+     * berubah.
      *
      * @param  array<string, mixed>  $data  kelompok, orang_id, tanggal, status, jam_masuk, keterangan
      *
@@ -373,9 +374,9 @@ class PresensiGerbangService
      * dispensasi hanya siswa), jam masuk, jam pulang, dan keterangan
      * (misalnya nomor surat tugas; kosong menghapusnya). Kunci yang tidak
      * dikirim tetap nilainya. Hasil berstatus hadir wajib punya jam masuk.
-     * Jam masuk baru untuk tanggal hari ini tidak boleh lebih lambat dari jam sekolah
-     * saat dicatat. Selama jam masuk tetap sama (juga kalau dikirim tanpa
-     * detiknya), menit terlambat tetap seperti dihitung dulu; jam masuk baru
+     * Jam masuk baru untuk tanggal hari ini tidak boleh lebih lambat dari jam
+     * sekolah saat dicatat. Selama jam masuk tetap sama (juga kalau dikirim
+     * tanpa detiknya), menit terlambat tetap seperti dihitung dulu; jam masuk baru
      * dihitung terhadap batas masuk tanggal itu (JadwalPresensi, versi
      * mingguan yang berlaku pada tanggal itu); tanpa jam masuk tidak ada
      * menit terlambat. Jam pulang tidak sebelum jam masuk. Koreksi yang
@@ -385,8 +386,8 @@ class PresensiGerbangService
      * log (event presensi_dikoreksi) dengan nilai lama, nilai baru, dan
      * alasannya, lalu diumumkan dengan PresensiTercatat (koreksi) sesudah
      * commit. Status atau jam masuk siswa yang dikoreksi pada tanggal yang
-     * jurnalnya sudah ditutup ikut menghitung
-     * ulang kehadiran kelas yang ditetapkan sistem, di transaksi yang sama
+     * jurnalnya sudah ditutup ikut menghitung ulang kehadiran kelas yang
+     * ditetapkan sistem, di transaksi yang sama
      * (PenutupanJurnalService::sesuaikanDenganGerbang). Status atau
      * keterangan PTK yang berubah ikut menyinkronkan alasan jam tidak
      * terisi (SinkronAlasanJurnalService). Mengunci catatan itu dan baris

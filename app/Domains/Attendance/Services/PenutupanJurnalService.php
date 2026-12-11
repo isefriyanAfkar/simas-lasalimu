@@ -211,16 +211,15 @@ class PenutupanJurnalService
      * Catatan gerbang seorang siswa pada $tanggal baru saja berubah (status
      * atau jam masuk, lewat presensi manual atau koreksi di
      * PresensiGerbangService, dipanggil di dalam transaksinya). Hanya kalau
-     * tanggal itu sudah ditutup: kehadiran kelas siswa itu
-     * yang ditetapkan sistem (asal_status penutupan, termasuk hasil
-     * penyesuaian ini, atau kosong pada baris alpa lama, karena alpa selalu
-     * dari penutupan) dihitung ulang dengan aturan penutupan
-     * (statusDariGerbang) memakai catatan gerbang yang baru. Bolos tidak
-     * diubah menjadi sakit, izin, atau dispensasi, karena siswa itu sempat
-     * masuk. Status yang dipilih guru tidak disentuh. Hanya selama semester
-     * jurnal itu belum berakhir menurut WaktuSekolah. Setiap baris yang
-     * berubah dicatat di log aktivitas atas nama $pelaku. Mengembalikan
-     * jumlah baris yang berubah.
+     * tanggal itu sudah ditutup: kehadiran kelas siswa itu yang ditetapkan
+     * sistem (asal_status penutupan, termasuk hasil penyesuaian ini, atau
+     * kosong pada baris alpa lama, karena alpa selalu dari penutupan)
+     * dihitung ulang dengan aturan penutupan (statusDariGerbang) memakai
+     * catatan gerbang yang baru. Bolos tidak diubah menjadi sakit, izin,
+     * atau dispensasi, karena siswa itu sempat masuk. Status yang dipilih
+     * guru tidak disentuh. Hanya selama semester jurnal itu belum berakhir
+     * menurut WaktuSekolah. Setiap baris yang berubah dicatat di log
+     * aktivitas atas nama $pelaku. Mengembalikan jumlah baris yang berubah.
      *
      * Baris penutupan tanggal itu dibaca dengan kunci bersama: penutupan
      * yang sedang berjalan ditunggu sampai selesai, sehingga alpa yang baru
