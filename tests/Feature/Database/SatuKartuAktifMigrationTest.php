@@ -1,31 +1,37 @@
 <?php
 
-namespace Tests\Feature\Domains\Attendance\Services;
+namespace Tests\Feature\Database;
 
-use App\Domains\Attendance\Services\PemeriksaKartuGanda;
+use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Indeks unik kartu_presensi menolak data ganda, jadi query pemeriksa diuji
- * pada tabel sementara tanpa indeks unik (CREATE TEMPORARY TABLE tidak
- * meng-commit transaksi pengujian). Perakit pesan diuji dengan data larik.
+ * Indeks unik kartu_presensi menolak data ganda, jadi query pemeriksa di
+ * migration diuji pada tabel sementara tanpa indeks unik (CREATE TEMPORARY
+ * TABLE tidak meng-commit transaksi pengujian). Perakit pesan diuji dengan
+ * data larik.
  */
-class PemeriksaKartuGandaTest extends TestCase
+class SatuKartuAktifMigrationTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
     private const string TABEL = 'kartu_tiruan';
 
+    private function migration(): Migration
+    {
+        return require database_path('migrations/2026_12_11_232854_batasi_satu_kartu_aktif_per_jenis_per_orang.php');
+    }
+
     public function test_daftar_kosong_tidak_menghasilkan_pesan(): void
     {
-        $this->assertNull((new PemeriksaKartuGanda)->rakitPesan([]));
+        $this->assertNull($this->migration()->rakitPesan([]));
     }
 
     public function test_pesan_memuat_setiap_id_kartu_dan_pemiliknya_dengan_qr_disamarkan(): void
     {
-        $pesan = (new PemeriksaKartuGanda)->rakitPesan([
+        $pesan = $this->migration()->rakitPesan([
             ['jenis' => 'rfid', 'siswa_id' => 12, 'ptk_id' => null, 'kartu' => [['id' => 5, 'kode' => '0000000111'], ['id' => 9, 'kode' => '0000000222']]],
             ['jenis' => 'qr', 'siswa_id' => null, 'ptk_id' => 3, 'kartu' => [['id' => 7, 'kode' => '01ARZ3NDEKTSV4RRFFQ69G5FAV'], ['id' => 8, 'kode' => '01ARZ3NDEKTSV4RRFFQ69G5WXY']]],
         ]);
@@ -56,7 +62,7 @@ class PemeriksaKartuGandaTest extends TestCase
             $baris('rfid', '0000000555', null, 3),
         ]);
 
-        $hasil = (new PemeriksaKartuGanda)->cari(self::TABEL);
+        $hasil = $this->migration()->cariBentrok(self::TABEL);
 
         $this->assertSame([
             ['jenis' => 'rfid', 'siswa_id' => 12, 'ptk_id' => null, 'kartu' => [['id' => 1, 'kode' => '0000000111'], ['id' => 2, 'kode' => '0000000222'], ['id' => 3, 'kode' => '0000000333']]],
@@ -66,6 +72,6 @@ class PemeriksaKartuGandaTest extends TestCase
 
     public function test_query_pada_tabel_kartu_presensi_yang_bersih_tidak_menemukan_apa_pun(): void
     {
-        $this->assertSame([], (new PemeriksaKartuGanda)->cari());
+        $this->assertSame([], $this->migration()->cariBentrok());
     }
 }
