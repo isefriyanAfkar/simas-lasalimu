@@ -222,6 +222,29 @@ class PresensiGerbang
     }
 
     /**
+     * Status gerbang PTK-PTK ini pada satu tanggal beserta keterangannya,
+     * dalam satu query, urut ptk_id, untuk alasan jam tidak terisi. PTK
+     * tanpa catatan tidak muncul. Baca polos, tanpa kunci.
+     *
+     * @param  list<int>  $ptkId
+     * @return array<int, array{status: StatusPresensi, keterangan: string|null}> ptk_id => status dan keterangan
+     */
+    public function statusPtkPada(string $tanggal, array $ptkId): array
+    {
+        if ($ptkId === []) {
+            return [];
+        }
+
+        return PresensiHarian::query()
+            ->where('tanggal', $tanggal)
+            ->whereIn('ptk_id', $ptkId)
+            ->orderBy('ptk_id')
+            ->get(['ptk_id', 'status', 'keterangan'])
+            ->mapWithKeys(fn (PresensiHarian $catatan): array => [(int) $catatan->ptk_id => ['status' => $catatan->status, 'keterangan' => $catatan->keterangan]])
+            ->all();
+    }
+
+    /**
      * The totals of $query grouped by $kolom, in one query.
      *
      * @param  Builder<PresensiHarian>  $query

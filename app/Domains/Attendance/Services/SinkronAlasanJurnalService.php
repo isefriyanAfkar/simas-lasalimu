@@ -30,6 +30,7 @@ class SinkronAlasanJurnalService
 {
     public function __construct(
         private readonly WaktuSekolah $waktuSekolah,
+        private readonly PresensiGerbang $presensiGerbang,
     ) {}
 
     /**
@@ -59,26 +60,16 @@ class SinkronAlasanJurnalService
             ->where('tanggal', $tanggal)
             ->where('status', StatusPertemuan::TidakTerisi->value)
             ->pluck('ptk_id')
+            ->map(fn (mixed $id): int => (int) $id)
             ->unique()
-            ->values();
+            ->values()
+            ->all();
 
-        foreach ($ptkIds as $ptkId) {
-            $presensi = DB::table('presensi_harian')
-                ->where('ptk_id', $ptkId)
-                ->where('tanggal', $tanggal)
-                ->whereNull('siswa_id')
-                ->select('status', 'keterangan')
-                ->first();
-
-            if ($presensi === null) {
-                continue;
-            }
-
-            $status = StatusPresensi::from($presensi->status);
-            $pemetaan = $this->petakan($status, $presensi->keterangan);
+        foreach ($this->presensiGerbang->statusPtkPada($tanggal, $ptkIds) as $ptkId => $presensi) {
+            $pemetaan = $this->petakan($presensi['status'], $presensi['keterangan']);
 
             if ($pemetaan !== null) {
-                $this->isiAlasanOtomatis(null, (int) $ptkId, $tanggal, $pemetaan['alasan'], $pemetaan['keterangan']);
+                $this->isiAlasanOtomatis(null, $ptkId, $tanggal, $pemetaan['alasan'], $pemetaan['keterangan']);
             }
         }
     }

@@ -158,6 +158,22 @@ class PresensiGerbangTest extends TestCase
         );
     }
 
+    public function test_status_ptk_pada_satu_tanggal_dengan_keterangannya(): void
+    {
+        $hafida = Ptk::factory()->create();
+        $agus = Ptk::factory()->create();
+        $tanpaCatatan = Ptk::factory()->create();
+        PresensiHarian::factory()->create(['kelompok' => KelompokPresensi::Ptk, 'siswa_id' => null, 'ptk_id' => $hafida->id, 'rombel_id' => null, 'tanggal' => '2026-12-01', 'status' => StatusPresensi::DinasLuar, 'jam_masuk' => null, 'menit_terlambat' => null, 'keterangan' => 'Pendamping lomba']);
+        PresensiHarian::factory()->create(['kelompok' => KelompokPresensi::Ptk, 'siswa_id' => null, 'ptk_id' => $agus->id, 'rombel_id' => null, 'tanggal' => '2026-12-01', 'status' => StatusPresensi::Hadir, 'jam_masuk' => '07:00:00', 'menit_terlambat' => 0]);
+        PresensiHarian::factory()->create(['kelompok' => KelompokPresensi::Ptk, 'siswa_id' => null, 'ptk_id' => $agus->id, 'rombel_id' => null, 'tanggal' => '2026-11-30', 'status' => StatusPresensi::Sakit, 'jam_masuk' => null, 'menit_terlambat' => null]);
+
+        $this->assertSame([], app(PresensiGerbang::class)->statusPtkPada('2026-12-01', []));
+        $this->assertSame([
+            $hafida->id => ['status' => StatusPresensi::DinasLuar, 'keterangan' => 'Pendamping lomba'],
+            $agus->id => ['status' => StatusPresensi::Hadir, 'keterangan' => null],
+        ], app(PresensiGerbang::class)->statusPtkPada('2026-12-01', [$hafida->id, $agus->id, $tanpaCatatan->id]));
+    }
+
     public function test_persen_hadir_ptk_tidak_turun_karena_dinas_luar(): void
     {
         $hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create();
