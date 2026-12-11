@@ -448,7 +448,7 @@ class JurnalMengajarServiceTest extends TestCase
     {
         $baris = (array) DB::table('pertemuan_kelas')->where('id', $jurnal->id)->first();
 
-        return array_diff_key($baris, array_flip(['id', 'alasan', 'keterangan_alasan', 'foto_bukti', 'created_at', 'updated_at']));
+        return array_diff_key($baris, array_flip(['id', 'alasan', 'keterangan_alasan', 'asal_alasan', 'foto_bukti', 'created_at', 'updated_at']));
     }
 
     /**

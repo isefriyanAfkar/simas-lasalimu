@@ -1,0 +1,151 @@
+<?php
+
+namespace App\Domains\Attendance\Services;
+
+use App\Domains\Attendance\Enums\AksiPresensi;
+use App\Domains\Attendance\Enums\AlasanTidakTerlaksana;
+use App\Domains\Attendance\Enums\AsalAlasanJurnal;
+use App\Domains\Attendance\Enums\StatusPertemuan;
+use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Models\PertemuanKelas;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Sinkron satu arah: presensi harian PTK → alasan blok tidak terisi.
+ *
+ * Hanya status Sakit dan Izin yang memicu alasan otomatis. Alasan yang
+ * diisi manual (asal_alasan = null dengan alasan != null) tidak pernah
+ * ditimpa. Sinkron hanya berlaku selama semester tanggal itu belum berakhir.
+ *
+ * Dipanggil dari:
+ * - PenutupanJurnalService setelah baris tidak_terisi dibuat
+ * - PresensiGerbangService::catatManual dan koreksi (PTK)
+ */
+class SinkronAlasanJurnalService
+{
+    public function __construct(
+        private readonly WaktuSekolah $waktuSekolah,
+    ) {}
+
+    /**
+     * Sinkronkan alasan untuk satu PTK pada satu tanggal, berdasarkan status
+     * presensinya. Dipanggil di dalam transaksi yang sudah ada.
+     *
+     * @param  User|null  $pelaku  null saat dipanggil penutupan jurnal (sistem)
+     */
+    public function sinkronPtk(?User $pelaku, int $ptkId, string $tanggal, StatusPresensi $status, ?string $keterangan): void
+    {
+        $pemetaan = $this->petakan($status, $keterangan);
+
+        if ($pemetaan !== null) {
+            $this->isiAlasanOtomatis($pelaku, $ptkId, $tanggal, $pemetaan['alasan'], $pemetaan['keterangan']);
+        } else {
+            $this->hapusAlasanOtomatis($pelaku, $ptkId, $tanggal);
+        }
+    }
+
+    /**
+     * Sinkronkan semua PTK yang punya blok tidak terisi pada tanggal ini.
+     * Dipanggil oleh PenutupanJurnalService setelah baris tidak_terisi dibuat.
+     */
+    public function sinkronTanggal(string $tanggal): void
+    {
+        $ptkIds = PertemuanKelas::query()
+            ->where('tanggal', $tanggal)
+            ->where('status', StatusPertemuan::TidakTerisi->value)
+            ->pluck('ptk_id')
+            ->unique()
+            ->values();
+
+        foreach ($ptkIds as $ptkId) {
+            $presensi = DB::table('presensi_harian')
+                ->where('ptk_id', $ptkId)
+                ->where('tanggal', $tanggal)
+                ->whereNull('siswa_id')
+                ->select('status', 'keterangan')
+                ->first();
+
+            if ($presensi === null) {
+                continue;
+            }
+
+            $status = StatusPresensi::from($presensi->status);
+            $pemetaan = $this->petakan($status, $presensi->keterangan);
+
+            if ($pemetaan !== null) {
+                $this->isiAlasanOtomatis(null, (int) $ptkId, $tanggal, $pemetaan['alasan'], $pemetaan['keterangan']);
+            }
+        }
+    }
+
+    /**
+     * @return array{alasan: AlasanTidakTerlaksana, keterangan: string|null}|null
+     *                                                                            null berarti alasan otomatis harus dihapus (status tidak dipetakan)
+     */
+    private function petakan(StatusPresensi $status, ?string $keterangan): ?array
+    {
+        return match ($status) {
+            StatusPresensi::Sakit => ['alasan' => AlasanTidakTerlaksana::Sakit, 'keterangan' => null],
+            StatusPresensi::Izin => ['alasan' => AlasanTidakTerlaksana::Lainnya, 'keterangan' => $keterangan ?: null],
+            default => null,
+        };
+    }
+
+    private function isiAlasanOtomatis(?User $pelaku, int $ptkId, string $tanggal, AlasanTidakTerlaksana $alasan, ?string $keterangan): void
+    {
+        $baris = PertemuanKelas::query()
+            ->where('ptk_id', $ptkId)
+            ->where('tanggal', $tanggal)
+            ->where('status', StatusPertemuan::TidakTerisi->value)
+            ->where(fn (Builder $q) => $q->whereNull('alasan')->orWhere('asal_alasan', AsalAlasanJurnal::PresensiPtk->value))
+            ->whereIn('semester_id', $this->semesterAktifIds())
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($baris as $satu) {
+            $satu->update([
+                'alasan' => $alasan,
+                'keterangan_alasan' => $keterangan,
+                'asal_alasan' => AsalAlasanJurnal::PresensiPtk,
+            ]);
+        }
+    }
+
+    private function hapusAlasanOtomatis(?User $pelaku, int $ptkId, string $tanggal): void
+    {
+        $baris = PertemuanKelas::query()
+            ->where('ptk_id', $ptkId)
+            ->where('tanggal', $tanggal)
+            ->where('status', StatusPertemuan::TidakTerisi->value)
+            ->where('asal_alasan', AsalAlasanJurnal::PresensiPtk->value)
+            ->whereIn('semester_id', $this->semesterAktifIds())
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($baris as $satu) {
+            $satu->update([
+                'alasan' => null,
+                'keterangan_alasan' => null,
+                'asal_alasan' => null,
+            ]);
+
+            activity('presensi')
+                ->causedBy($pelaku)
+                ->performedOn($satu)
+                ->event(AksiPresensi::AlasanJurnalOtomatisDihapus->value)
+                ->withChanges(['attributes' => ['alasan' => null, 'asal_alasan' => null], 'old' => ['alasan' => AsalAlasanJurnal::PresensiPtk->value]])
+                ->withProperties(['tanggal' => $tanggal, 'pertemuan' => $satu->label().' · '.$satu->jam()])
+                ->log(AksiPresensi::AlasanJurnalOtomatisDihapus->label());
+        }
+    }
+
+    private function semesterAktifIds(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('semester')
+            ->where('tanggal_selesai', '>=', $this->waktuSekolah->hariIni())
+            ->select('id');
+    }
+}

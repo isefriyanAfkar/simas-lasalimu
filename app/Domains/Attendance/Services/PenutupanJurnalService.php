@@ -85,6 +85,7 @@ class PenutupanJurnalService
         private PresensiGerbang $presensiGerbang,
         private KesehatanServer $kesehatanServer,
         private JadwalPresensi $jadwalPresensi,
+        private SinkronAlasanJurnalService $sinkronAlasan,
     ) {}
 
     /**
@@ -323,6 +324,8 @@ class PenutupanJurnalService
                 'jumlah_alpa' => $jumlah['alpa'],
                 'jumlah_bolos' => $jumlah['bolos'],
             ]);
+
+            $this->sinkronAlasan->sinkronTanggal($tanggal);
 
             return ['tanggal' => $tanggal, 'ada_pelajaran' => $blok !== [], 'tidak_terisi' => $tidakTerisi, 'alpa' => $jumlah['alpa'], 'bolos' => $jumlah['bolos']];
         }, self::ATTEMPTS);

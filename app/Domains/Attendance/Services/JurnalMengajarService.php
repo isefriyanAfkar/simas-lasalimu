@@ -481,6 +481,7 @@ class JurnalMengajarService
             $terkunci->fill([
                 'alasan' => $valid['alasan'],
                 'keterangan_alasan' => $keterangan,
+                'asal_alasan' => null,
                 'diubah_oleh' => $pelaku->getKey(),
             ])->save();
 

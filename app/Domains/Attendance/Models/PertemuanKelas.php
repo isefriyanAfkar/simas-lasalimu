@@ -8,6 +8,7 @@ use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Attendance\Enums\AlasanTidakTerlaksana;
+use App\Domains\Attendance\Enums\AsalAlasanJurnal;
 use App\Domains\Attendance\Enums\JenisPertemuan;
 use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Policies\PertemuanKelasPolicy;
@@ -41,6 +42,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property StatusPertemuan $status
  * @property AlasanTidakTerlaksana|null $alasan
  * @property string|null $keterangan_alasan
+ * @property AsalAlasanJurnal|null $asal_alasan
  * @property string|null $materi
  * @property string|null $foto_bukti
  * @property int $ptk_id
@@ -57,7 +59,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property Collection<int, KehadiranKelas> $kehadiran
  */
 #[Table('pertemuan_kelas')]
-#[Fillable(['semester_id', 'tanggal', 'jam_mulai_ke', 'jam_selesai_ke', 'mulai', 'selesai', 'rombel_id', 'kelompok_mapel_pilihan_id', 'mata_pelajaran_id', 'jenis', 'status', 'alasan', 'keterangan_alasan', 'materi', 'foto_bukti', 'ptk_id', 'penugasan_mengajar_id', 'diisi_oleh', 'diubah_oleh', 'ditukar_ke_id', 'penggantian_guru_id', 'dibuka_sampai'])]
+#[Fillable(['semester_id', 'tanggal', 'jam_mulai_ke', 'jam_selesai_ke', 'mulai', 'selesai', 'rombel_id', 'kelompok_mapel_pilihan_id', 'mata_pelajaran_id', 'jenis', 'status', 'alasan', 'keterangan_alasan', 'asal_alasan', 'materi', 'foto_bukti', 'ptk_id', 'penugasan_mengajar_id', 'diisi_oleh', 'diubah_oleh', 'ditukar_ke_id', 'penggantian_guru_id', 'dibuka_sampai'])]
 #[UseFactory(PertemuanKelasFactory::class)]
 #[UsePolicy(PertemuanKelasPolicy::class)]
 class PertemuanKelas extends Model
@@ -179,6 +181,7 @@ class PertemuanKelas extends Model
             'jenis' => JenisPertemuan::class,
             'status' => StatusPertemuan::class,
             'alasan' => AlasanTidakTerlaksana::class,
+            'asal_alasan' => AsalAlasanJurnal::class,
             'dibuka_sampai' => 'datetime',
         ];
     }

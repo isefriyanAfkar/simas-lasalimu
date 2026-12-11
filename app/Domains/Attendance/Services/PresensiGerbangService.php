@@ -92,6 +92,7 @@ class PresensiGerbangService
         private RombelSiswa $rombelSiswa,
         private PenutupanJurnalService $penutupanJurnal,
         private PeriodeAkademik $periodeAkademik,
+        private SinkronAlasanJurnalService $sinkronAlasan,
     ) {}
 
     public function pindai(User $perangkat, string $dibaca): HasilPindai
@@ -322,6 +323,8 @@ class PresensiGerbangService
 
             if ($kelompok === KelompokPresensi::Siswa) {
                 $this->penutupanJurnal->sesuaikanDenganGerbang($petugas, $tanggal, (int) $orang['model']->getKey(), $status);
+            } elseif ($kelompok === KelompokPresensi::Ptk) {
+                $this->sinkronAlasan->sinkronPtk($petugas, (int) $orang['model']->getKey(), $tanggal, $status, $data['keterangan'] ?? null);
             }
 
             PresensiTercatat::dispatch((int) $rekap->getKey(), JenisKejadianPresensi::Manual);
@@ -428,6 +431,8 @@ class PresensiGerbangService
 
             if ($terkunci->siswa_id !== null && array_key_exists('status', $berubah)) {
                 $this->penutupanJurnal->sesuaikanDenganGerbang($petugas, $terkunci->tanggal->toDateString(), (int) $terkunci->siswa_id, $terkunci->status);
+            } elseif ($terkunci->ptk_id !== null && array_key_exists('status', $berubah)) {
+                $this->sinkronAlasan->sinkronPtk($petugas, (int) $terkunci->ptk_id, $terkunci->tanggal->toDateString(), $terkunci->status, $terkunci->keterangan ?? null);
             }
 
             PresensiTercatat::dispatch((int) $terkunci->getKey(), JenisKejadianPresensi::Koreksi);

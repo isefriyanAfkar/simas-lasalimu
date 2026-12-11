@@ -261,7 +261,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   PertemuanGuru dan pembaca rekap presensi kelas di Attendance. Menulis
   jurnal, kehadiran, tukar jam, penunjukan guru pengganti, alasan jam
   tidak terisi, dan buka kunci hanya lewat JurnalMengajarService (dan
-  Service penutupan jurnal untuk jam tidak terisi). Modul ini tidak pernah
+  Service penutupan jurnal untuk jam tidak terisi, serta
+  SinkronAlasanJurnalService untuk alasan otomatis dari presensi PTK).
+  Modul ini tidak pernah
   mengambil kunci identitas (KunciIdentitas) dan tidak pernah menulis
   presensi_harian; status gerbang siswa dibaca lewat PresensiGerbang.
   Pengecualian: pemeriksaan pemakaian sebelum menghapus data induk
