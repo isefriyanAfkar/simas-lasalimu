@@ -20,6 +20,7 @@
                     <th class="angka">Siswa</th>
                     <th class="angka">Hadir</th>
                     <th class="angka">Terlambat</th>
+                    <th class="angka">Dispensasi</th>
                     <th class="angka">Izin</th>
                     <th class="angka">Sakit</th>
                     <th class="angka">Alpa</th>
@@ -34,6 +35,7 @@
                         <td class="angka">{{ $baris['siswa'] }}</td>
                         <td class="angka">{{ $baris['hadir'] }}</td>
                         <td class="angka">{{ $baris['terlambat'] }}</td>
+                        <td class="angka">{{ $baris['dispensasi'] }}</td>
                         <td class="angka">{{ $baris['izin'] }}</td>
                         <td class="angka">{{ $baris['sakit'] }}</td>
                         <td class="angka">{{ $baris['alpa'] }}</td>
@@ -41,7 +43,7 @@
                         <td class="angka">{{ $baris['belum'] }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="9">Belum ada rombel di tahun ajaran aktif.</td></tr>
+                    <tr><td colspan="10">Belum ada rombel di tahun ajaran aktif.</td></tr>
                 @endforelse
             </tbody>
         </table>

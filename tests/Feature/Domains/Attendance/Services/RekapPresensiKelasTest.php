@@ -185,7 +185,9 @@ class RekapPresensiKelasTest extends TestCase
             [$this->andi, '2026-11-05', StatusPresensi::Hadir],
             [$this->andi, '2026-11-06', StatusPresensi::Bolos],
             [$this->andi, '2026-11-09', StatusPresensi::Bolos],
+            [$this->andi, '2026-11-10', StatusPresensi::Dispensasi],
             [$this->budi, '2026-11-02', StatusPresensi::Sakit],
+            [$this->budi, '2026-11-03', StatusPresensi::Dispensasi],
             [$this->eka, '2026-11-02', StatusPresensi::Alpa],
         ] as [$siswa, $tanggal, $status]) {
             PresensiHarian::factory()->create(['siswa_id' => $siswa->id, 'tanggal' => $tanggal, 'status' => $status, 'rombel_id' => $siswa->is($this->eka) ? $this->xb->id : $this->xa->id]);

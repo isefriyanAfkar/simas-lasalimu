@@ -94,6 +94,31 @@ class LaporanPresensiPageTest extends TestCase
             ->assertSet('sampai', '2027-06-26');
     }
 
+    public function test_laporan_dan_rekap_menampilkan_kolom_dispensasi_dan_dinas_luar(): void
+    {
+        $budi = Siswa::query()->sole();
+        PresensiHarian::factory()->create(['siswa_id' => $budi->id, 'tanggal' => '2026-11-30', 'rombel_id' => Rombel::query()->value('id'), 'status' => 'dispensasi', 'jam_masuk' => null, 'menit_terlambat' => null]);
+        $hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create();
+        PresensiHarian::factory()->create(['kelompok' => 'ptk', 'siswa_id' => null, 'ptk_id' => $hafida->id, 'rombel_id' => null, 'tanggal' => '2026-11-30', 'status' => 'dinas_luar', 'jam_masuk' => null, 'menit_terlambat' => null]);
+        foreach (['siswa', 'ptk'] as $kelompok) {
+            PenutupanPresensi::query()->create(['tanggal' => '2026-11-30', 'kelompok' => $kelompok, 'hari_sekolah' => true, 'jumlah_alpa' => 0, 'jumlah_tanpa_pulang' => 0, 'ditutup_pada' => '2026-11-30 17:01:00']);
+        }
+        $this->actingAs($this->petugas);
+
+        Livewire::test(LaporanPresensiHarian::class)
+            ->set('tanggal', '2026-11-30')
+            ->assertSeeHtml('<th class="angka">Dispensasi</th>')
+            ->assertSeeHtml('<td>Dinas Luar (DL)</td>');
+
+        Livewire::test(RekapPresensi::class)
+            ->call('pilihRentang', 'tahun_ajaran')
+            ->assertSeeHtml('<th class="angka">Dispensasi</th>')
+            ->assertDontSeeHtml('<th class="angka">Dinas Luar (DL)</th>')
+            ->set('kelompok', 'ptk')
+            ->assertSeeHtml('<th class="angka">Dinas Luar (DL)</th>')
+            ->assertSee('Hafida');
+    }
+
     /**
      * Hari ini (2026-12-01) belum ditutup: catatan Budi hari ini (terlambat
      * 7 menit) tidak dihitung, catatan 30 November yang sudah ditutup

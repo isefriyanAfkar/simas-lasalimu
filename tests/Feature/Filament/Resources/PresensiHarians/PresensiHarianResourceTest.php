@@ -137,6 +137,46 @@ class PresensiHarianResourceTest extends TestCase
         $this->assertSame(StatusPresensi::Sakit, $rekap->refresh()->status);
     }
 
+    public function test_presensi_manual_menawarkan_dispensasi_untuk_siswa_dan_dinas_luar_untuk_ptk(): void
+    {
+        $this->actingAs($this->petugas);
+        $ptk = Ptk::factory()->create();
+
+        Livewire::test(ListPresensiHarians::class)
+            ->callAction('manual', ['tanggal' => '2026-12-01', 'kelompok' => 'siswa', 'orang_id' => $this->budi->id, 'status' => 'dinas_luar'])
+            ->assertHasFormErrors(['status']);
+        Livewire::test(ListPresensiHarians::class)
+            ->callAction('manual', ['tanggal' => '2026-12-01', 'kelompok' => 'siswa', 'orang_id' => $this->budi->id, 'status' => 'dispensasi', 'keterangan' => 'Lomba debat'])
+            ->assertHasNoFormErrors();
+        Livewire::test(ListPresensiHarians::class)
+            ->callAction('manual', ['tanggal' => '2026-12-01', 'kelompok' => 'ptk', 'orang_id' => $ptk->id, 'status' => 'dinas_luar', 'keterangan' => 'Pendamping lomba'])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(
+            [[StatusPresensi::Dispensasi, 'Lomba debat'], [StatusPresensi::DinasLuar, 'Pendamping lomba']],
+            PresensiHarian::query()->orderBy('id')->get()->map(fn (PresensiHarian $rekap): array => [$rekap->status, $rekap->keterangan])->all(),
+        );
+    }
+
+    public function test_koreksi_hanya_menawarkan_status_kelompoknya_dan_mengubah_keterangan(): void
+    {
+        $this->actingAs($this->petugas);
+        $rekap = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'status' => StatusPresensi::Alpa, 'jam_masuk' => null, 'menit_terlambat' => null, 'keterangan' => 'Tanpa kabar']);
+
+        Livewire::test(ListPresensiHarians::class)
+            ->mountAction(TestAction::make('koreksi')->table($rekap))
+            ->assertActionDataSet(['keterangan' => 'Tanpa kabar'])
+            ->setActionData(['status' => 'dinas_luar', 'alasan' => 'Surat tugas'])
+            ->callMountedAction()
+            ->assertHasFormErrors(['status']);
+        Livewire::test(ListPresensiHarians::class)
+            ->callAction(TestAction::make('koreksi')->table($rekap), ['status' => 'dispensasi', 'keterangan' => 'Lomba debat', 'alasan' => 'Surat tugas'])
+            ->assertHasNoFormErrors();
+
+        $rekap->refresh();
+        $this->assertSame([StatusPresensi::Dispensasi, 'Lomba debat'], [$rekap->status, $rekap->keterangan]);
+    }
+
     public function test_a_correction_without_a_reason_shows_on_the_reason_field(): void
     {
         $this->actingAs($this->petugas);

@@ -29,6 +29,7 @@
                     <th class="angka">Hadir</th>
                     <th class="angka">Terlambat</th>
                     <th class="angka">Menit terlambat</th>
+                    <th class="angka">Dispensasi</th>
                     <th class="angka">Izin</th>
                     <th class="angka">Sakit</th>
                     <th class="angka">Alpa</th>
@@ -43,6 +44,7 @@
                         <td class="angka">{{ $baris['hadir'] }}</td>
                         <td class="angka">{{ $baris['terlambat'] }}</td>
                         <td class="angka">{{ $baris['menit_terlambat'] }}</td>
+                        <td class="angka">{{ $baris['dispensasi'] }}</td>
                         <td class="angka">{{ $baris['izin'] }}</td>
                         <td class="angka">{{ $baris['sakit'] }}</td>
                         <td class="angka">{{ $baris['alpa'] }}</td>
@@ -50,7 +52,7 @@
                         <td class="angka">{{ number_format($baris['persen_hadir'], 1, ',', '.') }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="9">Belum ada catatan pada rentang ini.</td></tr>
+                    <tr><td colspan="10">Belum ada catatan pada rentang ini.</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -87,6 +89,7 @@
                     <th class="angka">Hadir</th>
                     <th class="angka">Terlambat</th>
                     <th class="angka">Menit terlambat</th>
+                    <th class="angka">{{ $kelompok === 'ptk' ? 'Dinas Luar (DL)' : 'Dispensasi' }}</th>
                     <th class="angka">Izin</th>
                     <th class="angka">Sakit</th>
                     <th class="angka">Alpa</th>
@@ -101,6 +104,7 @@
                         <td class="angka">{{ $baris['hadir'] }}</td>
                         <td class="angka">{{ $baris['terlambat'] }}</td>
                         <td class="angka">{{ $baris['menit_terlambat'] }}</td>
+                        <td class="angka">{{ $kelompok === 'ptk' ? $baris['dinas_luar'] : $baris['dispensasi'] }}</td>
                         <td class="angka">{{ $baris['izin'] }}</td>
                         <td class="angka">{{ $baris['sakit'] }}</td>
                         <td class="angka">{{ $baris['alpa'] }}</td>
@@ -108,7 +112,7 @@
                         <td class="angka">{{ number_format($baris['persen_hadir'], 1, ',', '.') }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="9">Belum ada catatan pada rentang ini.</td></tr>
+                    <tr><td colspan="10">Belum ada catatan pada rentang ini.</td></tr>
                 @endforelse
             </tbody>
         </table>

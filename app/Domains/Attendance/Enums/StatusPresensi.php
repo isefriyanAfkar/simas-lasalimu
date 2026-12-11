@@ -13,6 +13,8 @@ enum StatusPresensi: string
     case Sakit = 'sakit';
     case Alpa = 'alpa';
     case Bolos = 'bolos';
+    case DinasLuar = 'dinas_luar';
+    case Dispensasi = 'dispensasi';
 
     public function label(): string
     {
@@ -22,6 +24,8 @@ enum StatusPresensi: string
             self::Sakit => 'Sakit',
             self::Alpa => 'Alpa',
             self::Bolos => 'Bolos',
+            self::DinasLuar => 'Dinas Luar (DL)',
+            self::Dispensasi => 'Dispensasi',
         };
     }
 
@@ -29,8 +33,35 @@ enum StatusPresensi: string
     {
         return match ($this) {
             self::Hadir => 'success',
-            self::Izin, self::Sakit => 'info',
+            self::Izin, self::Sakit, self::DinasLuar, self::Dispensasi => 'info',
             self::Alpa, self::Bolos => 'danger',
+        };
+    }
+
+    /**
+     * Satu-satunya aturan "dihitung hadir" untuk semua perhitungan
+     * kehadiran gerbang (persen hadir di rekap dan rapor): hadir, serta
+     * tugas resmi, yaitu dinas luar (PTK) dan dispensasi (siswa). Tugas
+     * resmi bukan ketidakhadiran dan bukan pelanggaran.
+     */
+    public function dihitungHadir(): bool
+    {
+        return match ($this) {
+            self::Hadir, self::DinasLuar, self::Dispensasi => true,
+            self::Izin, self::Sakit, self::Alpa, self::Bolos => false,
+        };
+    }
+
+    /**
+     * Dinas luar hanya untuk PTK dan dispensasi hanya untuk siswa; status
+     * lain untuk kedua kelompok.
+     */
+    public function bolehUntuk(KelompokPresensi $kelompok): bool
+    {
+        return match ($this) {
+            self::DinasLuar => $kelompok === KelompokPresensi::Ptk,
+            self::Dispensasi => $kelompok === KelompokPresensi::Siswa,
+            self::Hadir, self::Izin, self::Sakit, self::Alpa, self::Bolos => true,
         };
     }
 

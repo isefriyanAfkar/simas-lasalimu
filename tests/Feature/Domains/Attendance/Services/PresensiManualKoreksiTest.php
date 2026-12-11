@@ -290,6 +290,50 @@ class PresensiManualKoreksiTest extends TestCase
         $this->assertSame('Surat dokter menyusul', $log->getProperty('alasan'));
     }
 
+    public function test_dispensasi_siswa_dan_dinas_luar_ptk_dicatat_manual_tanpa_jam_dengan_keterangan(): void
+    {
+        $ptk = Ptk::factory()->create();
+
+        $siswa = $this->service()->catatManual($this->petugas, $this->dataManual(['status' => 'dispensasi', 'keterangan' => 'Lomba debat, surat 12/SMA/2026']));
+        $guru = $this->service()->catatManual($this->petugas, ['kelompok' => 'ptk', 'orang_id' => $ptk->id, 'tanggal' => '2026-12-02', 'status' => 'dinas_luar', 'jam_masuk' => '07:00', 'keterangan' => 'Pendamping lomba']);
+
+        $this->assertSame([StatusPresensi::Dispensasi, null, null, 'Lomba debat, surat 12/SMA/2026'], [$siswa->status, $siswa->jam_masuk, $siswa->menit_terlambat, $siswa->keterangan]);
+        $this->assertSame([StatusPresensi::DinasLuar, null, null, 'Pendamping lomba'], [$guru->status, $guru->jam_masuk, $guru->menit_terlambat, $guru->keterangan]);
+    }
+
+    public function test_dinas_luar_hanya_untuk_ptk_dan_dispensasi_hanya_untuk_siswa(): void
+    {
+        $ptk = Ptk::factory()->create();
+
+        $this->assertGalat('status', 'Dinas Luar (DL) hanya untuk guru dan staf.', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['status' => 'dinas_luar'])));
+        $this->assertGalat('status', 'Dispensasi hanya untuk siswa.', fn () => $this->service()->catatManual($this->petugas, ['kelompok' => 'ptk', 'orang_id' => $ptk->id, 'tanggal' => '2026-12-02', 'status' => 'dispensasi']));
+
+        $siswa = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'status' => StatusPresensi::Alpa, 'jam_masuk' => null, 'menit_terlambat' => null]);
+        $guru = PresensiHarian::factory()->create(['kelompok' => KelompokPresensi::Ptk, 'siswa_id' => null, 'ptk_id' => $ptk->id, 'rombel_id' => null, 'tanggal' => '2026-12-01', 'status' => StatusPresensi::Alpa, 'jam_masuk' => null, 'menit_terlambat' => null]);
+
+        $this->assertGalat('status', 'Dinas Luar (DL) hanya untuk guru dan staf.', fn () => $this->service()->koreksi($this->petugas, $siswa, ['status' => 'dinas_luar', 'alasan' => 'Surat tugas']));
+        $this->assertGalat('status', 'Dispensasi hanya untuk siswa.', fn () => $this->service()->koreksi($this->petugas, $guru, ['status' => 'dispensasi', 'alasan' => 'Surat tugas']));
+        $this->assertSame([StatusPresensi::Alpa, StatusPresensi::Alpa], [$siswa->refresh()->status, $guru->refresh()->status]);
+    }
+
+    public function test_koreksi_memperbarui_keterangan_dan_mencatatnya_di_log(): void
+    {
+        $rekap = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'status' => StatusPresensi::Dispensasi, 'jam_masuk' => null, 'menit_terlambat' => null, 'keterangan' => 'Lomba']);
+
+        $this->service()->koreksi($this->petugas, $rekap, ['status' => 'dispensasi', 'keterangan' => '  Lomba debat,   surat 12/SMA/2026 ', 'alasan' => 'Nomor surat menyusul']);
+
+        $this->assertSame('Lomba debat, surat 12/SMA/2026', $rekap->refresh()->keterangan);
+        $log = Activity::query()->where('event', 'presensi_dikoreksi')->sole();
+        $this->assertSame(['keterangan' => 'Lomba debat, surat 12/SMA/2026'], $log->attribute_changes['attributes']);
+        $this->assertSame(['keterangan' => 'Lomba'], $log->attribute_changes['old']);
+
+        $this->service()->koreksi($this->petugas, $rekap, ['status' => 'hadir', 'jam_masuk' => '07:00', 'alasan' => 'Batal berangkat']);
+        $this->assertSame('Lomba debat, surat 12/SMA/2026', $rekap->refresh()->keterangan);
+
+        $this->service()->koreksi($this->petugas, $rekap, ['status' => 'hadir', 'keterangan' => '', 'alasan' => 'Keterangan tidak berlaku']);
+        $this->assertNull($rekap->refresh()->keterangan);
+    }
+
     public function test_a_correction_keeps_the_seconds_of_a_time_given_back_unchanged(): void
     {
         $rekap = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'jam_masuk' => '07:16:42', 'jam_pulang' => '14:05:09', 'menit_terlambat' => 1]);

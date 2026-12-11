@@ -85,6 +85,14 @@ class PresensiGerbangService
         'presensi_harian_ptk_id_tanggal_unique' => ['orang_id', 'Presensi orang ini baru saja tercatat pada tanggal itu. Periksa daftar, lalu gunakan Koreksi.'],
     ];
 
+    /**
+     * Status presensi manual: alpa hanya dari penutupan harian dan bolos
+     * hanya dari koreksi.
+     *
+     * @var list<StatusPresensi>
+     */
+    private const array STATUS_MANUAL = [StatusPresensi::Hadir, StatusPresensi::Izin, StatusPresensi::Sakit, StatusPresensi::DinasLuar, StatusPresensi::Dispensasi];
+
     public function __construct(
         private WaktuSekolah $waktuSekolah,
         private PengenalKartu $pengenalKartu,
@@ -196,6 +204,26 @@ class PresensiGerbangService
     }
 
     /**
+     * Pilihan status presensi manual untuk kelompok itu, nilai => label.
+     *
+     * @return array<string, string>
+     */
+    public function pilihanStatusManual(KelompokPresensi $kelompok): array
+    {
+        return self::pilihanStatus(self::STATUS_MANUAL, $kelompok);
+    }
+
+    /**
+     * Pilihan status koreksi untuk kelompok itu, nilai => label.
+     *
+     * @return array<string, string>
+     */
+    public function pilihanStatusKoreksi(KelompokPresensi $kelompok): array
+    {
+        return self::pilihanStatus(StatusPresensi::cases(), $kelompok);
+    }
+
+    /**
      * Presensi manual oleh petugas, untuk orang yang belum punya catatan
      * hari itu (misalnya kartu tertinggal, atau kabar sakit dari orang tua).
      *
@@ -210,11 +238,12 @@ class PresensiGerbangService
      * - tanggal hari ini atau sebelumnya, tidak sebelum mulai_berlaku
      *   PengaturanPresensi (tanpa presensi manual sebelum presensi dimulai),
      *   dan hari sekolah bagi kelompok itu (JadwalPresensi);
-     * - status hadir, izin, atau sakit; alpa hanya dari penutupan harian dan
-     *   bolos hanya dari koreksi. Hadir wajib punya jam_masuk (JJ:MM), yang
-     *   dipakai menghitung menit terlambat seperti scan. Untuk tanggal hari
-     *   ini, jam masuk tidak boleh lebih lambat dari jam sekolah saat
-     *   dicatat. Izin dan sakit tidak menyimpan jam;
+     * - status hadir, izin, sakit, dinas luar (hanya PTK), atau dispensasi
+     *   (hanya siswa) (pilihanStatusManual); alpa hanya dari penutupan
+     *   harian dan bolos hanya dari koreksi. Hadir wajib punya jam_masuk
+     *   (JJ:MM), yang dipakai menghitung menit terlambat seperti scan. Untuk
+     *   tanggal hari ini, jam masuk tidak boleh lebih lambat dari jam sekolah
+     *   saat dicatat. Status lain tidak menyimpan jam;
      * - orang yang sudah punya catatan hari itu ditolak; itu lewat koreksi.
      *
      * Dicatat di log atas nama petugas (event presensi_manual) dan diumumkan
@@ -236,7 +265,7 @@ class PresensiGerbangService
             'kelompok' => ['bail', 'required', 'string', Rule::enum(KelompokPresensi::class)],
             'orang_id' => ['bail', 'required', 'integer'],
             'tanggal' => ['bail', 'required', 'date_format:Y-m-d'],
-            'status' => ['bail', 'required', 'string', Rule::in([StatusPresensi::Hadir->value, StatusPresensi::Izin->value, StatusPresensi::Sakit->value])],
+            'status' => ['bail', 'required', 'string', Rule::in(array_map(fn (StatusPresensi $status): string => $status->value, self::STATUS_MANUAL))],
             'jam_masuk' => ['nullable', 'string'],
             'keterangan' => ['nullable', 'string', 'max:500'],
         ], [], ['kelompok' => 'kelompok', 'orang_id' => 'nama', 'tanggal' => 'tanggal', 'status' => 'status', 'jam_masuk' => 'jam masuk', 'keterangan' => 'keterangan']);
@@ -269,6 +298,10 @@ class PresensiGerbangService
 
             if (! $galat->hasAny(['kelompok', 'orang_id', 'tanggal']) && $orang['model'] instanceof Siswa) {
                 $this->rombelPadaTanggal($orang, (string) $data['tanggal'], $galat);
+            }
+
+            if (! $galat->hasAny(['kelompok', 'status']) && ($pesan = self::statusBukanUntuk(StatusPresensi::from((string) $data['status']), KelompokPresensi::from((string) $data['kelompok']))) !== null) {
+                $galat->add('status', $pesan);
             }
 
             if (! $galat->has('status') && $data['status'] === StatusPresensi::Hadir->value) {
@@ -334,10 +367,12 @@ class PresensiGerbangService
     }
 
     /**
-     * Koreksi oleh petugas, dengan alasan (wajib): status apa pun (termasuk
-     * bolos), serta jam masuk dan jam pulang. Kunci yang tidak dikirim
-     * tetap nilainya. Hasil berstatus hadir wajib punya jam masuk. Jam masuk
-     * baru untuk tanggal hari ini tidak boleh lebih lambat dari jam sekolah
+     * Koreksi oleh petugas, dengan alasan (wajib): status apa pun yang boleh
+     * untuk kelompok catatan itu (termasuk bolos; dinas luar hanya PTK,
+     * dispensasi hanya siswa), jam masuk, jam pulang, dan keterangan
+     * (misalnya nomor surat tugas; kosong menghapusnya). Kunci yang tidak
+     * dikirim tetap nilainya. Hasil berstatus hadir wajib punya jam masuk.
+     * Jam masuk baru untuk tanggal hari ini tidak boleh lebih lambat dari jam sekolah
      * saat dicatat. Selama jam masuk tetap sama (juga kalau dikirim tanpa
      * detiknya), menit terlambat tetap seperti dihitung dulu; jam masuk baru
      * dihitung terhadap batas masuk tanggal itu (JadwalPresensi, versi
@@ -354,7 +389,7 @@ class PresensiGerbangService
      * (PenutupanJurnalService::sesuaikanDenganGerbang). Mengunci catatan itu
      * dan baris kehadiran kelas yang berubah.
      *
-     * @param  array<string, mixed>  $data  status, jam_masuk, jam_pulang, alasan
+     * @param  array<string, mixed>  $data  status, jam_masuk, jam_pulang, keterangan, alasan
      *
      * @throws ValidationException
      */
@@ -362,14 +397,23 @@ class PresensiGerbangService
     {
         $data['alasan'] = is_string($data['alasan'] ?? null) ? self::rapikan($data['alasan']) : null;
 
+        if (array_key_exists('keterangan', $data)) {
+            $data['keterangan'] = is_string($data['keterangan']) ? self::rapikan($data['keterangan']) : null;
+        }
+
         $validator = Validator::make($data, [
             'status' => ['bail', 'required', 'string', Rule::enum(StatusPresensi::class)],
             'jam_masuk' => ['nullable', 'string'],
             'jam_pulang' => ['nullable', 'string'],
+            'keterangan' => ['nullable', 'string', 'max:500'],
             'alasan' => ['required', 'string', 'max:500'],
-        ], [], ['status' => 'status', 'jam_masuk' => 'jam masuk', 'jam_pulang' => 'jam pulang', 'alasan' => 'alasan']);
+        ], [], ['status' => 'status', 'jam_masuk' => 'jam masuk', 'jam_pulang' => 'jam pulang', 'keterangan' => 'keterangan', 'alasan' => 'alasan']);
 
-        $validator->after(function ($validator) use ($data): void {
+        $validator->after(function ($validator) use ($data, $rekap): void {
+            if (! $validator->errors()->has('status') && ($pesan = self::statusBukanUntuk(StatusPresensi::from((string) $data['status']), $rekap->kelompok)) !== null) {
+                $validator->errors()->add('status', $pesan);
+            }
+
             foreach (['jam_masuk' => 'Jam masuk', 'jam_pulang' => 'Jam pulang'] as $field => $nama) {
                 if (filled($data[$field] ?? null) && ! self::jamSah((string) $data[$field])) {
                     $validator->errors()->add($field, "{$nama} harus berformat JJ:MM, misalnya 07:15.");
@@ -406,12 +450,14 @@ class PresensiGerbangService
                     $jamMasuk === null || $jamPresensi === null => null,
                     default => max(0, intdiv(self::detik($jamMasuk) - self::detik($jamPresensi->batasMasuk), 60)),
                 },
+                'keterangan' => array_key_exists('keterangan', $data) ? $data['keterangan'] : $terkunci->keterangan,
             ];
             $lama = [
                 'status' => $terkunci->status->value,
                 'jam_masuk' => $terkunci->jam_masuk,
                 'jam_pulang' => $terkunci->jam_pulang,
                 'menit_terlambat' => $terkunci->menit_terlambat,
+                'keterangan' => $terkunci->keterangan,
             ];
             $berubah = array_filter($baru, fn (string|int|null $nilai, string $kunci): bool => $nilai !== $lama[$kunci], ARRAY_FILTER_USE_BOTH);
 
@@ -609,6 +655,34 @@ class PresensiGerbangService
     private static function jamNormal(string $jam): string
     {
         return substr(trim($jam), 0, 5).':00';
+    }
+
+    /**
+     * @param  list<StatusPresensi>  $status
+     * @return array<string, string>
+     */
+    private static function pilihanStatus(array $status, KelompokPresensi $kelompok): array
+    {
+        $pilihan = [];
+
+        foreach ($status as $satu) {
+            if ($satu->bolehUntuk($kelompok)) {
+                $pilihan[$satu->value] = $satu->label();
+            }
+        }
+
+        return $pilihan;
+    }
+
+    private static function statusBukanUntuk(StatusPresensi $status, KelompokPresensi $kelompok): ?string
+    {
+        if ($status->bolehUntuk($kelompok)) {
+            return null;
+        }
+
+        $untuk = $kelompok === KelompokPresensi::Siswa ? KelompokPresensi::Ptk : KelompokPresensi::Siswa;
+
+        return "{$status->label()} hanya untuk ".mb_strtolower($untuk->label()).'.';
     }
 
     private static function rapikan(string $teks): ?string

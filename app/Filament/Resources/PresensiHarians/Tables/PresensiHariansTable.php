@@ -17,6 +17,7 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\TimePicker;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
@@ -108,15 +109,20 @@ class PresensiHariansTable
                         'status' => $record->status->value,
                         'jam_masuk' => $record->jam_masuk,
                         'jam_pulang' => $record->jam_pulang,
+                        'keterangan' => $record->keterangan,
                     ])
                     ->schema([
                         Select::make('status')
                             ->label('Status')
-                            ->options(StatusPresensi::options())
+                            ->options(fn (PresensiHarian $record): array => app(PresensiGerbangService::class)->pilihanStatusKoreksi($record->kelompok))
                             ->selectablePlaceholder(false)
                             ->required(),
                         TimePicker::make('jam_masuk')->label('Jam masuk')->seconds(false),
                         TimePicker::make('jam_pulang')->label('Jam pulang')->seconds(false),
+                        TextInput::make('keterangan')
+                            ->label('Keterangan')
+                            ->helperText('Misalnya nomor atau perihal surat tugas. Kosongkan untuk menghapus.')
+                            ->maxLength(500),
                         Textarea::make('alasan')
                             ->label('Alasan')
                             ->helperText('Wajib. Tercatat di log aktivitas atas nama Anda.')

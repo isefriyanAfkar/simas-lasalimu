@@ -25,8 +25,9 @@ use Illuminate\Support\Collection;
  *
  * A record counts for the rombel stored on it (the student's rombel on that
  * day), so a student who moved keeps their past days in the old rombel.
- * Terlambat counts hadir days with minutes late; persen_hadir is hadir out
- * of every record (hadir, izin, sakit, alpa, bolos), one decimal.
+ * Terlambat menghitung hari hadir yang punya menit terlambat. persen_hadir
+ * adalah catatan yang dihitung hadir (StatusPresensi::dihitungHadir: hadir,
+ * dinas luar, dispensasi) dibagi semua catatan, satu desimal.
  */
 class PresensiGerbang
 {
@@ -42,7 +43,7 @@ class PresensiGerbang
      *   past day does not change with today's placements, and a day without
      *   school shows no rombel at all
      *
-     * @return list<array{rombel_id: int, rombel: string, siswa: int, hadir: int, terlambat: int, izin: int, sakit: int, alpa: int, bolos: int, belum: int}>
+     * @return list<array{rombel_id: int, rombel: string, siswa: int, hadir: int, terlambat: int, dispensasi: int, izin: int, sakit: int, alpa: int, bolos: int, belum: int}>
      */
     public function harianPerRombel(string $tanggal): array
     {
@@ -92,7 +93,7 @@ class PresensiGerbang
             $baris['belum'] = max(0, $baris['siswa'] - $tercatat);
             $hasil[] = [
                 'rombel_id' => $baris['rombel_id'], 'rombel' => $baris['rombel'], 'siswa' => $baris['siswa'],
-                'hadir' => $baris['hadir'], 'terlambat' => $baris['terlambat'], 'izin' => $baris['izin'], 'sakit' => $baris['sakit'],
+                'hadir' => $baris['hadir'], 'terlambat' => $baris['terlambat'], 'dispensasi' => $baris['dispensasi'], 'izin' => $baris['izin'], 'sakit' => $baris['sakit'],
                 'alpa' => $baris['alpa'], 'bolos' => $baris['bolos'], 'belum' => $baris['belum'],
             ];
         }
@@ -155,7 +156,7 @@ class PresensiGerbang
      * for one rombel or all; only people with a record in the range, by
      * name.
      *
-     * @return list<array{id: int, nama: string, hadir: int, terlambat: int, menit_terlambat: int, izin: int, sakit: int, alpa: int, bolos: int, persen_hadir: float}>
+     * @return list<array{id: int, nama: string, hadir: int, terlambat: int, menit_terlambat: int, dinas_luar: int, dispensasi: int, izin: int, sakit: int, alpa: int, bolos: int, persen_hadir: float}>
      */
     public function rekapPerOrang(KelompokPresensi $kelompok, string $dari, string $sampai, ?int $rombelId): array
     {
@@ -180,7 +181,7 @@ class PresensiGerbang
      * Totals per rombel of student records from $dari to $sampai (both
      * included), in the rombel display order.
      *
-     * @return list<array{rombel_id: int, rombel: string, hadir: int, terlambat: int, menit_terlambat: int, izin: int, sakit: int, alpa: int, bolos: int, persen_hadir: float}>
+     * @return list<array{rombel_id: int, rombel: string, hadir: int, terlambat: int, menit_terlambat: int, dinas_luar: int, dispensasi: int, izin: int, sakit: int, alpa: int, bolos: int, persen_hadir: float}>
      */
     public function rekapPerRombel(string $dari, string $sampai): array
     {
@@ -224,16 +225,20 @@ class PresensiGerbang
      * The totals of $query grouped by $kolom, in one query.
      *
      * @param  Builder<PresensiHarian>  $query
-     * @return Collection<int, array{hadir: int, terlambat: int, menit_terlambat: int, izin: int, sakit: int, alpa: int, bolos: int, persen_hadir: float}>
+     * @return Collection<int, array{hadir: int, terlambat: int, menit_terlambat: int, dinas_luar: int, dispensasi: int, izin: int, sakit: int, alpa: int, bolos: int, persen_hadir: float}>
      */
     private function jumlah(Builder $query, string $kolom): Collection
     {
+        $dihitungHadir = array_values(array_map(fn (StatusPresensi $status): string => $status->value, array_filter(StatusPresensi::cases(), fn (StatusPresensi $status): bool => $status->dihitungHadir())));
+
         return $query
             ->select($kolom)
             ->selectRaw("sum(status = 'hadir') as hadir")
             ->selectRaw("sum(status = 'hadir' and menit_terlambat > 0) as terlambat")
             ->selectRaw("coalesce(sum(case when status = 'hadir' then menit_terlambat end), 0) as menit_terlambat")
+            ->selectRaw("sum(status = 'dinas_luar') as dinas_luar, sum(status = 'dispensasi') as dispensasi")
             ->selectRaw("sum(status = 'izin') as izin, sum(status = 'sakit') as sakit, sum(status = 'alpa') as alpa, sum(status = 'bolos') as bolos")
+            ->selectRaw('sum(status in ('.implode(', ', array_fill(0, count($dihitungHadir), '?')).')) as dihitung_hadir', $dihitungHadir)
             ->selectRaw('count(*) as total')
             ->groupBy($kolom)
             ->toBase()
@@ -242,11 +247,13 @@ class PresensiGerbang
                 'hadir' => (int) $baris->hadir,
                 'terlambat' => (int) $baris->terlambat,
                 'menit_terlambat' => (int) $baris->menit_terlambat,
+                'dinas_luar' => (int) $baris->dinas_luar,
+                'dispensasi' => (int) $baris->dispensasi,
                 'izin' => (int) $baris->izin,
                 'sakit' => (int) $baris->sakit,
                 'alpa' => (int) $baris->alpa,
                 'bolos' => (int) $baris->bolos,
-                'persen_hadir' => round((int) $baris->hadir / max(1, (int) $baris->total) * 100, 1),
+                'persen_hadir' => round((int) $baris->dihitung_hadir / max(1, (int) $baris->total) * 100, 1),
             ]]);
     }
 }

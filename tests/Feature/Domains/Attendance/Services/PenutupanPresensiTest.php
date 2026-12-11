@@ -80,6 +80,16 @@ class PenutupanPresensiTest extends TestCase
         $this->assertNull($hadir->keterangan);
     }
 
+    public function test_dispensasi_tidak_menjadi_alpa_dan_tidak_diberi_catatan_tanpa_pulang(): void
+    {
+        $dispensasi = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'status' => StatusPresensi::Dispensasi, 'jam_masuk' => null, 'menit_terlambat' => null, 'keterangan' => 'Lomba debat']);
+
+        $this->tutup('2026-12-01 17:01:00');
+
+        $this->assertSame(0, PresensiHarian::query()->where('status', StatusPresensi::Alpa->value)->count());
+        $this->assertSame([StatusPresensi::Dispensasi, 'Lomba debat'], [$dispensasi->refresh()->status, $dispensasi->keterangan]);
+    }
+
     public function test_the_day_is_not_closed_before_the_end_of_the_leaving_limit_minute(): void
     {
         $this->tutup('2026-12-01 17:00:59');

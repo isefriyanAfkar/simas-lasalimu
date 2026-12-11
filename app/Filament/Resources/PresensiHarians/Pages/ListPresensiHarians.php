@@ -60,11 +60,7 @@ class ListPresensiHarians extends ListRecords
                         ->required(),
                     Select::make('status')
                         ->label('Status')
-                        ->options([
-                            StatusPresensi::Hadir->value => StatusPresensi::Hadir->label(),
-                            StatusPresensi::Izin->value => StatusPresensi::Izin->label(),
-                            StatusPresensi::Sakit->value => StatusPresensi::Sakit->label(),
-                        ])
+                        ->options(fn (Get $get): array => app(PresensiGerbangService::class)->pilihanStatusManual(self::kelompokDari($get)))
                         ->selectablePlaceholder(false)
                         ->required()
                         ->live(),
