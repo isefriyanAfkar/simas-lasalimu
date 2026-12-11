@@ -106,7 +106,7 @@ class KartuPresensisTable
                     ->authorize('update')
                     ->visible(fn (KartuPresensi $record): bool => $record->aktif())
                     ->modalDescription(fn (KartuPresensi $record): string => $record->jenis === JenisKartu::Qr
-                        ? 'Kartu lama dinonaktifkan dan kartu QR baru dibuat untuk pemegang yang sama.'
+                        ? 'Kartu lama dinonaktifkan dan kartu QR baru dibuat untuk pemegang yang sama. PERINGATAN: stiker QR lama ikut tidak berlaku. Stiker QR pada kartu fisik harus dicetak ulang dan ditempel kembali.'
                         : 'Kartu lama dinonaktifkan. Tempelkan kartu RFID baru untuk pemegang yang sama.')
                     ->schema(fn (KartuPresensi $record): array => [
                         ...self::isianAlasan(),

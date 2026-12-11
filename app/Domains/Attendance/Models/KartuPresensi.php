@@ -109,7 +109,11 @@ class KartuPresensi extends Model
             : $bagian));
     }
 
-    private static function samarkan(string $kode): string
+    /**
+     * Kode kartu QR dalam bentuk yang boleh tampil di log dan pesan galat:
+     * "****" dan empat karakter terakhir.
+     */
+    public static function samarkan(string $kode): string
     {
         return str_starts_with($kode, '****') ? $kode : '****'.substr($kode, -4);
     }

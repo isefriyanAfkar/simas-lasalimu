@@ -8,6 +8,7 @@ use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Services\KartuPresensiService;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
+use App\Domains\Attendance\Services\PengenalKartu;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
@@ -15,6 +16,7 @@ use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -135,6 +137,127 @@ class KartuPresensiServiceTest extends TestCase
         $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'qr']);
 
         $this->assertSame(2, KartuPresensi::query()->where('siswa_id', $siswa->id)->whereNull('dinonaktifkan_pada')->count());
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function kartuKeduaSejenis(): array
+    {
+        return [
+            'siswa rfid' => ['siswa', 'rfid', 'RFID'],
+            'siswa qr' => ['siswa', 'qr', 'QR'],
+            'ptk rfid' => ['ptk', 'rfid', 'RFID'],
+            'ptk qr' => ['ptk', 'qr', 'QR'],
+        ];
+    }
+
+    #[DataProvider('kartuKeduaSejenis')]
+    public function test_kartu_kedua_sejenis_untuk_orang_yang_sama_ditolak_dengan_pesan_yang_menyarankan_ganti(string $kelompok, string $jenis, string $label): void
+    {
+        $pemegang = $kelompok === 'siswa' ? Siswa::factory()->create(['nis' => '2026000123']) : Ptk::factory()->create();
+        $nama = $kelompok === 'siswa' ? "{$pemegang->user->name} (NIS 2026000123)" : "{$pemegang->nama_lengkap} (guru/staf)";
+        $this->service()->tambah($this->petugas, ['kelompok' => $kelompok, 'pemegang_id' => $pemegang->id, 'jenis' => $jenis, 'kode' => '0000000111']);
+
+        try {
+            $this->service()->tambah($this->petugas, ['kelompok' => $kelompok, 'pemegang_id' => $pemegang->id, 'jenis' => $jenis, 'kode' => '0000000222']);
+            $this->fail('Kartu kedua sejenis tersimpan.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['pemegang_id' => ["{$nama} sudah punya kartu {$label} aktif. Kalau ingin mengganti kartunya, pakai aksi \"Ganti\" pada kartu itu."]], $exception->errors());
+        }
+
+        $this->assertSame(1, KartuPresensi::query()->count());
+    }
+
+    public function test_kartu_sejenis_diterima_lagi_setelah_kartu_lama_dinonaktifkan(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $lama = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'qr']);
+        $this->service()->nonaktifkan($this->petugas, $lama, ['alasan' => 'hilang']);
+
+        $baru = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'qr']);
+
+        $this->assertSame([true, $siswa->id], [$baru->aktif(), $baru->siswa_id]);
+    }
+
+    public function test_kartu_orang_lain_atau_jenis_lain_tidak_menghalangi(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'qr']);
+
+        $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0000000111']);
+        $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'jenis' => 'qr']);
+
+        $this->assertSame(3, KartuPresensi::query()->whereNull('dinonaktifkan_pada')->count());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function kelompokPemegang(): array
+    {
+        return ['siswa' => ['siswa'], 'ptk' => ['ptk']];
+    }
+
+    #[DataProvider('kelompokPemegang')]
+    public function test_indeks_unik_menolak_kartu_aktif_kedua_sejenis_walau_pemeriksaan_service_dilewati(string $kelompok): void
+    {
+        $kolom = $kelompok === 'siswa' ? 'siswa_id' : 'ptk_id';
+        $pemegangId = $kelompok === 'siswa' ? Siswa::factory()->create()->id : Ptk::factory()->create()->id;
+        DB::table('kartu_presensi')->insert(['jenis' => 'qr', 'kode' => 'AAAA', $kolom => $pemegangId, 'created_at' => now(), 'updated_at' => now()]);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+
+        DB::table('kartu_presensi')->insert(['jenis' => 'qr', 'kode' => 'BBBB', $kolom => $pemegangId, 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    public function test_indeks_unik_tidak_menolak_kartu_nonaktif_atau_jenis_lain(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $ptk = Ptk::factory()->create();
+        $baris = fn (string $jenis, string $kode, ?int $siswaId, ?int $ptkId, ?string $nonaktif): array => ['jenis' => $jenis, 'kode' => $kode, 'siswa_id' => $siswaId, 'ptk_id' => $ptkId, 'dinonaktifkan_pada' => $nonaktif, 'created_at' => now(), 'updated_at' => now()];
+
+        DB::table('kartu_presensi')->insert([
+            $baris('qr', 'AAAA', $siswa->id, null, null),
+            $baris('rfid', 'BBBB', $siswa->id, null, null),
+            $baris('qr', 'CCCC', $siswa->id, null, '2026-12-01 07:00:00'),
+            $baris('qr', 'DDDD', $siswa->id, null, '2026-12-02 07:00:00'),
+            $baris('qr', 'EEEE', null, $ptk->id, null),
+            $baris('rfid', 'FFFF', null, $ptk->id, null),
+        ]);
+
+        $this->assertSame(6, KartuPresensi::query()->count());
+    }
+
+    #[DataProvider('kelompokPemegang')]
+    public function test_kartu_kedua_yang_menyalip_pemeriksaan_menjadi_galat_pada_pemegang(string $kelompok): void
+    {
+        $kolom = $kelompok === 'siswa' ? 'siswa_id' : 'ptk_id';
+        $pemegangId = $kelompok === 'siswa' ? Siswa::factory()->create()->id : Ptk::factory()->create()->id;
+        KartuPresensi::creating(function () use ($kolom, $pemegangId): void {
+            if (KartuPresensi::query()->count() === 0) {
+                DB::table('kartu_presensi')->insert(['jenis' => 'rfid', 'kode' => '0000000999', $kolom => $pemegangId, 'created_at' => now(), 'updated_at' => now()]);
+            }
+        });
+
+        try {
+            $this->service()->tambah($this->petugas, ['kelompok' => $kelompok, 'pemegang_id' => $pemegangId, 'jenis' => 'rfid', 'kode' => '0012345678']);
+            $this->fail('Kartu kedua yang menyalip tersimpan.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['pemegang_id' => ['Orang ini baru saja mendapat kartu aktif sejenis. Periksa daftar kartu, lalu simpan lagi.']], $exception->errors());
+        }
+    }
+
+    public function test_mengganti_kartu_qr_membuat_qr_lama_tidak_berlaku_di_kios_dan_qr_baru_berlaku(): void
+    {
+        $lama = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'jenis' => 'qr']);
+
+        $baru = $this->service()->ganti($this->petugas, $lama, ['alasan' => 'rusak']);
+
+        $dikenaliLama = app(PengenalKartu::class)->kenali($lama->kode);
+        $dikenaliBaru = app(PengenalKartu::class)->kenali($baru->kode);
+        $this->assertSame([$lama->id, false], [$dikenaliLama->kartu?->id, $dikenaliLama->kartu?->aktif()]);
+        $this->assertSame([$baru->id, true], [$dikenaliBaru->kartu?->id, $dikenaliBaru->kartu?->aktif()]);
     }
 
     public function test_a_code_held_by_an_active_card_is_refused_with_its_owner(): void

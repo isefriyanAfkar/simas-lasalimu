@@ -25,7 +25,11 @@ use Spatie\Activitylog\Support\CauserResolver;
  *
  * Aturan:
  * - sebuah kartu milik satu siswa aktif atau satu PTK aktif (kelompok siswa
- *   atau ptk, dan pemegang_id); satu orang boleh memegang beberapa kartu;
+ *   atau ptk, dan pemegang_id); satu orang paling banyak memegang satu kartu
+ *   RFID aktif dan satu kartu QR aktif. Kartu kedua sejenis ditolak sebagai
+ *   galat pada pemegang dengan saran memakai "Ganti"; dua indeks unik
+ *   (siswa_id atau ptk_id, jenis, penanda_aktif) menjaganya di basis data
+ *   kalau ada penulisan yang menyalip;
  * - kode kartu RFID adalah UID sepuluh angka dari pembaca, diperiksa
  *   KodeKartu::periksaUid dan disimpan persis (nol di depan tetap); bacaan
  *   yang tidak sah ditolak sebagai galat pada kode dengan alasannya. Kode
@@ -38,8 +42,8 @@ use Spatie\Activitylog\Support\CauserResolver;
  *   sehingga penggantian yang gagal membiarkan kartu lama tetap aktif;
  * - kartu yang sudah nonaktif tidak dinonaktifkan atau diganti lagi.
  *
- * Kunci: hanya baris kartu_presensi (kartu aktif berkode itu, atau kartu
- * yang diubah). Baris pemegang dibaca tanpa kunci dan kunci identitas tidak
+ * Kunci: hanya baris kartu_presensi (kartu aktif sejenis milik orang itu,
+ * kartu aktif berkode itu, atau kartu yang diubah). Baris pemegang dibaca tanpa kunci dan kunci identitas tidak
  * pernah diambil (KunciIdentitas), sehingga penulisan kartu tidak menunggu
  * impor atau perubahan data siswa. KeunikanDatabase mengubah pelanggaran
  * indeks unik yang masih lolos menjadi galat isian.
@@ -56,7 +60,11 @@ class KartuPresensiService
      */
     private const array INDEKS_UNIK = [
         'kartu_presensi_kode_aktif_unique' => ['kode', 'Kode ini baru saja dipakai kartu lain. Periksa daftar, lalu simpan lagi.'],
+        'kartu_presensi_siswa_jenis_aktif_unique' => ['pemegang_id', self::PESAN_KARTU_BARU_SAJA],
+        'kartu_presensi_ptk_jenis_aktif_unique' => ['pemegang_id', self::PESAN_KARTU_BARU_SAJA],
     ];
+
+    private const string PESAN_KARTU_BARU_SAJA = 'Orang ini baru saja mendapat kartu aktif sejenis. Periksa daftar kartu, lalu simpan lagi.';
 
     /**
      * @param  array<string, mixed>  $data  kelompok, pemegang_id, jenis, and kode for an RFID card
@@ -190,8 +198,8 @@ class KartuPresensiService
     }
 
     /**
-     * Must run inside a transaction: the active cards of the code are
-     * locked before the uniqueness check.
+     * Harus berjalan di dalam transaksi: kartu aktif sejenis milik orang itu
+     * dan kartu aktif berkode itu dikunci sebelum pemeriksaan keunikan.
      *
      * @param  array{jenis: JenisKartu, kode: string, siswa_id: int|null, ptk_id: int|null}  $data
      *
@@ -199,6 +207,12 @@ class KartuPresensiService
      */
     private function buat(User $pelaku, array $data): KartuPresensi
     {
+        $dimiliki = $this->kartuAktifSejenisMilik($data['jenis'], $data['siswa_id'], $data['ptk_id']);
+
+        if ($dimiliki !== null) {
+            throw ValidationException::withMessages(['pemegang_id' => "{$dimiliki->labelPemegang()} sudah punya kartu {$data['jenis']->label()} aktif. Kalau ingin mengganti kartunya, pakai aksi \"Ganti\" pada kartu itu."]);
+        }
+
         if ($data['jenis'] === JenisKartu::Qr) {
             do {
                 $data['kode'] = KodeKartu::qrBaru();
@@ -212,6 +226,17 @@ class KartuPresensiService
         }
 
         return app(CauserResolver::class)->withCauser($pelaku, fn (): KartuPresensi => KartuPresensi::create($data));
+    }
+
+    private function kartuAktifSejenisMilik(JenisKartu $jenis, ?int $siswaId, ?int $ptkId): ?KartuPresensi
+    {
+        return KartuPresensi::query()
+            ->where('jenis', $jenis->value)
+            ->when($siswaId !== null, fn (Builder $query): Builder => $query->where('siswa_id', $siswaId), fn (Builder $query): Builder => $query->where('ptk_id', $ptkId))
+            ->whereNull('dinonaktifkan_pada')
+            ->lockForUpdate()
+            ->first()
+            ?->load(['siswa.user', 'ptk.user']);
     }
 
     private function kartuAktifBerkode(string $kode): ?KartuPresensi

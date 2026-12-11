@@ -129,6 +129,39 @@ class KartuPresensiResourceTest extends TestCase
         $this->assertSame(1, KartuPresensi::query()->where('kode', '0000000999')->whereNull('dinonaktifkan_pada')->count());
     }
 
+    public function test_aksi_ganti_kartu_qr_memperingatkan_stiker_lama_tidak_berlaku(): void
+    {
+        $this->actingAs($this->petugas);
+        $kartu = KartuPresensi::factory()->create(['jenis' => JenisKartu::Qr, 'kode' => '01ARZ3NDEKTSV4RRFFQ69G5FAV']);
+
+        Livewire::test(ListKartuPresensis::class)
+            ->mountAction(TestAction::make('ganti')->table($kartu))
+            ->assertMountedActionModalSee('PERINGATAN: stiker QR lama ikut tidak berlaku. Stiker QR pada kartu fisik harus dicetak ulang dan ditempel kembali.');
+    }
+
+    public function test_aksi_ganti_kartu_rfid_tidak_menampilkan_peringatan_stiker(): void
+    {
+        $this->actingAs($this->petugas);
+        $kartu = KartuPresensi::factory()->create();
+
+        Livewire::test(ListKartuPresensis::class)
+            ->mountAction(TestAction::make('ganti')->table($kartu))
+            ->assertMountedActionModalSee('Tempelkan kartu RFID baru')
+            ->assertMountedActionModalDontSee('stiker');
+    }
+
+    public function test_membuat_kartu_qr_untuk_orang_yang_sudah_punya_qr_aktif_menjadi_galat_pada_pemegang(): void
+    {
+        $this->actingAs($this->petugas);
+        $kartu = KartuPresensi::factory()->create(['jenis' => JenisKartu::Qr, 'kode' => '01ARZ3NDEKTSV4RRFFQ69G5FAV']);
+
+        Livewire::test(ListKartuPresensis::class)
+            ->callAction('buatQr', ['kelompok' => 'siswa', 'pemegang_id' => $kartu->siswa_id])
+            ->assertHasFormErrors(['pemegang_id']);
+
+        $this->assertSame(1, KartuPresensi::query()->count());
+    }
+
     public function test_actions_on_a_deactivated_card_are_hidden(): void
     {
         $this->actingAs($this->petugas);
