@@ -18,6 +18,8 @@ use Illuminate\Validation\ValidationException;
  * - Rem per IP saja: 60 percobaan per menit, semua percobaan dihitung
  *   (berhasil maupun gagal), supaya tebak massal dari satu alamat tetap
  *   tertahan walau namanya berganti-ganti.
+ * - IP di kedua kunci dinormalisasi lebih dulu (normalisasiIp): IPv6
+ *   dihitung per blok /64, IPv4-mapped sama dengan IPv4-nya.
  * - Penolakan berupa galat validasi pada kolom nama pengguna dengan sisa
  *   detiknya.
  *
@@ -75,12 +77,42 @@ class PembatasPercobaanMasuk
 
     private function kunciNama(string $username, string $ip): string
     {
-        return 'masuk-gagal:'.sha1(User::normalizeUsername($username).'|'.$ip);
+        return 'masuk-gagal:'.sha1(User::normalizeUsername($username).'|'.$this->normalisasiIp($ip));
     }
 
     private function kunciIp(string $ip): string
     {
-        return 'masuk-ip:'.sha1($ip);
+        return 'masuk-ip:'.sha1($this->normalisasiIp($ip));
+    }
+
+    /**
+     * Bentuk IP yang dipakai di kunci pembatas:
+     * - IPv4 apa adanya;
+     * - IPv4-mapped (::ffff:a.b.c.d) menjadi IPv4-nya, supaya alamat yang
+     *   sama tidak mendapat dua jatah;
+     * - IPv6 lain dipotong ke prefiks /64 (mis. 2001:db8:1:2::/64), karena
+     *   satu pelanggan IPv6 memegang satu blok /64 dan bisa berganti alamat
+     *   di dalamnya sesukanya. Bentuk tulisannya dibakukan lewat inet_ntop,
+     *   jadi huruf besar atau penulisan tanpa singkatan tetap satu kunci;
+     * - nilai yang bukan IP sah (mis. kosong) dipakai apa adanya.
+     */
+    private function normalisasiIp(string $ip): string
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return $ip;
+        }
+
+        $biner = (string) inet_pton($ip);
+
+        if (strlen($biner) === 4) {
+            return $ip;
+        }
+
+        if (str_starts_with($biner, str_repeat("\0", 10)."\xff\xff")) {
+            return (string) inet_ntop(substr($biner, 12));
+        }
+
+        return inet_ntop(substr($biner, 0, 8).str_repeat("\0", 8)).'/64';
     }
 
     /**

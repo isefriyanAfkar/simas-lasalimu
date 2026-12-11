@@ -193,6 +193,71 @@ class PembatasMasukTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
+    public function test_alamat_ipv6_dalam_satu_blok_64_berbagi_jatah_gagal(): void
+    {
+        $this->gagalkan('budi', '2001:db8:1:2::1', 5);
+
+        $this->assertRejected(fn () => app(PembatasPercobaanMasuk::class)->periksa('budi', '2001:db8:1:2:ffff:1:2:3'));
+    }
+
+    public function test_alamat_ipv6_di_blok_64_lain_tidak_ikut_terkunci(): void
+    {
+        $this->gagalkan('budi', '2001:db8:1:2::1', 5);
+
+        app(PembatasPercobaanMasuk::class)->periksa('budi', '2001:db8:1:3::1');
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_bentuk_tulisan_berbeda_dari_alamat_ipv6_yang_sama_berbagi_jatah_gagal(): void
+    {
+        $this->gagalkan('budi', '2001:DB8:0:0:0:0:0:1', 5);
+
+        $this->assertRejected(fn () => app(PembatasPercobaanMasuk::class)->periksa('budi', '2001:db8::1'));
+    }
+
+    public function test_alamat_ipv4_tidak_dipotong_ke_blok(): void
+    {
+        $this->gagalkan('budi', '192.168.10.1', 5);
+
+        $this->assertRejected(fn () => app(PembatasPercobaanMasuk::class)->periksa('budi', '192.168.10.1'));
+
+        app(PembatasPercobaanMasuk::class)->periksa('budi', '192.168.10.2');
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_alamat_ipv4_mapped_berbagi_jatah_dengan_alamat_ipv4_nya(): void
+    {
+        $this->gagalkan('budi', '::ffff:10.0.0.1', 5);
+
+        $this->assertRejected(fn () => app(PembatasPercobaanMasuk::class)->periksa('budi', '10.0.0.1'));
+    }
+
+    public function test_rem_per_ip_dihitung_bersama_untuk_satu_blok_ipv6_64(): void
+    {
+        foreach (range(1, 60) as $nomor) {
+            $this->gagalkan("tidak.ada.{$nomor}", '2001:db8:1:2::'.dechex($nomor), 1);
+        }
+
+        $this->assertRejected(fn () => app(PembatasPercobaanMasuk::class)->periksa('tidak.ada.61', '2001:db8:1:2::abcd'));
+
+        app(PembatasPercobaanMasuk::class)->periksa('tidak.ada.61', '2001:db8:1:3::1');
+        $this->addToAssertionCount(1);
+    }
+
+    /**
+     * Menjalankan alur pemanggil untuk percobaan gagal: periksa, lalu
+     * catatGagal, sebanyak $kali.
+     */
+    private function gagalkan(string $username, string $ip, int $kali): void
+    {
+        $pembatas = app(PembatasPercobaanMasuk::class);
+
+        foreach (range(1, $kali) as $ke) {
+            $pembatas->periksa($username, $ip);
+            $pembatas->catatGagal($username, $ip);
+        }
+    }
+
     private function coba(string $username, string $password): Testable
     {
         return Livewire::test(Login::class)
