@@ -2,9 +2,11 @@
 
 namespace App\Domains\Attendance\Services;
 
+use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Attendance\Enums\AksiPresensi;
 use App\Domains\Attendance\Enums\AlasanNonaktifKartu;
 use App\Domains\Attendance\Enums\JenisKartu;
+use App\Domains\Attendance\Enums\JenisKonfirmasiUid;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Foundation\Models\User;
@@ -46,6 +48,15 @@ use Spatie\Activitylog\Support\CauserResolver;
  *   statusnya berubah menjadi keluar (dipanggil lewat PelepasanKartuPresensi
  *   dari SiswaService dan PtkService), dengan alasan otomatis, di jam sekolah
  *   (WaktuSekolah) saat status diubah;
+ * - daftarkanUid() memasang UID RFID yang ditempelkan ke seorang siswa atau
+ *   PTK aktif dalam dua langkah. UID yang sudah aktif atas nama orang aktif
+ *   lain ditolak. UID milik orang yang sudah tidak aktif (dipindahkan) dan
+ *   UID lama milik orang itu sendiri (diganti) hanya ditutup setelah
+ *   petugas mengonfirmasi, dengan alasan otomatis dipindahkan atau diganti.
+ *   Langkah kedua membawa id kartu yang dikonfirmasi (KonfirmasiUid); kalau
+ *   keadaan di basis data sudah berbeda, semuanya ditolak dan tidak ada
+ *   kartu yang ditutup. UID yang sudah aktif atas nama orang yang sama
+ *   tidak mengubah apa pun;
  * - kartu yang sudah nonaktif tidak dinonaktifkan, diganti, atau dilepas
  *   lagi.
  *
@@ -62,14 +73,21 @@ use Spatie\Activitylog\Support\CauserResolver;
  * lain yang diambil. Penulisan kartu lain tidak pernah mengunci baris
  * siswa atau PTK, jadi urutannya tidak pernah terbalik.
  *
- * Pembuatan kartu dicatat oleh trait model; penonaktifan, penggantian, dan
- * pelepasan dicatat eksplisit (log "presensi") dalam transaksi yang sama.
+ * Pembuatan kartu dicatat oleh trait model; penonaktifan, penggantian,
+ * pemindahan, dan pelepasan dicatat eksplisit (log "presensi") dalam
+ * transaksi yang sama.
  */
 class KartuPresensiService
 {
     private const int ATTEMPTS = 3;
 
-    public function __construct(private WaktuSekolah $waktuSekolah) {}
+    private const string PESAN_KONFIRMASI_BASI = 'Keadaan kartu berubah sejak konfirmasi diminta. Tidak ada kartu yang ditutup; tempelkan kartu lagi untuk memeriksa ulang.';
+
+    public function __construct(
+        private WaktuSekolah $waktuSekolah,
+        private KeteranganPemegang $keteranganPemegang,
+        private RombelSiswa $rombelSiswa,
+    ) {}
 
     /**
      * @var array<string, array{string, string}>
@@ -158,6 +176,43 @@ class KartuPresensiService
     }
 
     /**
+     * Memasang UID RFID dari bacaan pembaca ke seorang siswa atau PTK aktif.
+     * Langkah pertama (tanpa $konfirmasi) tidak menulis apa pun kalau ada
+     * kartu aktif yang harus ditutup: hasilnya butuhKonfirmasi, dengan
+     * KonfirmasiUid yang dibawa kembali pada langkah kedua. Langkah kedua
+     * menutup kartu yang dikonfirmasi (alasan dipindahkan dan atau diganti)
+     * dan membuat kartu baru dalam satu transaksi; kalau kartu yang harus
+     * ditutup sekarang berbeda dari yang dikonfirmasi, ditolak dan tidak
+     * ada yang ditutup.
+     *
+     * @throws ValidationException
+     */
+    public function daftarkanUid(User $pelaku, KelompokPresensi $kelompok, int $pemegangId, string $bacaan, ?KonfirmasiUid $konfirmasi = null): HasilPendaftaranUid
+    {
+        $orang = $this->muatPemegang($kelompok, $pemegangId);
+        $galat = [];
+        $masalahPemegang = $this->masalahPemegang($kelompok, $pemegangId);
+        $hasilUid = KodeKartu::periksaUid($bacaan);
+
+        if ($masalahPemegang !== null) {
+            $galat['pemegang_id'] = $masalahPemegang;
+        }
+
+        if (! $hasilUid->sah()) {
+            $galat['kode'] = $hasilUid->alasan;
+        }
+
+        if ($orang === null || ! $hasilUid->sah() || $galat !== []) {
+            throw ValidationException::withMessages($galat);
+        }
+
+        return KeunikanDatabase::jaga(self::INDEKS_UNIK, fn (): HasilPendaftaranUid => DB::transaction(
+            fn (): HasilPendaftaranUid => $this->pasangUid($pelaku, $kelompok, $pemegangId, $orang, $hasilUid->uid, $konfirmasi),
+            self::ATTEMPTS,
+        ));
+    }
+
+    /**
      * Menonaktifkan semua kartu aktif satu siswa atau PTK (RFID dan QR) dengan
      * alasan otomatis, dan mencatat setiap kartu di log "presensi" (event
      * kartu_dilepas) atas nama $pelaku. Kartu yang sudah nonaktif tidak
@@ -200,11 +255,12 @@ class KartuPresensiService
      * Lulus atau Keluar ikut dicari, dengan statusnya di label, karena
      * presensi manual untuk tanggal sebelum tanggal keluarnya masih boleh
      * (PresensiGerbangService::catatManual). Kartu tetap hanya untuk yang
-     * aktif.
+     * aktif. Dengan $rombelId, pencarian siswa dibatasi pada anggota rombel
+     * itu (lewat RombelSiswa); pencarian PTK mengabaikannya.
      *
      * @return array<int, string>
      */
-    public function cariPemegang(KelompokPresensi $kelompok, string $cari, bool $termasukSiswaTidakAktif = false): array
+    public function cariPemegang(KelompokPresensi $kelompok, string $cari, bool $termasukSiswaTidakAktif = false, ?int $rombelId = null): array
     {
         $cari = '%'.addcslashes(trim($cari), '%_\\').'%';
 
@@ -212,6 +268,7 @@ class KartuPresensiService
             return Siswa::query()
                 ->with('user')
                 ->when(! $termasukSiswaTidakAktif, fn (Builder $query): Builder => $query->where('status', StatusSiswa::Aktif->value))
+                ->when($rombelId !== null, fn (Builder $query): Builder => $this->rombelSiswa->diRombel($query, (int) $rombelId))
                 ->where(fn (Builder $query): Builder => $query->where('nis', 'like', $cari)->orWhereHas('user', fn (Builder $user): Builder => $user->where('name', 'like', $cari)))
                 ->orderBy(User::query()->select('name')->whereColumn('users.id', 'siswa.user_id'))
                 ->orderBy('siswa.id')
@@ -278,6 +335,130 @@ class KartuPresensiService
         }
 
         return app(CauserResolver::class)->withCauser($pelaku, fn (): KartuPresensi => KartuPresensi::create($data));
+    }
+
+    /**
+     * Harus berjalan di dalam transaksi. Satu query berurut id mengunci kartu
+     * aktif berkode UID itu dan kartu RFID aktif lain milik orang itu, lalu
+     * keputusan diambil dari baris yang terkunci.
+     *
+     * @throws ValidationException
+     */
+    private function pasangUid(User $pelaku, KelompokPresensi $kelompok, int $pemegangId, Siswa|Ptk $orang, string $uid, ?KonfirmasiUid $konfirmasi): HasilPendaftaranUid
+    {
+        $kolom = $kelompok === KelompokPresensi::Siswa ? 'siswa_id' : 'ptk_id';
+        $nama = $this->keteranganPemegang->nama($orang);
+
+        $aktif = KartuPresensi::query()
+            ->whereNull('dinonaktifkan_pada')
+            ->where(fn (Builder $query): Builder => $query
+                ->where('kode', $uid)
+                ->orWhere(fn (Builder $milikOrang): Builder => $milikOrang->where('jenis', JenisKartu::Rfid->value)->where($kolom, $pemegangId)))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->load(['siswa.user', 'ptk.user']);
+
+        $pemilikUid = $aktif->first(fn (KartuPresensi $kartu): bool => $kartu->kode === $uid);
+        $kartuLama = $aktif->first(fn (KartuPresensi $kartu): bool => $kartu->kode !== $uid);
+
+        if ($pemilikUid !== null && $pemilikUid->{$kolom} !== null && (int) $pemilikUid->{$kolom} === $pemegangId) {
+            return HasilPendaftaranUid::sudahTerdaftar($pemilikUid, $nama);
+        }
+
+        if ($pemilikUid !== null && $this->pemegangAktif($pemilikUid)) {
+            throw ValidationException::withMessages(['kode' => "UID ini sudah dipakai {$this->keteranganPemegang->untukKartu($pemilikUid)}. Nonaktifkan kartunya dulu kalau memang dipindahkan."]);
+        }
+
+        $diperlukan = new KonfirmasiUid($pemilikUid === null ? null : (int) $pemilikUid->getKey(), $kartuLama === null ? null : (int) $kartuLama->getKey());
+
+        if ($konfirmasi !== null && ! $konfirmasi->sama($diperlukan)) {
+            throw ValidationException::withMessages(['kode' => self::PESAN_KONFIRMASI_BASI]);
+        }
+
+        if ($konfirmasi === null && ! $diperlukan->kosong()) {
+            return HasilPendaftaranUid::butuhKonfirmasi(
+                match (true) {
+                    $pemilikUid !== null && $kartuLama !== null => JenisKonfirmasiUid::PindahkanDanGanti,
+                    $pemilikUid !== null => JenisKonfirmasiUid::Pindahkan,
+                    default => JenisKonfirmasiUid::Ganti,
+                },
+                $diperlukan,
+                $nama,
+                $uid,
+                $kartuLama?->kode,
+                $pemilikUid === null ? null : $this->keteranganPemegang->untukKartu($pemilikUid),
+                $pemilikUid === null ? null : $this->statusPemegang($pemilikUid),
+            );
+        }
+
+        if ($pemilikUid !== null) {
+            $this->tutup($pemilikUid, ['alasan_nonaktif' => AlasanNonaktifKartu::Dipindahkan, 'keterangan_nonaktif' => "Dipindahkan ke {$nama} lewat pendaftaran UID."]);
+        }
+
+        if ($kartuLama !== null) {
+            $this->tutup($kartuLama, ['alasan_nonaktif' => AlasanNonaktifKartu::Diganti, 'keterangan_nonaktif' => "Diganti dengan UID {$uid} lewat pendaftaran UID."]);
+        }
+
+        $baru = $this->buat($pelaku, [
+            'jenis' => JenisKartu::Rfid,
+            'kode' => $uid,
+            'siswa_id' => $kelompok === KelompokPresensi::Siswa ? $pemegangId : null,
+            'ptk_id' => $kelompok === KelompokPresensi::Ptk ? $pemegangId : null,
+        ]);
+
+        if ($pemilikUid !== null) {
+            activity('presensi')
+                ->causedBy($pelaku)
+                ->performedOn($pemilikUid)
+                ->event(AksiPresensi::KartuDipindahkan->value)
+                ->withChanges([
+                    'attributes' => ['alasan_nonaktif' => AlasanNonaktifKartu::Dipindahkan->value, 'keterangan_nonaktif' => $pemilikUid->keterangan_nonaktif],
+                    'old' => ['kode' => $pemilikUid->kodeLog()],
+                ])
+                ->withProperties(['label' => $pemilikUid->labelLog(), 'kartu_baru_id' => $baru->getKey(), 'pemegang_baru' => $this->keteranganPemegang->lengkap($orang)])
+                ->log(AksiPresensi::KartuDipindahkan->label());
+        }
+
+        if ($kartuLama !== null) {
+            activity('presensi')
+                ->causedBy($pelaku)
+                ->performedOn($kartuLama)
+                ->event(AksiPresensi::KartuDiganti->value)
+                ->withChanges([
+                    'attributes' => ['alasan_nonaktif' => AlasanNonaktifKartu::Diganti->value, 'kode_baru' => $baru->kodeLog()],
+                    'old' => ['kode' => $kartuLama->kodeLog()],
+                ])
+                ->withProperties(['label' => $kartuLama->labelLog(), 'kartu_baru_id' => $baru->getKey()])
+                ->log(AksiPresensi::KartuDiganti->label());
+        }
+
+        return HasilPendaftaranUid::tersimpan($baru, $nama);
+    }
+
+    private function muatPemegang(KelompokPresensi $kelompok, int $id): Siswa|Ptk|null
+    {
+        return $kelompok === KelompokPresensi::Siswa
+            ? Siswa::query()->with('user')->find($id)
+            : Ptk::query()->with('user')->find($id);
+    }
+
+    /**
+     * Apakah pemegang kartu itu masih siswa atau PTK aktif. Baris
+     * pemegangnya sudah dimuat bersama kartu.
+     */
+    private function pemegangAktif(KartuPresensi $kartu): bool
+    {
+        return $kartu->siswa !== null
+            ? $kartu->siswa->status === StatusSiswa::Aktif
+            : $kartu->ptk?->status === StatusPtk::Aktif;
+    }
+
+    private function statusPemegang(KartuPresensi $kartu): string
+    {
+        return $kartu->siswa !== null
+            ? $kartu->siswa->status->label()
+            : (string) $kartu->ptk?->status->label();
     }
 
     private function kartuAktifSejenisMilik(JenisKartu $jenis, ?int $siswaId, ?int $ptkId): ?KartuPresensi

@@ -12,6 +12,7 @@ enum AksiPresensi: string
     case KartuDinonaktifkan = 'kartu_dinonaktifkan';
     case KartuDiganti = 'kartu_diganti';
     case KartuDilepas = 'kartu_dilepas';
+    case KartuDipindahkan = 'kartu_dipindahkan';
     case HariWajibPtkDiubah = 'hari_wajib_ptk_diubah';
     case PresensiManual = 'presensi_manual';
     case PresensiDikoreksi = 'presensi_dikoreksi';
@@ -33,6 +34,7 @@ enum AksiPresensi: string
             self::KartuDinonaktifkan => 'Kartu presensi dinonaktifkan',
             self::KartuDiganti => 'Kartu presensi diganti',
             self::KartuDilepas => 'Kartu presensi dilepas',
+            self::KartuDipindahkan => 'Kartu presensi dipindahkan',
             self::HariWajibPtkDiubah => 'Hari wajib presensi diubah',
             self::PresensiManual => 'Presensi dicatat manual',
             self::PresensiDikoreksi => 'Presensi dikoreksi',

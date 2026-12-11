@@ -10,6 +10,7 @@ use App\Domains\Attendance\Services\KartuPresensiService;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Attendance\Services\PengenalKartu;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
@@ -518,6 +519,27 @@ class KartuPresensiServiceTest extends TestCase
         $this->assertStringNotContainsString($baru->kode, $semuaLog);
         $this->assertStringContainsString('Kartu QR ****'.substr($baru->kode, -4).' milik', (string) Activity::query()->where('event', 'kartu_dinonaktifkan')->sole()->getProperty('label'));
         $this->assertSame('Kartu RFID 0012345678 milik '.$rfid->labelPemegang(), $rfid->labelLog());
+    }
+
+    public function test_waktu_dibuat_dan_waktu_dinonaktifkan_tersimpan_dalam_zona_dan_bentuk_yang_sama(): void
+    {
+        $zonaAsal = config('app.timezone');
+        $zonaPhpAsal = date_default_timezone_get();
+
+        try {
+            $this->travelTo(CarbonImmutable::parse('2026-12-01 23:30:00', 'UTC'));
+            app(PengaturanSekolahService::class)->simpan(User::factory()->superAdmin()->create(), ['nama_sekolah' => 'SMA Negeri 1 Lasalimu', 'zona_waktu' => 'Asia/Jayapura']);
+            $this->assertSame('Asia/Jayapura', config('app.timezone'));
+
+            $kartu = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'jenis' => 'qr']);
+            $this->service()->nonaktifkan($this->petugas, $kartu, ['alasan' => 'hilang']);
+
+            $mentah = DB::table('kartu_presensi')->where('id', $kartu->id)->first(['created_at', 'dinonaktifkan_pada']);
+            $this->assertSame(['2026-12-02 08:30:00', '2026-12-02 08:30:00'], [$mentah->created_at, $mentah->dinonaktifkan_pada]);
+        } finally {
+            config(['app.timezone' => $zonaAsal]);
+            date_default_timezone_set($zonaPhpAsal);
+        }
     }
 
     private function service(): KartuPresensiService

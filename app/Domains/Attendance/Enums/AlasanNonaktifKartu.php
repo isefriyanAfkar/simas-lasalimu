@@ -8,9 +8,13 @@ namespace App\Domains\Attendance\Enums;
  * (kartu_diganti).
  *
  * Tiga alasan pertama (hilang, rusak, lainnya) dipilih petugas di form
- * nonaktifkan dan ganti. Enam alasan sesudahnya otomatis: kartu dilepas
- * saat status siswa atau guru/staf berubah (PelepasanKartuPresensi), dan
- * tidak pernah ditawarkan sebagai pilihan atau diterima dari form.
+ * nonaktifkan dan ganti. Semua alasan sesudahnya otomatis dan tidak pernah
+ * ditawarkan sebagai pilihan atau diterima dari form. Enam di antaranya
+ * dipakai saat kartu dilepas karena status siswa atau guru/staf berubah
+ * (PelepasanKartuPresensi). Dua yang terakhir (dipindahkan dan diganti)
+ * dipakai pendaftaran UID: dipindahkan saat UID milik orang yang sudah
+ * tidak aktif dipasang ke orang lain, diganti saat orang yang sudah punya
+ * UID RFID mendaftarkan UID baru.
  */
 enum AlasanNonaktifKartu: string
 {
@@ -23,6 +27,8 @@ enum AlasanNonaktifKartu: string
     case Mutasi = 'mutasi';
     case Pensiun = 'pensiun';
     case Berhenti = 'berhenti';
+    case Dipindahkan = 'dipindahkan';
+    case Diganti = 'diganti';
 
     public function label(): string
     {
@@ -36,6 +42,8 @@ enum AlasanNonaktifKartu: string
             self::Mutasi => 'Mutasi',
             self::Pensiun => 'Pensiun',
             self::Berhenti => 'Berhenti',
+            self::Dipindahkan => 'Dipindahkan',
+            self::Diganti => 'Diganti',
         };
     }
 
