@@ -16,8 +16,10 @@ use Tests\TestCase;
 
 /**
  * Pembatasan percobaan masuk: kuncinya nama pengguna ditambah IP (5 percobaan
- * gagal per menit), ditambah rem longgar per IP (60 percobaan per menit), supaya
- * guru yang berbagi satu IP WiFi sekolah tidak saling mengunci.
+ * gagal per menit), ditambah rem longgar per IP (60 percobaan gagal atau
+ * ditolak per menit; masuk berhasil tidak dihitung), supaya guru yang berbagi
+ * satu IP WiFi sekolah tidak saling mengunci. IPv6 dihitung per blok /64 dan
+ * IPv4-mapped sama dengan IPv4-nya.
  */
 class PembatasMasukTest extends TestCase
 {
@@ -178,19 +180,60 @@ class PembatasMasukTest extends TestCase
         $this->assertMatchesRegularExpression(self::POLA_PESAN_DITOLAK, $keenamPuluhSatu->errors()->first('data.username'));
     }
 
-    public function test_batas_per_ip_menghitung_percobaan_berhasil_juga_dan_hanya_untuk_ip_itu(): void
+    public function test_batas_per_ip_hanya_berlaku_untuk_ip_itu(): void
+    {
+        foreach (range(1, 60) as $nomor) {
+            $this->gagalkan("tidak.ada.{$nomor}", '10.0.0.1', 1);
+        }
+
+        $this->assertRejected(fn () => app(PembatasPercobaanMasuk::class)->periksa('tidak.ada.61', '10.0.0.1'));
+
+        app(PembatasPercobaanMasuk::class)->periksa('tidak.ada.61', '10.0.0.2');
+        $this->addToAssertionCount(1);
+    }
+
+    public function test_tujuh_puluh_masuk_berhasil_dari_satu_ip_dalam_satu_menit_semuanya_lolos(): void
+    {
+        foreach (range(1, 70) as $nomor) {
+            User::factory()->operator()->create(['username' => "guru{$nomor}"]);
+        }
+
+        foreach (range(1, 70) as $nomor) {
+            Auth::guard()->logout();
+
+            $this->coba("guru{$nomor}", 'password')
+                ->assertHasNoErrors()
+                ->assertRedirect(Filament::getUrl());
+        }
+    }
+
+    public function test_masuk_berhasil_tidak_dihitung_dan_tidak_mengosongkan_rem_ip(): void
     {
         $pembatas = app(PembatasPercobaanMasuk::class);
 
-        foreach (range(1, 60) as $ke) {
-            $pembatas->periksa('budi', '10.0.0.1');
-            $pembatas->catatBerhasil('budi', '10.0.0.1');
+        foreach (range(1, 59) as $nomor) {
+            $this->gagalkan("tidak.ada.{$nomor}", '10.0.0.1', 1);
         }
 
-        $this->assertRejected(fn () => $pembatas->periksa('budi', '10.0.0.1'));
+        $pembatas->periksa('budi', '10.0.0.1');
+        $pembatas->catatBerhasil('budi', '10.0.0.1');
 
-        $pembatas->periksa('budi', '10.0.0.2');
-        $this->addToAssertionCount(1);
+        $this->gagalkan('tidak.ada.60', '10.0.0.1', 1);
+
+        $this->assertRejected(fn () => $pembatas->periksa('tidak.ada.61', '10.0.0.1'));
+    }
+
+    public function test_penolakan_karena_nama_terkunci_dihitung_ke_rem_ip(): void
+    {
+        $pembatas = app(PembatasPercobaanMasuk::class);
+
+        $this->gagalkan('budi', '10.0.0.1', 5);
+
+        foreach (range(1, 55) as $ke) {
+            $this->assertRejected(fn () => $pembatas->periksa('budi', '10.0.0.1'));
+        }
+
+        $this->assertRejected(fn () => $pembatas->periksa('guru.lain', '10.0.0.1'));
     }
 
     public function test_alamat_ipv6_dalam_satu_blok_64_berbagi_jatah_gagal(): void

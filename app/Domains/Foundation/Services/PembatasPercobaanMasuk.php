@@ -15,9 +15,12 @@ use Illuminate\Validation\ValidationException;
  * - Kunci utama: nama pengguna (huruf kecil, tanpa spasi tepi) bersama IP.
  *   Hanya percobaan GAGAL yang dihitung, 5 per menit; masuk berhasil
  *   mengosongkan hitungan kunci itu.
- * - Rem per IP saja: 60 percobaan per menit, semua percobaan dihitung
- *   (berhasil maupun gagal), supaya tebak massal dari satu alamat tetap
- *   tertahan walau namanya berganti-ganti.
+ * - Rem per IP saja: 60 per menit, supaya tebak massal dari satu alamat
+ *   tetap tertahan walau namanya berganti-ganti. Yang dihitung hanya
+ *   percobaan gagal dan setiap penolakan karena terkunci (oleh batas nama
+ *   maupun oleh rem IP ini). Masuk berhasil tidak dihitung dan tidak
+ *   mengosongkan rem ini, jadi 40-50 guru yang masuk bersamaan dari satu
+ *   WiFi sekolah saat pelatihan tidak menghabiskannya.
  * - IP di kedua kunci dinormalisasi lebih dulu (normalisasiIp): IPv6
  *   dihitung per blok /64, IPv4-mapped sama dengan IPv4-nya.
  * - Penolakan berupa galat validasi pada kolom nama pengguna dengan sisa
@@ -36,8 +39,9 @@ class PembatasPercobaanMasuk
 
     /**
      * Menolak percobaan kalau IP sudah melewati remnya atau pasangan nama
-     * pengguna dan IP sudah melewati batas gagalnya. Percobaan yang lolos
-     * langsung dihitung ke rem per IP.
+     * pengguna dan IP sudah melewati batas gagalnya. Penolakan itu dihitung
+     * ke rem per IP; percobaan yang lolos belum dihitung (baru dihitung di
+     * catatGagal kalau ternyata gagal).
      *
      * @throws ValidationException
      */
@@ -46,29 +50,30 @@ class PembatasPercobaanMasuk
         $kunciIp = $this->kunciIp($ip);
 
         if (RateLimiter::tooManyAttempts($kunciIp, self::BATAS_PERCOBAAN_PER_IP)) {
-            $this->tolak($kunciIp);
+            $this->tolak($kunciIp, $kunciIp);
         }
-
-        RateLimiter::hit($kunciIp, self::DETIK_JENDELA);
 
         $kunciNama = $this->kunciNama($username, $ip);
 
         if (RateLimiter::tooManyAttempts($kunciNama, self::BATAS_GAGAL_PER_NAMA)) {
-            $this->tolak($kunciNama);
+            $this->tolak($kunciNama, $kunciIp);
         }
     }
 
     /**
-     * Mencatat satu percobaan gagal untuk pasangan nama pengguna dan IP.
+     * Mencatat satu percobaan gagal untuk pasangan nama pengguna dan IP,
+     * dan untuk rem per IP.
      */
     public function catatGagal(string $username, string $ip): void
     {
         RateLimiter::hit($this->kunciNama($username, $ip), self::DETIK_JENDELA);
+        RateLimiter::hit($this->kunciIp($ip), self::DETIK_JENDELA);
     }
 
     /**
      * Masuk berhasil mengosongkan hitungan gagal pasangan nama pengguna
-     * dan IP itu.
+     * dan IP itu. Rem per IP tidak disentuh: tidak bertambah dan tidak
+     * dikosongkan.
      */
     public function catatBerhasil(string $username, string $ip): void
     {
@@ -116,12 +121,18 @@ class PembatasPercobaanMasuk
     }
 
     /**
+     * Menghitung penolakan ini ke rem per IP, lalu menolak dengan sisa
+     * detik kunci yang terkunci. Hitungan tambahan tidak memperpanjang
+     * jendela rem IP yang sedang berjalan.
+     *
      * @throws ValidationException
      */
-    private function tolak(string $kunci): never
+    private function tolak(string $kunciTerkunci, string $kunciIp): never
     {
+        RateLimiter::hit($kunciIp, self::DETIK_JENDELA);
+
         throw ValidationException::withMessages([
-            'data.username' => 'Terlalu banyak percobaan masuk. Coba lagi dalam '.RateLimiter::availableIn($kunci).' detik.',
+            'data.username' => 'Terlalu banyak percobaan masuk. Coba lagi dalam '.RateLimiter::availableIn($kunciTerkunci).' detik.',
         ]);
     }
 }
