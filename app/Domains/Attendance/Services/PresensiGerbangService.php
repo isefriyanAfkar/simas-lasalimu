@@ -248,8 +248,8 @@ class PresensiGerbangService
      *
      * Dicatat di log atas nama petugas (event presensi_manual) dan diumumkan
      * dengan PresensiTercatat (manual) sesudah commit. Siswa yang dicatat
-     * sakit, izin, atau dispensasi pada tanggal yang jurnalnya sudah
-     * ditutup: alpa kelas dari penutupan ikut berubah, di transaksi yang sama
+     * pada tanggal yang jurnalnya sudah
+     * ditutup: kehadiran kelas dari penutupan ikut dihitung ulang, di transaksi yang sama
      * (PenutupanJurnalService::sesuaikanDenganGerbang). PTK: alasan jam
      * tidak terisi ikut disinkronkan (SinkronAlasanJurnalService). Mengunci catatan
      * orang itu pada tanggal itu, dan baris kehadiran kelas yang berubah.
@@ -356,7 +356,7 @@ class PresensiGerbangService
                 ->log(AksiPresensi::PresensiManual->label());
 
             if ($kelompok === KelompokPresensi::Siswa) {
-                $this->penutupanJurnal->sesuaikanDenganGerbang($petugas, $tanggal, (int) $orang['model']->getKey(), null, $status);
+                $this->penutupanJurnal->sesuaikanDenganGerbang($petugas, $tanggal, (int) $orang['model']->getKey());
             } elseif ($kelompok === KelompokPresensi::Ptk) {
                 $this->sinkronAlasan->sinkronPtk($petugas, (int) $orang['model']->getKey(), $tanggal, $status, $data['keterangan'] ?? null);
             }
@@ -384,8 +384,8 @@ class PresensiGerbangService
      * sumber catatan menjadi koreksi dan diubah_oleh petugas itu. Dicatat di
      * log (event presensi_dikoreksi) dengan nilai lama, nilai baru, dan
      * alasannya, lalu diumumkan dengan PresensiTercatat (koreksi) sesudah
-     * commit. Status siswa yang dikoreksi menjadi atau dari sakit, izin, atau
-     * dispensasi pada tanggal yang jurnalnya sudah ditutup ikut menghitung
+     * commit. Status atau jam masuk siswa yang dikoreksi pada tanggal yang
+     * jurnalnya sudah ditutup ikut menghitung
      * ulang kehadiran kelas yang ditetapkan sistem, di transaksi yang sama
      * (PenutupanJurnalService::sesuaikanDenganGerbang). Status atau
      * keterangan PTK yang berubah ikut menyinkronkan alasan jam tidak
@@ -478,8 +478,8 @@ class PresensiGerbangService
                 ->withProperties(['alasan' => $data['alasan'], 'label' => $this->labelRekap($terkunci)])
                 ->log(AksiPresensi::PresensiDikoreksi->label());
 
-            if ($terkunci->siswa_id !== null && array_key_exists('status', $berubah)) {
-                $this->penutupanJurnal->sesuaikanDenganGerbang($petugas, $terkunci->tanggal->toDateString(), (int) $terkunci->siswa_id, StatusPresensi::from($lama['status']), $terkunci->status);
+            if ($terkunci->siswa_id !== null && (array_key_exists('status', $berubah) || array_key_exists('jam_masuk', $berubah))) {
+                $this->penutupanJurnal->sesuaikanDenganGerbang($petugas, $terkunci->tanggal->toDateString(), (int) $terkunci->siswa_id);
             } elseif ($terkunci->ptk_id !== null && (array_key_exists('status', $berubah) || array_key_exists('keterangan', $berubah))) {
                 $this->sinkronAlasan->sinkronPtk($petugas, (int) $terkunci->ptk_id, $terkunci->tanggal->toDateString(), $terkunci->status, $terkunci->keterangan ?? null);
             }

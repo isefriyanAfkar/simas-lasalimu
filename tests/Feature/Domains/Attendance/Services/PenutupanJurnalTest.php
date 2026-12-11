@@ -324,6 +324,34 @@ class PenutupanJurnalTest extends TestCase
         $this->assertSame([$this->operator->id], Activity::query()->where('event', 'kehadiran_kelas_disesuaikan')->distinct()->pluck('causer_id')->all());
     }
 
+    /**
+     * Blok jam ke-1 berakhir 08.30. Citra lupa scan lalu dikoreksi hadir
+     * pukul 07.00 (bolos), kemudian jam masuknya dikoreksi ke 09.00 (alpa).
+     */
+    public function test_koreksi_gerbang_hadir_alpa_atau_jam_masuk_menghitung_ulang_kehadiran_kelas(): void
+    {
+        $citra = $this->gerbangStatus($this->citra, StatusPresensi::Alpa);
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->citra->id => 'tidak_hadir', $this->budi->id => 'hadir']);
+        $this->tutup('2026-12-08 00:10:00');
+        $this->assertSame(['Andi hadir guru', 'Budi hadir guru', 'Citra alpa penutupan'], $this->kehadiranJam(1));
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 09:00:00', 'Asia/Jakarta'));
+        app(PresensiGerbangService::class)->koreksi($this->operator, $citra, ['status' => 'hadir', 'jam_masuk' => '07:00', 'alasan' => 'Lupa scan, ternyata masuk.']);
+
+        $this->assertSame(['Andi hadir guru', 'Budi hadir guru', 'Citra bolos penutupan'], $this->kehadiranJam(1));
+
+        app(PresensiGerbangService::class)->koreksi($this->operator->fresh(), $citra->fresh(), ['status' => 'hadir', 'jam_masuk' => '09:00', 'alasan' => 'Jam masuk salah ketik.']);
+
+        $this->assertSame(['Andi hadir guru', 'Budi hadir guru', 'Citra alpa penutupan'], $this->kehadiranJam(1));
+        $this->assertSame(
+            [['Citra', 'alpa', 'bolos'], ['Citra', 'bolos', 'alpa']],
+            Activity::query()->where('event', 'kehadiran_kelas_disesuaikan')->orderBy('id')->get()->map(fn (Activity $log): array => [
+                $log->properties['siswa'], $log->attribute_changes['old']['status'], $log->attribute_changes['attributes']['status'],
+            ])->all(),
+        );
+        $this->assertSame([$this->operator->id], Activity::query()->where('event', 'kehadiran_kelas_disesuaikan')->distinct()->pluck('causer_id')->all());
+    }
+
     public function test_status_yang_dipilih_guru_tercatat_berasal_dari_guru(): void
     {
         $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->andi->id => 'sakit', $this->budi->id => 'dispensasi']);

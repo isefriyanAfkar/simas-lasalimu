@@ -64,10 +64,10 @@ use Throwable;
  *   (tetapkanAlpaBolos);
  * - jumlah alpa dan bolosnya disimpan di baris penutupan.
  *
- * Sesudah tanggal itu ditutup, gerbang yang menjadi atau berhenti menjadi
- * sakit, izin, atau dispensasi (surat datang kemudian, atau salah catat)
- * menghitung ulang kehadiran kelas yang ditetapkan sistem dengan aturan
- * yang sama (sesuaikanDenganGerbang, dipanggil PresensiGerbangService).
+ * Sesudah tanggal itu ditutup, gerbang siswa yang diubah (status atau jam
+ * masuk: surat datang kemudian, lupa scan, atau salah catat) menghitung
+ * ulang kehadiran kelas yang ditetapkan sistem dengan aturan yang sama
+ * (sesuaikanDenganGerbang, dipanggil PresensiGerbangService).
  *
  * Jadwal dan presensi gerbang dibaca tanpa kunci; baris kehadiran_kelas
  * yang diubah dikunci. Daftar jurnal tanggal itu dibaca dengan kunci
@@ -208,11 +208,10 @@ class PenutupanJurnalService
     }
 
     /**
-     * Status gerbang seorang siswa pada $tanggal baru saja berubah dari
-     * $statusLama (null: belum ada catatan) menjadi $statusBaru (presensi
-     * manual atau koreksi di PresensiGerbangService, dipanggil di dalam
-     * transaksinya). Hanya kalau salah satunya sakit, izin, atau
-     * dispensasi, dan tanggal itu sudah ditutup: kehadiran kelas siswa itu
+     * Catatan gerbang seorang siswa pada $tanggal baru saja berubah (status
+     * atau jam masuk, lewat presensi manual atau koreksi di
+     * PresensiGerbangService, dipanggil di dalam transaksinya). Hanya kalau
+     * tanggal itu sudah ditutup: kehadiran kelas siswa itu
      * yang ditetapkan sistem (asal_status penutupan, termasuk hasil
      * penyesuaian ini, atau kosong pada baris alpa lama, karena alpa selalu
      * dari penutupan) dihitung ulang dengan aturan penutupan
@@ -229,14 +228,8 @@ class PenutupanJurnalService
      * sesudahnya menunggu transaksi pemanggil dan membaca status gerbang
      * yang baru.
      */
-    public function sesuaikanDenganGerbang(User $pelaku, string $tanggal, int $siswaId, ?StatusPresensi $statusLama, StatusPresensi $statusBaru): int
+    public function sesuaikanDenganGerbang(User $pelaku, string $tanggal, int $siswaId): int
     {
-        $berketerangan = [StatusPresensi::Sakit, StatusPresensi::Izin, StatusPresensi::Dispensasi];
-
-        if (! in_array($statusLama, $berketerangan, true) && ! in_array($statusBaru, $berketerangan, true)) {
-            return 0;
-        }
-
         if (! PenutupanJurnal::query()->where('tanggal', $tanggal)->sharedLock()->exists()) {
             return 0;
         }
