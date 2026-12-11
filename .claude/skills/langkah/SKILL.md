@@ -224,20 +224,28 @@ disampaikan.
 
 ## 6. Laporan, lalu berhenti
 
-Pakai format ini setiap kali, supaya pengguna bisa membandingkan antartugas:
+Pakai format ini setiap kali. Target: di bawah 40 baris.
 
 ```markdown
 **<Langkah N> selesai, commit `<sha>` "<pesan>".** <satu kalimat status>
 
 **Hasil pemeriksaan**
-<keluaran php artisan test, pint --test, phpstan, dan composer audit, apa adanya>
+- pint: passed
+- paratest: <N> lolos, <T> dtk
+- pint --test: passed
+- phpstan: 0 galat
+- audit: bersih
 
 **`git log --oneline`**
 <10 baris terakhir>
 
+**Bukti test merah**
+- <perilaku> → <alasan gagal, satu kalimat>
+(Kalau tidak ada perilaku baru, tulis "Tidak ada perilaku baru.")
+
 **File**
-- Dibuat generator/paket: <daftar, dengan perintah yang membuatnya>
-- Ditulis tangan: <daftar>
+<N> file diubah. Wajib dibaca: <file inti — satu kalimat tujuannya>.
+(Kalau ada file di luar rencana, sebutkan di sini.)
 
 **Penyimpangan dari rencana**
 <apa dan mengapa; tulis "Tidak ada" kalau memang tidak ada>
@@ -246,13 +254,7 @@ Pakai format ini setiap kali, supaya pengguna bisa membandingkan antartugas:
 <per tingkat keparahan, dengan file:baris; tandai yang sudah dicek benar>
 
 **Uji manual di browser**
-<2–4 langkah konkret yang dicoba sendiri oleh pengguna, masing-masing dengan
-hasil yang diharapkan; mis. "Masuk sebagai operator, buka /admin/log-aktivitas
-→ halaman 403">
-
-**File yang wajib Anda baca**
-<1–2 file inti tugas ini, masing-masing dengan satu kalimat tentang apa yang
-perlu dipahami di dalamnya>
+Lihat docs/<nama>.md, langkah <N>–<M>.
 
 **Keputusan yang perlu Anda ambil**
 <daftar bernomor dengan usulan; tulis "Tidak ada" kalau memang tidak ada>
