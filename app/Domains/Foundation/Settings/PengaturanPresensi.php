@@ -2,7 +2,6 @@
 
 namespace App\Domains\Foundation\Settings;
 
-use App\Domains\Attendance\Enums\FormatRfid;
 use Spatie\LaravelSettings\Settings;
 
 /**
@@ -12,8 +11,6 @@ use Spatie\LaravelSettings\Settings;
  * - mulai_berlaku: tanggal pertama (Y-m-d) presensi gerbang dihitung.
  *   Penutupan hari (alpa bagi yang tidak datang) tidak pernah sebelum
  *   tanggal ini; null berarti presensi belum dimulai.
- * - format_rfid: angka yang diketik pembaca RFID sekolah, dipakai untuk
- *   menyeragamkan nomor kartu yang dipindai.
  * - jurnal_mulai_berlaku: tanggal pertama (Y-m-d) jurnal mengajar ditutup
  *   (jam tidak terisi, alpa dan bolos presensi kelas). Null berarti belum
  *   ada penutupan jurnal.
@@ -25,8 +22,6 @@ use Spatie\LaravelSettings\Settings;
 class PengaturanPresensi extends Settings
 {
     public ?string $mulai_berlaku;
-
-    public FormatRfid $format_rfid;
 
     public ?string $jurnal_mulai_berlaku;
 

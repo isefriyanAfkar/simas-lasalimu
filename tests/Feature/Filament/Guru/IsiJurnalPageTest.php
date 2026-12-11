@@ -89,11 +89,11 @@ class IsiJurnalPageTest extends TestCase
 
     public function test_kartu_peserta_yang_dipindai_ditandai_hadir(): void
     {
-        KartuPresensi::factory()->create(['siswa_id' => $this->budi->id, 'kode' => 'A1B2C3D4']);
+        KartuPresensi::factory()->create(['siswa_id' => $this->budi->id, 'kode' => '1000000001']);
 
         $this->halaman()
             ->set('kehadiran.'.$this->budi->id, 'tidak_hadir')
-            ->call('pindaiKartu', 'a1:b2:c3:d4')
+            ->call('pindaiKartu', "1000000001\r\n")
             ->assertReturned($this->budi->id)
             ->assertSet('kehadiran.'.$this->budi->id, 'hadir')
             ->assertNotified('Budi ditandai hadir.')
@@ -102,11 +102,11 @@ class IsiJurnalPageTest extends TestCase
 
     public function test_kartu_di_luar_pertemuan_ditolak_dan_isian_tidak_berubah(): void
     {
-        KartuPresensi::factory()->create(['siswa_id' => $this->eka->id, 'kode' => 'E1E2E3E4']);
+        KartuPresensi::factory()->create(['siswa_id' => $this->eka->id, 'kode' => '1000000005']);
 
         $this->halaman()
             ->set('kehadiran.'.$this->budi->id, 'tidak_hadir')
-            ->call('pindaiKartu', 'E1E2E3E4')
+            ->call('pindaiKartu', '1000000005')
             ->assertReturned(null)
             ->assertSet('kehadiran.'.$this->budi->id, 'tidak_hadir')
             ->assertNotSet('kehadiran.'.$this->eka->id, 'hadir')

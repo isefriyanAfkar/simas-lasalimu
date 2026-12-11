@@ -2,7 +2,6 @@
 
 namespace App\Filament\Pages;
 
-use App\Domains\Attendance\Enums\FormatRfid;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\JadwalPresensi;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
@@ -18,8 +17,6 @@ use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
@@ -41,14 +38,14 @@ use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
 /**
- * The weekly attendance times of both groups: every version of each group
- * and day, marked Berlaku (in force today), Terjadwal (from a later date)
- * or Sudah lewat (replaced). Ubah on a current or scheduled version schedules new
- * times from a chosen date through WaktuPresensiService; a replaced version
- * stays as it was. Also the attendance settings
- * (start date, RFID reader format) through PengaturanPresensiService. Open
- * to whoever may see the attendance times (operator, super_admin);
- * excluded from Shield's page permissions.
+ * Waktu presensi mingguan kedua kelompok: setiap versi tiap kelompok dan
+ * hari, bertanda Berlaku (berlaku hari ini), Terjadwal (mulai tanggal
+ * berikutnya), atau Sudah lewat (sudah digantikan). Ubah pada versi yang
+ * berlaku atau terjadwal menjadwalkan waktu baru mulai tanggal pilihan lewat
+ * WaktuPresensiService; versi yang sudah digantikan tetap seperti semula.
+ * Juga pengaturan presensi (tanggal mulai presensi dan jurnal) lewat
+ * PengaturanPresensiService. Terbuka bagi yang boleh melihat waktu presensi
+ * (operator, super_admin); dikecualikan dari izin halaman Shield.
  */
 class KelolaPengaturanPresensi extends Page implements HasTable
 {
@@ -92,7 +89,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
             ? 'belum ditetapkan (penutupan jurnal belum berjalan)'
             : CarbonImmutable::parse($pengaturan->jurnal_mulai_berlaku)->translatedFormat('j F Y');
 
-        return "Presensi berlaku mulai: {$mulai}. Pembaca RFID: {$pengaturan->format_rfid->label()}. Jurnal mengajar berlaku mulai: {$jurnal}.";
+        return "Presensi berlaku mulai: {$mulai}. Jurnal mengajar berlaku mulai: {$jurnal}.";
     }
 
     public function content(Schema $schema): Schema
@@ -120,25 +117,12 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                 ->authorize(fn (): bool => $this->pelaku()->can('Update:WaktuPresensi'))
                 ->fillForm(fn (): array => [
                     'mulai_berlaku' => app(PengaturanPresensi::class)->mulai_berlaku,
-                    'format_rfid' => app(PengaturanPresensi::class)->format_rfid->value,
                     'jurnal_mulai_berlaku' => app(PengaturanPresensi::class)->jurnal_mulai_berlaku,
                 ])
                 ->schema([
                     DatePicker::make('mulai_berlaku')
                         ->label('Presensi berlaku mulai')
                         ->helperText('Hari sebelum tanggal ini tidak pernah ditutup dan tidak menghasilkan alpa. Isi sebelum hari pertama: hari ini hanya bisa dipilih sebelum jam Mulai masuk hari ini, sesudahnya paling cepat besok. Tidak bisa dimundurkan setelah ada hari yang ditutup. Selama kosong, kios menolak semua scan.'),
-                    Select::make('format_rfid')
-                        ->label('Format pembaca RFID')
-                        ->options(FormatRfid::options())
-                        ->selectablePlaceholder(false)
-                        ->required()
-                        ->live()
-                        ->helperText('Lihat angka yang diketik pembaca saat kartu ditempelkan ke kolom teks.'),
-                    TextInput::make('kartu_uji')
-                        ->label('Kartu uji')
-                        ->autocomplete(false)
-                        ->visible(fn (Get $get): bool => $get('format_rfid') !== app(PengaturanPresensi::class)->format_rfid->value)
-                        ->helperText('Klik kolom ini, lalu tempelkan satu kartu yang sudah terdaftar ke alat pembaca. Format baru hanya disimpan kalau kartu itu dikenali.'),
                     DatePicker::make('jurnal_mulai_berlaku')
                         ->label('Jurnal mengajar berlaku mulai')
                         ->helperText('Mulai tanggal ini, setiap tanggal yang sudah lewat ditutup: jam mengajar tanpa jurnal menjadi tidak terisi, dan siswa "tidak hadir" menjadi alpa atau bolos. Tidak bisa sebelum hari ini, dan tidak bisa dimundurkan setelah ada tanggal yang ditutup. Selama kosong, jurnal tidak pernah ditutup.'),

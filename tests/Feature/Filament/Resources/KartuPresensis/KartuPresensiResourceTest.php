@@ -69,13 +69,24 @@ class KartuPresensiResourceTest extends TestCase
             ->callAction('tambahRfid', ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'kode' => '0012345678'])
             ->assertHasNoFormErrors();
 
-        $this->assertSame(['BC614E', JenisKartu::Rfid], [KartuPresensi::query()->sole()->kode, KartuPresensi::query()->sole()->jenis]);
+        $this->assertSame(['0012345678', JenisKartu::Rfid], [KartuPresensi::query()->sole()->kode, KartuPresensi::query()->sole()->jenis]);
+    }
+
+    public function test_bacaan_heksadesimal_tampil_sebagai_galat_pada_kolom_kode(): void
+    {
+        $this->actingAs($this->petugas);
+
+        Livewire::test(ListKartuPresensis::class)
+            ->callAction('tambahRfid', ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'kode' => '00BC614E'])
+            ->assertHasFormErrors(['kode']);
+
+        $this->assertSame(0, KartuPresensi::query()->count());
     }
 
     public function test_a_taken_code_shows_on_the_code_field(): void
     {
         $this->actingAs($this->petugas);
-        KartuPresensi::factory()->create(['kode' => 'BC614E']);
+        KartuPresensi::factory()->create(['kode' => '0012345678']);
 
         Livewire::test(ListKartuPresensis::class)
             ->callAction('tambahRfid', ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'kode' => '0012345678'])
@@ -110,12 +121,12 @@ class KartuPresensiResourceTest extends TestCase
         Livewire::test(ListKartuPresensis::class)
             ->callAction(TestAction::make('nonaktifkan')->table($hilang), ['alasan' => 'hilang'])
             ->assertHasNoFormErrors()
-            ->callAction(TestAction::make('ganti')->table($rusak), ['alasan' => 'rusak', 'kode' => '999'])
+            ->callAction(TestAction::make('ganti')->table($rusak), ['alasan' => 'rusak', 'kode' => '0000000999'])
             ->assertHasNoFormErrors();
 
         $this->assertFalse($hilang->refresh()->aktif());
         $this->assertFalse($rusak->refresh()->aktif());
-        $this->assertSame(1, KartuPresensi::query()->where('kode', '3E7')->whereNull('dinonaktifkan_pada')->count());
+        $this->assertSame(1, KartuPresensi::query()->where('kode', '0000000999')->whereNull('dinonaktifkan_pada')->count());
     }
 
     public function test_actions_on_a_deactivated_card_are_hidden(): void

@@ -3,14 +3,12 @@
 namespace Tests\Feature\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\AlasanNonaktifKartu;
-use App\Domains\Attendance\Enums\FormatRfid;
 use App\Domains\Attendance\Enums\JenisKartu;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Services\KartuPresensiService;
 use App\Domains\Attendance\Services\PelanggaranAturanPresensi;
 use App\Domains\Foundation\Models\User;
-use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
@@ -46,13 +44,66 @@ class KartuPresensiServiceTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_an_rfid_card_is_saved_with_its_reading_brought_into_one_form(): void
+    public function test_kartu_rfid_disimpan_persis_sepuluh_angka_dengan_nol_di_depan(): void
     {
         $siswa = Siswa::factory()->create();
 
         $kartu = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0012345678']);
 
-        $this->assertSame([JenisKartu::Rfid, 'BC614E', $siswa->id, null, true], [$kartu->jenis, $kartu->kode, $kartu->siswa_id, $kartu->ptk_id, $kartu->aktif()]);
+        $this->assertSame([JenisKartu::Rfid, '0012345678', $siswa->id, null, true], [$kartu->jenis, $kartu->kode, $kartu->siswa_id, $kartu->ptk_id, $kartu->aktif()]);
+    }
+
+    public function test_enter_dari_pembaca_di_ujung_bacaan_dibuang_saat_kartu_disimpan(): void
+    {
+        $ptk = Ptk::factory()->create();
+
+        $kartu = $this->service()->tambah($this->petugas, ['kelompok' => 'ptk', 'pemegang_id' => $ptk->id, 'jenis' => 'rfid', 'kode' => "0012345678\r\n"]);
+
+        $this->assertSame(['0012345678', null, $ptk->id], [$kartu->kode, $kartu->siswa_id, $kartu->ptk_id]);
+    }
+
+    /**
+     * @return array<string, array{mixed, string}>
+     */
+    public static function bacaanKartuTakSah(): array
+    {
+        return [
+            'heksadesimal' => ['00BC614E', 'UID hanya boleh berisi angka 0–9. Bacaan heksadesimal (berisi huruf A–F) ditolak; atur pembaca agar mengetik 10 angka desimal.'],
+            'delapan angka' => ['12345678', 'UID harus tepat 10 angka, bacaan ini 8 angka.'],
+            'spasi di tengah' => ['00123 45678', 'UID tidak boleh berisi spasi di tengah angka.'],
+            'kosong' => ['  ', 'Bacaan kartu kosong. Tempelkan kartu ke pembaca.'],
+            'tidak dikirim' => [null, 'Bacaan kartu kosong. Tempelkan kartu ke pembaca.'],
+        ];
+    }
+
+    #[DataProvider('bacaanKartuTakSah')]
+    public function test_kartu_rfid_dengan_bacaan_tak_sah_ditolak_dengan_alasan_pada_kode(mixed $kode, string $alasan): void
+    {
+        $siswa = Siswa::factory()->create();
+
+        try {
+            $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => $kode]);
+            $this->fail('Kartu dengan bacaan tak sah tersimpan.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['kode' => [$alasan]], $exception->errors());
+        }
+
+        $this->assertSame(0, KartuPresensi::query()->count());
+    }
+
+    public function test_mengganti_kartu_rfid_dengan_bacaan_tak_sah_ditolak_dan_kartu_lama_tetap_aktif(): void
+    {
+        $lama = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'jenis' => 'rfid', 'kode' => '0000000111']);
+
+        try {
+            $this->service()->ganti($this->petugas, $lama, ['alasan' => 'hilang', 'kode' => '00BC614E']);
+            $this->fail('Penggantian dengan bacaan heksadesimal tersimpan.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['kode'], array_keys($exception->errors()));
+            $this->assertStringStartsWith('UID hanya boleh berisi angka 0–9.', $exception->errors()['kode'][0]);
+        }
+
+        $this->assertTrue($lama->refresh()->aktif());
     }
 
     public function test_a_new_card_is_logged_in_the_name_of_the_petugas(): void
@@ -63,18 +114,6 @@ class KartuPresensiServiceTest extends TestCase
         $this->assertTrue($log->causer->is($this->petugas));
         $this->assertTrue($log->subject->is($kartu));
         $this->assertSame('Kartu presensi dibuat', $log->description);
-    }
-
-    public function test_the_rfid_format_setting_decides_how_digits_are_read(): void
-    {
-        $pengaturan = app(PengaturanPresensi::class);
-        $pengaturan->format_rfid = FormatRfid::Heksadesimal;
-        $pengaturan->save();
-        $ptk = Ptk::factory()->create();
-
-        $kartu = $this->service()->tambah($this->petugas, ['kelompok' => 'ptk', 'pemegang_id' => $ptk->id, 'jenis' => 'rfid', 'kode' => '0012345678']);
-
-        $this->assertSame(['12345678', null, $ptk->id], [$kartu->kode, $kartu->siswa_id, $kartu->ptk_id]);
     }
 
     public function test_a_qr_card_gets_a_random_code_from_the_system(): void
@@ -92,7 +131,7 @@ class KartuPresensiServiceTest extends TestCase
     {
         $siswa = Siswa::factory()->create();
 
-        $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '111']);
+        $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0000000111']);
         $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'qr']);
 
         $this->assertSame(2, KartuPresensi::query()->where('siswa_id', $siswa->id)->whereNull('dinonaktifkan_pada')->count());
@@ -102,11 +141,11 @@ class KartuPresensiServiceTest extends TestCase
     {
         $budi = Siswa::factory()->create(['nis' => '2026000123']);
         $budi->user->update(['name' => 'Budi Santoso']);
-        $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $budi->id, 'jenis' => 'rfid', 'kode' => 'BC614E']);
+        $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $budi->id, 'jenis' => 'rfid', 'kode' => '0012345678']);
         $ptk = Ptk::factory()->create();
 
         try {
-            $this->service()->tambah($this->petugas, ['kelompok' => 'ptk', 'pemegang_id' => $ptk->id, 'jenis' => 'rfid', 'kode' => '00bc614e']);
+            $this->service()->tambah($this->petugas, ['kelompok' => 'ptk', 'pemegang_id' => $ptk->id, 'jenis' => 'rfid', 'kode' => "0012345678\r\n"]);
             $this->fail('A code held by an active card was saved again.');
         } catch (ValidationException $exception) {
             $this->assertSame(['kode' => ['Kode ini sudah dipakai kartu aktif milik Budi Santoso (NIS 2026000123). Nonaktifkan kartu itu dulu kalau memang dipindahkan.']], $exception->errors());
@@ -116,10 +155,10 @@ class KartuPresensiServiceTest extends TestCase
     public function test_the_code_of_a_deactivated_card_may_be_used_again(): void
     {
         $siswa = Siswa::factory()->create();
-        $lama = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => 'BC614E']);
+        $lama = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0012345678']);
         $this->service()->nonaktifkan($this->petugas, $lama, ['alasan' => 'hilang']);
 
-        $baru = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'jenis' => 'rfid', 'kode' => 'BC614E']);
+        $baru = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'jenis' => 'rfid', 'kode' => '0012345678']);
 
         $this->assertTrue($baru->aktif());
     }
@@ -135,7 +174,7 @@ class KartuPresensiServiceTest extends TestCase
         });
 
         try {
-            $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => 'BC614E']);
+            $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0012345678']);
             $this->fail('The twin was saved.');
         } catch (ValidationException $exception) {
             $this->assertSame(['kode'], array_keys($exception->errors()));
@@ -148,7 +187,7 @@ class KartuPresensiServiceTest extends TestCase
     public static function dataTidakSah(): array
     {
         return [
-            'kode tak terbaca' => [['kode' => 'BC#614'], 'kode'],
+            'kode heksadesimal' => [['kode' => '00BC614E'], 'kode'],
             'kode kosong' => [['kode' => '  '], 'kode'],
             'jenis tak dikenal' => [['jenis' => 'nfc'], 'jenis'],
             'kelompok tak dikenal' => [['kelompok' => 'wali'], 'kelompok'],
@@ -165,7 +204,7 @@ class KartuPresensiServiceTest extends TestCase
         $siswa = Siswa::factory()->create();
 
         try {
-            $this->service()->tambah($this->petugas, [...['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => 'BC614E'], ...$ubahan]);
+            $this->service()->tambah($this->petugas, [...['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0012345678'], ...$ubahan]);
             $this->fail('An invalid card was saved.');
         } catch (ValidationException $exception) {
             $this->assertSame([$field], array_keys($exception->errors()));
@@ -239,14 +278,14 @@ class KartuPresensiServiceTest extends TestCase
     public function test_replacing_an_rfid_card_deactivates_the_old_one_and_gives_the_holder_a_new_one(): void
     {
         $siswa = Siswa::factory()->create();
-        $lama = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '111']);
+        $lama = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0000000111']);
 
-        $baru = $this->service()->ganti($this->petugas, $lama, ['alasan' => 'hilang', 'kode' => '222']);
+        $baru = $this->service()->ganti($this->petugas, $lama, ['alasan' => 'hilang', 'kode' => '0000000222']);
 
         $lama->refresh();
         $this->assertFalse($lama->aktif());
         $this->assertSame(AlasanNonaktifKartu::Hilang, $lama->alasan_nonaktif);
-        $this->assertSame([JenisKartu::Rfid, 'DE', $siswa->id, true], [$baru->jenis, $baru->kode, $baru->siswa_id, $baru->aktif()]);
+        $this->assertSame([JenisKartu::Rfid, '0000000222', $siswa->id, true], [$baru->jenis, $baru->kode, $baru->siswa_id, $baru->aktif()]);
         $this->assertSame(1, Activity::query()->where('event', 'kartu_diganti')->count());
     }
 
@@ -263,11 +302,11 @@ class KartuPresensiServiceTest extends TestCase
     public function test_a_failed_replacement_keeps_the_old_card_active(): void
     {
         $siswa = Siswa::factory()->create();
-        $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'jenis' => 'rfid', 'kode' => '222']);
-        $lama = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '111']);
+        $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'jenis' => 'rfid', 'kode' => '0000000222']);
+        $lama = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0000000111']);
 
         try {
-            $this->service()->ganti($this->petugas, $lama, ['alasan' => 'hilang', 'kode' => '222']);
+            $this->service()->ganti($this->petugas, $lama, ['alasan' => 'hilang', 'kode' => '0000000222']);
             $this->fail('A replacement with a taken code was saved.');
         } catch (ValidationException $exception) {
             $this->assertSame(['kode'], array_keys($exception->errors()));
@@ -284,8 +323,8 @@ class KartuPresensiServiceTest extends TestCase
             $sql[] = strtolower($query->sql);
         });
 
-        $kartu = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '111']);
-        $this->service()->ganti($this->petugas, $kartu, ['alasan' => 'hilang', 'kode' => '222']);
+        $kartu = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => $siswa->id, 'jenis' => 'rfid', 'kode' => '0000000111']);
+        $this->service()->ganti($this->petugas, $kartu, ['alasan' => 'hilang', 'kode' => '0000000222']);
 
         foreach ($sql as $kalimat) {
             $this->assertStringNotContainsString('get_lock', $kalimat);
@@ -326,7 +365,7 @@ class KartuPresensiServiceTest extends TestCase
 
         $dibuat = Activity::query()->where('event', 'created')->where('subject_type', (new KartuPresensi)->getMorphClass())->orderBy('id')->get();
         $this->assertSame('****'.substr($qr->kode, -4), $dibuat[0]->attribute_changes['attributes']['kode']);
-        $this->assertSame('BC614E', $dibuat[1]->attribute_changes['attributes']['kode']);
+        $this->assertSame('0012345678', $dibuat[1]->attribute_changes['attributes']['kode']);
         $this->assertSame('****'.substr($baru->kode, -4), $dibuat[2]->attribute_changes['attributes']['kode']);
 
         $diganti = Activity::query()->where('event', 'kartu_diganti')->sole();
@@ -337,7 +376,7 @@ class KartuPresensiServiceTest extends TestCase
         $this->assertStringNotContainsString($qr->kode, $semuaLog);
         $this->assertStringNotContainsString($baru->kode, $semuaLog);
         $this->assertStringContainsString('Kartu QR ****'.substr($baru->kode, -4).' milik', (string) Activity::query()->where('event', 'kartu_dinonaktifkan')->sole()->getProperty('label'));
-        $this->assertSame('Kartu RFID BC614E milik '.$rfid->labelPemegang(), $rfid->labelLog());
+        $this->assertSame('Kartu RFID 0012345678 milik '.$rfid->labelPemegang(), $rfid->labelLog());
     }
 
     private function service(): KartuPresensiService

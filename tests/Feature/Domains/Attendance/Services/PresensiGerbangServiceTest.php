@@ -23,6 +23,7 @@ use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Models\ScanPresensi;
 use App\Domains\Attendance\Services\HasilPindai;
+use App\Domains\Attendance\Services\PengenalKartu;
 use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
@@ -68,7 +69,7 @@ class PresensiGerbangServiceTest extends TestCase
         $this->xa = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
         $this->budi = Siswa::factory()->for(User::factory()->state(['name' => 'Budi Santoso']))->create();
         PenempatanRombel::factory()->for($this->budi)->for($this->xa)->create();
-        KartuPresensi::factory()->create(['kode' => 'BC614E', 'siswa_id' => $this->budi->id]);
+        KartuPresensi::factory()->create(['kode' => '0012345678', 'siswa_id' => $this->budi->id]);
     }
 
     protected function tearDown(): void
@@ -154,7 +155,7 @@ class PresensiGerbangServiceTest extends TestCase
         KartuPresensi::query()->update(['dinonaktifkan_pada' => '2026-11-30 10:00:00', 'alasan_nonaktif' => 'hilang']);
         $ani = Siswa::factory()->for(User::factory()->state(['name' => 'Ani']))->create();
         PenempatanRombel::factory()->for($ani)->for($this->xa)->create();
-        KartuPresensi::factory()->create(['kode' => 'BC614E', 'siswa_id' => $ani->id]);
+        KartuPresensi::factory()->create(['kode' => '0012345678', 'siswa_id' => $ani->id]);
 
         $hasil = $this->pindai('2026-12-01 07:00:00');
 
@@ -192,7 +193,7 @@ class PresensiGerbangServiceTest extends TestCase
 
         $this->assertDitolak('Kartu tidak dikenal.', $hasil);
         $scan = ScanPresensi::query()->sole();
-        $this->assertSame(['99999', '1869F', null, null, MetodeScan::TidakDikenal, HasilScan::Ditolak, $this->perangkat->id], [$scan->kode_dibaca, $scan->kode_normal, $scan->kartu_presensi_id, $scan->siswa_id, $scan->metode, $scan->hasil, $scan->perangkat_user_id]);
+        $this->assertSame(['99999', null, null, null, MetodeScan::TidakDikenal, HasilScan::Ditolak, $this->perangkat->id], [$scan->kode_dibaca, $scan->kode_normal, $scan->kartu_presensi_id, $scan->siswa_id, $scan->metode, $scan->hasil, $scan->perangkat_user_id]);
     }
 
     public function test_a_deactivated_card_is_refused_with_its_reason(): void
@@ -207,10 +208,10 @@ class PresensiGerbangServiceTest extends TestCase
     {
         $this->budi->update(['status' => StatusSiswa::Lulus]);
         $ptk = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create(['status' => StatusPtk::Mutasi]);
-        KartuPresensi::factory()->create(['kode' => 'ABC', 'siswa_id' => null, 'ptk_id' => $ptk->id]);
+        KartuPresensi::factory()->create(['kode' => '0987654321', 'siswa_id' => null, 'ptk_id' => $ptk->id]);
 
         $this->assertDitolak('Budi Santoso tidak aktif (Lulus).', $this->pindai('2026-12-01 07:00:00'));
-        $this->assertDitolak('Hafida tidak aktif (Mutasi).', $this->pindai('2026-12-01 07:00:00', 'ABC'));
+        $this->assertDitolak('Hafida tidak aktif (Mutasi).', $this->pindai('2026-12-01 07:00:00', '0987654321'));
     }
 
     public function test_a_student_without_a_rombel_in_the_active_school_year_is_refused(): void
@@ -231,15 +232,54 @@ class PresensiGerbangServiceTest extends TestCase
     public function test_staff_follow_their_own_times_and_any_school_day_counts_for_them(): void
     {
         $ptk = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create();
-        KartuPresensi::factory()->create(['kode' => 'ABC', 'siswa_id' => null, 'ptk_id' => $ptk->id, 'jenis' => JenisKartu::Rfid]);
+        KartuPresensi::factory()->create(['kode' => '0987654321', 'siswa_id' => null, 'ptk_id' => $ptk->id, 'jenis' => JenisKartu::Rfid]);
         PengecualianWaktuPresensi::factory()->create(['tanggal' => '2026-12-01', 'kelompok' => KelompokPresensi::Ptk, 'mulai_masuk' => '06:00:00', 'batas_masuk' => '06:30:00', 'mulai_pulang' => '12:00:00', 'batas_pulang' => '13:00:00']);
         HariWajibPresensiPtk::query()->create(['ptk_id' => $ptk->id, 'senin' => true, 'selasa' => false, 'rabu' => true, 'kamis' => true, 'jumat' => true, 'sabtu' => false, 'minggu' => false]);
 
-        $hasil = $this->pindai('2026-12-01 06:40:00', 'ABC');
+        $hasil = $this->pindai('2026-12-01 06:40:00', '0987654321');
 
         $this->assertSame([HasilScan::Masuk, 'Terlambat 10 menit', 'Guru/Staf'], [$hasil->hasil, $hasil->status, $hasil->keterangan]);
         $rekap = PresensiHarian::query()->sole();
         $this->assertSame([KelompokPresensi::Ptk, $ptk->id, null, null], [$rekap->kelompok, $rekap->ptk_id, $rekap->siswa_id, $rekap->rombel_id]);
+    }
+
+    public function test_kartu_dikenali_dari_bacaan_sepuluh_angka_dengan_nol_di_depan(): void
+    {
+        $kartu = KartuPresensi::factory()->create(['kode' => '0087654321', 'siswa_id' => Siswa::factory()->create()->id]);
+
+        $dikenali = app(PengenalKartu::class)->kenali('0087654321');
+
+        $this->assertSame([$kartu->id, '0087654321', MetodeScan::Rfid], [$dikenali->kartu?->id, $dikenali->kodeNormal, $dikenali->metode]);
+    }
+
+    public function test_bacaan_berakhiran_enter_dikenali_lewat_pengenal_dan_lewat_scan(): void
+    {
+        $kartu = KartuPresensi::factory()->create(['kode' => '0087654321', 'siswa_id' => Siswa::factory()->create()->id]);
+
+        $dikenali = app(PengenalKartu::class)->kenali("0087654321\r\n");
+        $this->pindai('2026-12-01 07:00:00', "0087654321\r\n");
+
+        $this->assertSame([$kartu->id, '0087654321'], [$dikenali->kartu?->id, $dikenali->kodeNormal]);
+        $this->assertSame($kartu->id, ScanPresensi::query()->sole()->kartu_presensi_id);
+    }
+
+    public function test_bacaan_heksadesimal_ditolak_sebagai_kartu_tak_dikenal_walau_kartu_lama_berkode_sama(): void
+    {
+        KartuPresensi::factory()->create(['kode' => 'BC614F', 'siswa_id' => Siswa::factory()->create()->id]);
+
+        $hasil = $this->pindai('2026-12-01 07:00:00', '00BC614F');
+
+        $this->assertDitolak('Kartu tidak dikenal.', $hasil);
+        $scan = ScanPresensi::query()->sole();
+        $this->assertSame(['00BC614F', null, null, MetodeScan::TidakDikenal], [$scan->kode_dibaca, $scan->kode_normal, $scan->kartu_presensi_id, $scan->metode]);
+    }
+
+    public function test_bacaan_sepuluh_angka_yang_belum_terdaftar_tersimpan_apa_adanya_sebagai_tak_dikenal(): void
+    {
+        $this->assertDitolak('Kartu tidak dikenal.', $this->pindai('2026-12-01 07:00:00', '0000099999'));
+
+        $scan = ScanPresensi::query()->sole();
+        $this->assertSame(['0000099999', '0000099999', null, MetodeScan::TidakDikenal], [$scan->kode_dibaca, $scan->kode_normal, $scan->kartu_presensi_id, $scan->metode]);
     }
 
     public function test_a_qr_card_is_recognised(): void

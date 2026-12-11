@@ -159,11 +159,11 @@ class KiosPresensiPageTest extends TestCase
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
         $siswa = Siswa::factory()->for(User::factory()->state(['name' => 'Budi Santoso', 'foto' => 'foto-pengguna/budi.png']))->create();
         PenempatanRombel::factory()->for($siswa)->for(Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']))->create();
-        KartuPresensi::factory()->create(['kode' => 'BC614E', 'siswa_id' => $siswa->id]);
+        KartuPresensi::factory()->create(['kode' => '0012345678', 'siswa_id' => $siswa->id]);
         $this->actingAs($this->perangkat);
 
         $kios = Livewire::test(KiosPresensi::class)
-            ->call('pindai', ' 0012345678 ')
+            ->call('pindai', "0012345678\r\n")
             ->assertSet('hasil.diterima', true)
             ->assertSet('hasil.nama', 'Budi Santoso')
             ->assertSet('hasil.keterangan', 'X-A')
@@ -182,7 +182,7 @@ class KiosPresensiPageTest extends TestCase
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
         $siswa = Siswa::factory()->create();
         PenempatanRombel::factory()->for($siswa)->for(Rombel::factory()->for($tahunAjaran)->create())->create();
-        KartuPresensi::factory()->create(['kode' => 'BC614E', 'siswa_id' => $siswa->id]);
+        KartuPresensi::factory()->create(['kode' => '0012345678', 'siswa_id' => $siswa->id]);
         $this->actingAs($this->perangkat);
 
         Livewire::test(KiosPresensi::class)
@@ -192,6 +192,9 @@ class KiosPresensiPageTest extends TestCase
             ->call('pindai', '0012345678')
             ->assertReturned('ganda')
             ->assertSeeHtml('class="kios-hasil ganda"')
+            ->call('pindai', '00BC614E')
+            ->assertReturned('ditolak')
+            ->assertSeeHtml('class="kios-hasil ditolak"')
             ->call('pindai', '99999')
             ->assertReturned('ditolak')
             ->assertSeeHtml('class="kios-hasil ditolak"')

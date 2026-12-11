@@ -4,14 +4,15 @@ namespace App\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\MetodeScan;
 use App\Domains\Attendance\Models\KartuPresensi;
-use App\Domains\Foundation\Settings\PengaturanPresensi;
 
 /**
- * The one way to recognise a scanned code: as a system-made QR code first,
- * then as an RFID reading in the school's reader format (KodeKartu). An
- * active card with the code wins over deactivated ones, so a deactivated
- * card is only reported when no active card has its code. A plain read: no
- * lock. Shared by every kind of attendance.
+ * Satu-satunya cara mengenali kode yang dipindai: pertama sebagai kode QR
+ * buatan sistem, lalu sebagai UID RFID sepuluh angka (KodeKartu::periksaUid).
+ * Bacaan yang bukan keduanya, termasuk bacaan heksadesimal, menjadi kartu
+ * tak dikenal tanpa kode normal. Kartu aktif berkode sama didahulukan atas
+ * yang sudah dinonaktifkan, jadi kartu nonaktif hanya dilaporkan kalau tidak
+ * ada kartu aktif berkode itu. Pembacaan biasa tanpa kunci. Dipakai bersama
+ * oleh semua jenis presensi.
  */
 class PengenalKartu
 {
@@ -23,7 +24,7 @@ class PengenalKartu
             return new KartuDikenali($kartu, $qr, MetodeScan::dari($kartu->jenis));
         }
 
-        $rfid = KodeKartu::normalkanRfid($dibaca, app(PengaturanPresensi::class)->format_rfid);
+        $rfid = KodeKartu::periksaUid($dibaca)->uid;
 
         if ($rfid !== null && ($kartu = $this->cari($rfid)) !== null) {
             return new KartuDikenali($kartu, $rfid, MetodeScan::dari($kartu->jenis));

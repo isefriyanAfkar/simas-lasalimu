@@ -49,7 +49,7 @@ class PindaiBersamaanTest extends TestCase
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
         $this->siswa = Siswa::factory()->create();
         PenempatanRombel::factory()->for($this->siswa)->for(Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']))->create();
-        KartuPresensi::factory()->create(['kode' => 'BC614E', 'siswa_id' => $this->siswa->id]);
+        KartuPresensi::factory()->create(['kode' => '0012345678', 'siswa_id' => $this->siswa->id]);
     }
 
     /**

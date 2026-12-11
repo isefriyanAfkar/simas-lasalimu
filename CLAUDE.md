@@ -172,8 +172,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   Pengecualian lama yang sudah ada, jangan ditambah:
   - Model User ke People (Ptk, Siswa, WaliMurid);
   - UserPolicy ke People (Ptk);
-  - UserService ke People (JenisKelaminWali);
-  - PengaturanPresensi ke Attendance (FormatRfid).
+  - UserService ke People (JenisKelaminWali).
 - Semua rencana, laporan, pertanyaan kepada pengguna (termasuk pertanyaan
   pilihan), pesan commit, docblock, dan teks yang terlihat pengguna ditulis
   dalam bahasa Indonesia.

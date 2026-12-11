@@ -9,7 +9,6 @@ use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
-use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
@@ -22,37 +21,35 @@ use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Support\CauserResolver;
 
 /**
- * The only place that writes attendance cards.
+ * Satu-satunya penulis kartu presensi.
  *
- * Rules:
- * - a card belongs to one active student or one active staff member
- *   (kelompok siswa or ptk, and pemegang_id); a person may hold several
- * - an RFID card's code is the reader's reading, brought into one form by
- *   KodeKartu::normalkanRfid with the school's reader format
- *   (PengaturanPresensi::format_rfid); a QR card's code is made by the
- *   system (KodeKartu::qrBaru), whatever was sent
- * - a code is unique among active cards; the message names the holder. The
- *   code of a deactivated card may be used again
- * - a card is never deleted. nonaktifkan() keeps it with the reason (hilang,
- *   rusak, lainnya) and an optional note; ganti() does that and gives the
- *   same holder a new card of the same kind, in one transaction, so a failed
- *   replacement leaves the old card active
- * - a card that is already deactivated is not deactivated or replaced again
+ * Aturan:
+ * - sebuah kartu milik satu siswa aktif atau satu PTK aktif (kelompok siswa
+ *   atau ptk, dan pemegang_id); satu orang boleh memegang beberapa kartu;
+ * - kode kartu RFID adalah UID sepuluh angka dari pembaca, diperiksa
+ *   KodeKartu::periksaUid dan disimpan persis (nol di depan tetap); bacaan
+ *   yang tidak sah ditolak sebagai galat pada kode dengan alasannya. Kode
+ *   kartu QR dibuat sistem (KodeKartu::qrBaru), apa pun yang dikirim;
+ * - kode unik di antara kartu aktif; pesannya menyebut pemegangnya. Kode
+ *   kartu yang sudah nonaktif boleh dipakai lagi;
+ * - kartu tidak pernah dihapus. nonaktifkan() menyimpannya dengan alasan
+ *   (hilang, rusak, lainnya) dan keterangan opsional; ganti() melakukan itu
+ *   dan memberi pemegang yang sama kartu baru sejenis, dalam satu transaksi,
+ *   sehingga penggantian yang gagal membiarkan kartu lama tetap aktif;
+ * - kartu yang sudah nonaktif tidak dinonaktifkan atau diganti lagi.
  *
- * Locks: only kartu_presensi rows (the active cards of the code, or the card
- * being changed). The holder's row is read without a lock and no identity
- * lock is ever taken (KunciIdentitas), so card writes never wait on imports
- * or on changes to student data. KeunikanDatabase turns a unique index
- * violation that still slips in into a field error.
+ * Kunci: hanya baris kartu_presensi (kartu aktif berkode itu, atau kartu
+ * yang diubah). Baris pemegang dibaca tanpa kunci dan kunci identitas tidak
+ * pernah diambil (KunciIdentitas), sehingga penulisan kartu tidak menunggu
+ * impor atau perubahan data siswa. KeunikanDatabase mengubah pelanggaran
+ * indeks unik yang masih lolos menjadi galat isian.
  *
- * Creating a card is logged by the model's trait; deactivating and replacing
- * are logged explicitly (log "presensi") in the same transaction.
+ * Pembuatan kartu dicatat oleh trait model; penonaktifan dan penggantian
+ * dicatat eksplisit (log "presensi") dalam transaksi yang sama.
  */
 class KartuPresensiService
 {
     private const int ATTEMPTS = 3;
-
-    public const string PESAN_KODE_TAK_TERBACA = 'Kode kartu tidak terbaca. Tempelkan ulang kartu ke pembaca.';
 
     /**
      * @var array<string, array{string, string}>
@@ -279,10 +276,12 @@ class KartuPresensiService
             }
 
             if ($data['jenis'] === JenisKartu::Rfid->value && ! $validator->errors()->has('kode')) {
-                $kode = is_string($data['kode'] ?? null) ? KodeKartu::normalkanRfid($data['kode'], app(PengaturanPresensi::class)->format_rfid) : null;
+                $hasilUid = KodeKartu::periksaUid(is_string($data['kode'] ?? null) ? $data['kode'] : '');
 
-                if ($kode === null) {
-                    $validator->errors()->add('kode', self::PESAN_KODE_TAK_TERBACA);
+                if ($hasilUid->sah()) {
+                    $kode = $hasilUid->uid;
+                } else {
+                    $validator->errors()->add('kode', $hasilUid->alasan);
                 }
             }
         });

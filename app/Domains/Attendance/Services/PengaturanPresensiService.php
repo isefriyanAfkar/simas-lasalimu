@@ -3,9 +3,6 @@
 namespace App\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\AksiPresensi;
-use App\Domains\Attendance\Enums\FormatRfid;
-use App\Domains\Attendance\Enums\JenisKartu;
-use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\PenutupanJurnal;
 use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Foundation\Models\User;
@@ -14,7 +11,6 @@ use App\Domains\Foundation\Settings\PengaturanPresensi;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -31,11 +27,6 @@ use Illuminate\Validation\ValidationException;
  *   begitu penutupan tidak pernah membuat alpa orang yang datang sebelum
  *   presensi dinyalakan. Tanggal yang sudah lewat dipertahankan apa adanya
  *   saat pengaturan lain diubah;
- * - format_rfid desimal atau heksadesimal. Selama ada kartu RFID aktif,
- *   format baru butuh kartu_uji: satu kartu terdaftar yang dibaca alat,
- *   yang harus cocok dengan kartu RFID aktif saat dibaca dengan format baru
- *   (KodeKartu::normalkanRfid). Kode tersimpan sudah dalam bentuk
- *   normalnya, jadi tidak diubah. Bacaannya tidak dicatat di log;
  * - jurnal_mulai_berlaku kosong atau tanggal Y-m-d. Tanggal baru tidak
  *   sebelum hari ini (hari ini boleh kapan saja, karena satu tanggal baru
  *   ditutup sesudah harinya lewat), dan sesudah ada tanggal jurnal yang
@@ -59,13 +50,11 @@ class PengaturanPresensiService
             throw new AuthorizationException('Anda tidak boleh mengubah pengaturan presensi.');
         }
 
-        /** @var array{mulai_berlaku?: string|null, format_rfid: string, kartu_uji?: string|null, jurnal_mulai_berlaku?: string|null} $valid */
+        /** @var array{mulai_berlaku?: string|null, jurnal_mulai_berlaku?: string|null} $valid */
         $valid = Validator::make($data, [
             'mulai_berlaku' => ['nullable', 'date_format:Y-m-d'],
-            'format_rfid' => ['required', 'string', Rule::enum(FormatRfid::class)],
-            'kartu_uji' => ['nullable', 'string', 'max:100'],
             'jurnal_mulai_berlaku' => ['nullable', 'date_format:Y-m-d'],
-        ], [], ['mulai_berlaku' => 'mulai berlaku', 'format_rfid' => 'format pembaca RFID', 'kartu_uji' => 'kartu uji', 'jurnal_mulai_berlaku' => 'jurnal mengajar berlaku mulai'])->validate();
+        ], [], ['mulai_berlaku' => 'mulai berlaku', 'jurnal_mulai_berlaku' => 'jurnal mengajar berlaku mulai'])->validate();
 
         return DB::transaction(function () use ($pelaku, $valid): PengaturanPresensi {
             $pengaturan = app(PengaturanPresensi::class);
@@ -75,10 +64,6 @@ class PengaturanPresensiService
             $this->periksaMulaiBerlaku($pengaturan->mulai_berlaku, $mulaiBerlaku);
 
             $pengaturan->mulai_berlaku = $mulaiBerlaku;
-            $formatRfid = FormatRfid::from($valid['format_rfid']);
-            $this->periksaFormatRfid($pengaturan->format_rfid, $formatRfid, $valid['kartu_uji'] ?? null);
-
-            $pengaturan->format_rfid = $formatRfid;
             $jurnalMulaiBerlaku = filled($valid['jurnal_mulai_berlaku'] ?? null) ? (string) $valid['jurnal_mulai_berlaku'] : null;
             $this->periksaJurnalMulaiBerlaku($pengaturan->jurnal_mulai_berlaku, $jurnalMulaiBerlaku);
 
@@ -153,35 +138,12 @@ class PengaturanPresensiService
     }
 
     /**
-     * @throws ValidationException
-     */
-    private function periksaFormatRfid(FormatRfid $lama, FormatRfid $baru, ?string $kartuUji): void
-    {
-        $kartuRfidAktif = KartuPresensi::query()->where('jenis', JenisKartu::Rfid->value)->whereNull('dinonaktifkan_pada');
-
-        if ($baru === $lama || ! (clone $kartuRfidAktif)->exists()) {
-            return;
-        }
-
-        if (blank($kartuUji)) {
-            throw ValidationException::withMessages(['kartu_uji' => 'Tempelkan satu kartu yang sudah terdaftar untuk memeriksa format baru.']);
-        }
-
-        $kode = KodeKartu::normalkanRfid((string) $kartuUji, $baru);
-
-        if ($kode === null || ! $kartuRfidAktif->where('kode', $kode)->exists()) {
-            throw ValidationException::withMessages(['kartu_uji' => 'Kartu tidak dikenali dengan format ini. Pastikan format sesuai alat pembaca.']);
-        }
-    }
-
-    /**
-     * @return array{mulai_berlaku: string|null, format_rfid: string, jurnal_mulai_berlaku: string|null}
+     * @return array{mulai_berlaku: string|null, jurnal_mulai_berlaku: string|null}
      */
     private function snapshot(PengaturanPresensi $pengaturan): array
     {
         return [
             'mulai_berlaku' => $pengaturan->mulai_berlaku,
-            'format_rfid' => $pengaturan->format_rfid->value,
             'jurnal_mulai_berlaku' => $pengaturan->jurnal_mulai_berlaku,
         ];
     }

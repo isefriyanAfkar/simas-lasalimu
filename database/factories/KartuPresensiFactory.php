@@ -5,14 +5,14 @@ namespace Database\Factories;
 use App\Domains\Attendance\Enums\AlasanNonaktifKartu;
 use App\Domains\Attendance\Enums\JenisKartu;
 use App\Domains\Attendance\Models\KartuPresensi;
+use App\Domains\Attendance\Services\KodeKartu;
 use App\Domains\People\Models\Siswa;
 use Illuminate\Database\Eloquent\Factories\Attributes\UseModel;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * An active RFID card of a new active student, with a code already in the
- * form KodeKartu::normalkanRfid gives (uppercase hexadecimal, no leading
- * zero), unique per row.
+ * Kartu RFID aktif milik siswa aktif baru, dengan kode berupa UID sepuluh
+ * angka (nol di depan tetap, seperti KodeKartu::periksaUid), unik per baris.
  *
  * @extends Factory<KartuPresensi>
  */
@@ -28,7 +28,7 @@ class KartuPresensiFactory extends Factory
     {
         return [
             'jenis' => JenisKartu::Rfid,
-            'kode' => strtoupper(dechex(0xA0000000 + self::$urutan++)),
+            'kode' => sprintf('%0'.KodeKartu::PANJANG_UID.'d', 900000000 + self::$urutan++),
             'siswa_id' => Siswa::factory(),
             'ptk_id' => null,
         ];

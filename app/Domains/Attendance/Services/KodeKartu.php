@@ -2,64 +2,64 @@
 
 namespace App\Domains\Attendance\Services;
 
-use App\Domains\Attendance\Enums\FormatRfid;
 use chillerlan\QRCode\QRCode;
 
 /**
- * The forms of a card code.
+ * Bentuk kode kartu.
  *
- * RFID: readers type the card number in different ways ("0012345678",
- * "00BC614E", "00:BC:61:4E", lower case). normalkanRfid() brings a reading
- * into one form, uppercase hexadecimal without leading zeros:
- * - spaces, colons, dashes and dots are dropped, letters made uppercase
- * - with the school's reader format set to desimal, a reading of digits
- *   only is a decimal number and becomes hexadecimal (0012345678 → BC614E);
- *   a reading with letters is hexadecimal already
- * - with the format heksadesimal, every reading is hexadecimal
- * - leading zeros are dropped ("0" stays for zero)
- * - anything else (other characters, a decimal number past PHP_INT_MAX, more
- *   than 32 hexadecimal digits) is not a card reading: null
- * Readers that type the bytes in reverse order are not handled; a card is
- * registered and scanned on the same kind of reader.
+ * RFID: pembaca USB 13,56 MHz mengetik UID kartu sebagai angka desimal lalu
+ * Enter. Kode kartu RFID adalah UID itu apa adanya, teks tepat PANJANG_UID
+ * angka dengan nol di depan tetap (0012345678). periksaUid() memeriksa
+ * bacaan dan tidak mengonversi apa pun:
+ * - spasi, tab, dan baris baru di awal dan akhir dibuang (pembaca
+ *   mengirim Enter); tidak ada pembersihan lain;
+ * - bacaan kosong, berisi spasi di tengah, berisi karakter selain angka
+ *   (termasuk heksadesimal), atau panjangnya bukan PANJANG_UID ditolak
+ *   dengan alasan berbahasa Indonesia;
+ * - hasilnya selalu membawa bacaan asli, supaya baris yang ditolak
+ *   (misalnya saat memindahkan data kartu lama) dapat dicatat bersama nilai
+ *   aslinya.
  *
- * QR: the code is made by the system, 128 random bits written as 26
- * characters of Crockford's base32 alphabet (digits and uppercase letters
- * without I, L, O and U), so it cannot be guessed and has no symbol that a
- * keyboard layout could change.
+ * QR: kode dibuat sistem, 128 bit acak yang ditulis sebagai 26 karakter
+ * abjad base32 Crockford (angka dan huruf besar tanpa I, L, O, dan U),
+ * sehingga tidak bisa ditebak dan tidak memuat simbol yang bisa diubah tata
+ * letak papan ketik.
  */
 final class KodeKartu
 {
+    public const int PANJANG_UID = 10;
+
     private const string ALFABET_QR = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
     private const int PANJANG_QR = 26;
 
-    private const int PANJANG_HEKSA_MAKS = 32;
+    private const string KARAKTER_PEMBATAS = " \t\r\n";
 
-    public static function normalkanRfid(string $dibaca, FormatRfid $format): ?string
+    /**
+     * Memeriksa bacaan pembaca RFID sebagai UID. Pemeriksaan berurutan:
+     * kosong, spasi di tengah, karakter selain angka, lalu panjang.
+     */
+    public static function periksaUid(string $asli): HasilUid
     {
-        $kode = strtoupper(str_replace([' ', ':', '-', '.'], '', trim($dibaca)));
+        $bacaan = trim($asli, self::KARAKTER_PEMBATAS);
 
-        if ($kode === '') {
-            return null;
+        if ($bacaan === '') {
+            return HasilUid::ditolak($asli, 'Bacaan kartu kosong. Tempelkan kartu ke pembaca.');
         }
 
-        if ($format === FormatRfid::Desimal && ctype_digit($kode)) {
-            $angka = filter_var(ltrim($kode, '0') ?: '0', FILTER_VALIDATE_INT);
-
-            if ($angka === false) {
-                return null;
-            }
-
-            $kode = strtoupper(dechex($angka));
+        if (preg_match('/[ \t\r\n]/', $bacaan) === 1) {
+            return HasilUid::ditolak($asli, 'UID tidak boleh berisi spasi di tengah angka.');
         }
 
-        if (! ctype_xdigit($kode)) {
-            return null;
+        if (preg_match('/\A[0-9]+\z/', $bacaan) !== 1) {
+            return HasilUid::ditolak($asli, 'UID hanya boleh berisi angka 0–9. Bacaan heksadesimal (berisi huruf A–F) ditolak; atur pembaca agar mengetik '.self::PANJANG_UID.' angka desimal.');
         }
 
-        $kode = ltrim($kode, '0') ?: '0';
+        if (strlen($bacaan) !== self::PANJANG_UID) {
+            return HasilUid::ditolak($asli, 'UID harus tepat '.self::PANJANG_UID.' angka, bacaan ini '.strlen($bacaan).' angka.');
+        }
 
-        return strlen($kode) <= self::PANJANG_HEKSA_MAKS ? $kode : null;
+        return HasilUid::diterima($asli, $bacaan);
     }
 
     public static function qrBaru(): string
@@ -80,8 +80,8 @@ final class KodeKartu
     }
 
     /**
-     * The reading as a system-made QR code (trimmed, uppercase), or null
-     * when it is not one.
+     * Bacaan sebagai kode QR buatan sistem (dipangkas, huruf besar), atau
+     * null kalau bukan.
      */
     public static function bentukQr(string $dibaca): ?string
     {
@@ -91,7 +91,7 @@ final class KodeKartu
     }
 
     /**
-     * The QR image of a code, as an SVG data URI for an <img>.
+     * Gambar QR sebuah kode, berupa data URI SVG untuk elemen img.
      */
     public static function gambarQr(string $kode): string
     {

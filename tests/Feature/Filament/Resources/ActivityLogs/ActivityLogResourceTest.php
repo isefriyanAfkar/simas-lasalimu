@@ -108,7 +108,7 @@ class ActivityLogResourceTest extends TestCase
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-29 10:00:00', 'Asia/Makassar'));
         $superAdmin = User::factory()->superAdmin()->create();
         $this->actingAs($superAdmin);
-        app(PengaturanPresensiService::class)->simpan($superAdmin, ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'desimal']);
+        app(PengaturanPresensiService::class)->simpan($superAdmin, ['mulai_berlaku' => '2026-12-01']);
         $senin = WaktuPresensi::query()->where('kelompok', 'siswa')->where('hari', 1)->sole();
         app(WaktuPresensiService::class)->ubah($senin, ['hari_sekolah' => true, 'mulai_masuk' => '06:00', 'batas_masuk' => '07:30', 'mulai_pulang' => '14:00', 'batas_pulang' => '17:00', 'berlaku_mulai' => '2026-12-07']);
         CarbonImmutable::setTestNow();
@@ -135,7 +135,7 @@ class ActivityLogResourceTest extends TestCase
         $dibuat = Activity::query()->where('log_name', 'presensi')->where('event', 'created')->sole();
 
         Livewire::test(ListActivityLogs::class)
-            ->assertTableColumnStateSet('objek', 'Kartu RFID BC614E milik Budi Santoso (NIS 2026000123)', $dibuat);
+            ->assertTableColumnStateSet('objek', 'Kartu RFID 0012345678 milik Budi Santoso (NIS 2026000123)', $dibuat);
     }
 
     public function test_school_year_and_semester_entries_name_their_object(): void

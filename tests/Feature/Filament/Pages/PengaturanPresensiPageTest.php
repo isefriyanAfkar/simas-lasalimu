@@ -2,8 +2,6 @@
 
 namespace Tests\Feature\Filament\Pages;
 
-use App\Domains\Attendance\Enums\FormatRfid;
-use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\WaktuPresensiService;
 use App\Domains\Foundation\Enums\Hari;
@@ -246,19 +244,30 @@ class PengaturanPresensiPageTest extends TestCase
         $this->assertSame('07:15:00', $senin->refresh()->batas_masuk);
     }
 
-    public function test_operator_saves_the_start_date_and_the_rfid_format(): void
+    public function test_operator_menyimpan_tanggal_mulai_tanpa_isian_format_rfid(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-29 10:00:00', 'Asia/Makassar'));
         $this->actingAs(User::factory()->operator()->create());
 
         Livewire::test(KelolaPengaturanPresensi::class)
-            ->callAction('ubahPengaturan', ['mulai_berlaku' => '2026-12-01', 'format_rfid' => 'heksadesimal'])
+            ->callAction('ubahPengaturan', ['mulai_berlaku' => '2026-12-01'])
             ->assertHasNoFormErrors();
 
         app()->forgetInstance(PengaturanPresensi::class);
         $this->assertSame('2026-12-01', app(PengaturanPresensi::class)->mulai_berlaku);
-        $this->assertSame(FormatRfid::Heksadesimal, app(PengaturanPresensi::class)->format_rfid);
         CarbonImmutable::setTestNow();
+    }
+
+    public function test_layar_pengaturan_tidak_lagi_menampilkan_format_rfid_dan_kartu_uji(): void
+    {
+        $this->actingAs(User::factory()->operator()->create());
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertDontSee('Pembaca RFID')
+            ->mountAction('ubahPengaturan')
+            ->assertSchemaComponentExists('mulai_berlaku', 'mountedActionSchema0')
+            ->assertSchemaComponentDoesNotExist('format_rfid', 'mountedActionSchema0')
+            ->assertSchemaComponentDoesNotExist('kartu_uji', 'mountedActionSchema0');
     }
 
     public function test_operator_mengisi_jurnal_mulai_berlaku(): void
@@ -268,7 +277,7 @@ class PengaturanPresensiPageTest extends TestCase
 
         Livewire::test(KelolaPengaturanPresensi::class)
             ->assertSee('Jurnal mengajar berlaku mulai: belum ditetapkan')
-            ->callAction('ubahPengaturan', ['mulai_berlaku' => null, 'format_rfid' => 'desimal', 'jurnal_mulai_berlaku' => '2026-12-01'])
+            ->callAction('ubahPengaturan', ['mulai_berlaku' => null, 'jurnal_mulai_berlaku' => '2026-12-01'])
             ->assertHasNoFormErrors();
 
         app()->forgetInstance(PengaturanPresensi::class);
@@ -279,22 +288,6 @@ class PengaturanPresensiPageTest extends TestCase
             ->mountAction('ubahPengaturan')
             ->assertSchemaStateSet(['jurnal_mulai_berlaku' => '2026-12-01'], 'mountedActionSchema0');
         CarbonImmutable::setTestNow();
-    }
-
-    public function test_a_new_rfid_format_is_checked_with_a_registered_card(): void
-    {
-        $this->actingAs(User::factory()->operator()->create());
-        KartuPresensi::factory()->create(['kode' => 'BC614E']);
-
-        Livewire::test(KelolaPengaturanPresensi::class)
-            ->callAction('ubahPengaturan', ['mulai_berlaku' => null, 'format_rfid' => 'heksadesimal', 'kartu_uji' => '0012345678'])
-            ->assertHasFormErrors(['kartu_uji']);
-        Livewire::test(KelolaPengaturanPresensi::class)
-            ->callAction('ubahPengaturan', ['mulai_berlaku' => null, 'format_rfid' => 'heksadesimal', 'kartu_uji' => 'BC614E'])
-            ->assertHasNoFormErrors();
-
-        app()->forgetInstance(PengaturanPresensi::class);
-        $this->assertSame(FormatRfid::Heksadesimal, app(PengaturanPresensi::class)->format_rfid);
     }
 
     private function siswaSenin(): WaktuPresensi
