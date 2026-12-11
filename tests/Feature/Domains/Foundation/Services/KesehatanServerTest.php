@@ -4,10 +4,12 @@ namespace Tests\Feature\Domains\Foundation\Services;
 
 use App\Domains\Foundation\Services\KecocokanHariSekolah;
 use App\Domains\Foundation\Services\KesehatanServer;
+use App\Domains\Foundation\Settings\CatatanKesehatan;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Tests\TestCase;
@@ -21,10 +23,19 @@ class KesehatanServerTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Singleton settings perlu di-reset tiap test supaya rollback
+        // LazilyRefreshDatabase tidak meninggalkan nilai lama di memori.
+        $this->app->forgetInstance(CatatanKesehatan::class);
+    }
+
     public function test_server_yang_memenuhi_semua_syarat_cukup_semua(): void
     {
         $this->assertSame([
             ['nama' => 'Versi PHP', 'nilai' => '8.4.12', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'SIMAS memerlukan PHP 8.4 atau lebih baru.'],
+            ['nama' => 'Versi database', 'nilai' => 'mysql 11.8-MariaDB', 'cukup' => true, 'tanda' => 'Info', 'alasan' => 'Versi database server yang sedang terhubung.'],
             ['nama' => 'upload_max_filesize', 'nilai' => '16M', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Minimal 16M, supaya foto 15 MB tidak dibuang PHP sebelum sampai ke SIMAS.'],
             ['nama' => 'post_max_size', 'nilai' => '20M', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Minimal 20M, supaya kiriman foto beserta isian form tidak ditolak.'],
             ['nama' => 'memory_limit', 'nilai' => '512M', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Minimal 512M, supaya foto sampai 40 megapiksel bisa dibuka GD.'],
@@ -73,6 +84,7 @@ class KesehatanServerTest extends TestCase
 
         $this->assertSame([
             ['Versi PHP', '8.2.28', false, 'Kurang'],
+            ['Versi database', 'mysql 11.8-MariaDB', true, 'Info'],
             ['upload_max_filesize', '2M', false, 'Kurang'],
             ['post_max_size', '8M', false, 'Kurang'],
             ['memory_limit', '128M', false, 'Kurang'],
@@ -89,7 +101,7 @@ class KesehatanServerTest extends TestCase
 
     public function test_penutupan_jurnal_tepat_1_hari_cukup_belum_tercatat_perlu_dicek_dan_belum_berlaku_tidak_diperiksa(): void
     {
-        $penutupan = fn (array $ubah): array => array_values(array_intersect_key($this->service()->nilai($this->bacaan($ubah))[10], ['nilai' => 0, 'cukup' => 0, 'tanda' => 0]));
+        $penutupan = fn (array $ubah): array => array_values(array_intersect_key($this->service()->nilai($this->bacaan($ubah))[11], ['nilai' => 0, 'cukup' => 0, 'tanda' => 0]));
 
         $this->assertSame(['06/12/2026 07.10', true, 'Cukup'], $penutupan(['penutupan_jurnal_terakhir' => CarbonImmutable::parse('2026-12-06 07:10:00', 'Asia/Makassar')]));
         $this->assertSame(['belum pernah tercatat', false, 'Perlu dicek'], $penutupan(['penutupan_jurnal_terakhir' => null]));
@@ -122,13 +134,13 @@ class KesehatanServerTest extends TestCase
 
         $this->assertSame(
             [['16384K', true], ['1G', true], ['tanpa batas', true], ['tanpa batas', true], ['terakhir berjalan 07/12/2026 07.05', true]],
-            array_map(fn (int $i): array => [$hasil[$i]['nilai'], $hasil[$i]['cukup']], [1, 2, 3, 4, 8]),
+            array_map(fn (int $i): array => [$hasil[$i]['nilai'], $hasil[$i]['cukup']], [2, 3, 4, 5, 9]),
         );
     }
 
     public function test_penjadwal_yang_belum_pernah_tercatat_kurang(): void
     {
-        $penjadwal = $this->service()->nilai($this->bacaan(['jadwal_terakhir' => null]))[8];
+        $penjadwal = $this->service()->nilai($this->bacaan(['jadwal_terakhir' => null]))[9];
 
         $this->assertSame(['belum pernah tercatat', false], [$penjadwal['nilai'], $penjadwal['cukup']]);
     }
@@ -150,14 +162,40 @@ class KesehatanServerTest extends TestCase
     {
         $hasil = $this->service()->periksa();
 
-        $this->assertCount(12, $hasil);
+        $this->assertCount(13, $hasil);
         $this->assertSame(PHP_VERSION, $hasil[0]['nilai']);
-        $this->assertSame((string) ini_get('upload_max_filesize'), $hasil[1]['nilai']);
-        $this->assertSame('15 MB (unggahan sementara Livewire 15 MB)', $hasil[9]['nilai']);
+        $this->assertSame('Info', $hasil[1]['tanda']);
+        $this->assertSame((string) ini_get('upload_max_filesize'), $hasil[2]['nilai']);
+        $this->assertSame('15 MB (unggahan sementara Livewire 15 MB)', $hasil[10]['nilai']);
 
         foreach ($hasil as $baris) {
             $this->assertStringNotContainsString(base_path(), $baris['nilai']);
         }
+    }
+
+    public function test_versi_database_hanya_informasi(): void
+    {
+        $baris = $this->baris('Versi database');
+
+        $this->assertSame('Info', $baris['tanda']);
+        $this->assertTrue($baris['cukup']);
+        $this->assertStringContainsStringIgnoringCase('mariadb', $baris['nilai']);
+    }
+
+    public function test_catatan_kesehatan_tetap_ada_sesudah_cache_dibersihkan(): void
+    {
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->jurnal_mulai_berlaku = '2026-12-01';
+        $pengaturan->save();
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 07:08:00', (string) config('app.timezone')));
+
+        $this->service()->catatPenutupanJurnal();
+        $this->service()->catatJadwalBerjalan();
+
+        Cache::flush();
+
+        $this->assertSame('07/12/2026 07.08', $this->baris('Penutupan jurnal terakhir berhasil')['nilai']);
+        $this->assertSame('terakhir berjalan 07/12/2026 07.08', $this->baris('Penjadwal (schedule:run)')['nilai']);
     }
 
     private function service(): KesehatanServer
@@ -187,9 +225,11 @@ class KesehatanServerTest extends TestCase
      */
     private function bacaan(array $ubah = []): array
     {
-        /** @var array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, hari_tidak_cocok: list<string>} */
+        /** @var array{versi_php: string, driver_database: string, versi_database: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, hari_tidak_cocok: list<string>} */
         return [
             'versi_php' => '8.4.12',
+            'driver_database' => 'mysql',
+            'versi_database' => '11.8-MariaDB',
             'upload_max_filesize' => '16M',
             'post_max_size' => '20M',
             'memory_limit' => '512M',

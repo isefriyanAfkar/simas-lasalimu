@@ -393,11 +393,15 @@ Untuk melihat perintah yang akan dijalankan tanpa menjalankannya:
 PHP_BIN=/opt/alt/php84/usr/bin/php COMPOSER_PHAR=/usr/local/bin/composer2 bash scripts/perbarui.sh --dry-run
 ```
 
-Skrip ini menjalankan berurutan: `down`, backup database,
-`git pull --ff-only`, `composer install --no-dev --optimize-autoloader`,
+Skrip ini menjalankan berurutan: pemeriksaan prasyarat (sebelum `down`),
+`down`, backup database, `git pull --ff-only`,
+`composer install --no-dev --optimize-autoloader`,
 `migrate --force`, `PeranDanIzinSeeder`, `optimize:clear`, `optimize`, `up`.
 
-- Skrip menolak jalan kalau folder saat ini tidak berisi file `artisan`.
+- Skrip menolak jalan kalau folder saat ini tidak berisi file `artisan`,
+  `DUMP_BIN` diatur tetapi tidak bisa dijalankan, atau `BACKUP_DIR` berada
+  di dalam folder aplikasi atau `public_html`. Pemeriksaan ini dijalankan
+  **sebelum** `down`, sehingga situs tetap menyala kalau ada yang salah.
 - **Backup database.** Sesudah `down` dan sebelum `git pull`, database dari
   `.env` di-dump ke `~/backup-simas/simas-<tanggal>-<jam>-UTC.sql.gz`.
   - Tanggal dan jam di nama file selalu UTC, ditandai `-UTC`. Contohnya,
@@ -461,16 +465,28 @@ berikut sesuai.
    ```
 
    Hasil yang diharapkan:
-   - skrip berhenti dengan "GAGAL pada langkah: Backup database" dan
-     "Backup database belum dibuat pada pembaruan ini.";
-   - `git pull` tidak dijalankan;
-   - situs menampilkan halaman pemeliharaan.
+   - skrip berhenti dengan "DUMP_BIN=/tidak/ada tidak ditemukan atau tidak
+     bisa dijalankan." dan "Berhenti sebelum mode pemeliharaan: situs tetap
+     menyala.";
+   - `artisan down` tidak dijalankan;
+   - situs tetap berjalan normal (bukan halaman pemeliharaan).
 
-   Nyalakan lagi dengan `/opt/alt/php84/usr/bin/php artisan up`.
 4. **Folder backup terlarang.** Jalankan dengan
    `BACKUP_DIR=$(pwd)/storage/backup` di depan perintah yang sama. Skrip
-   berhenti dengan "… ada di dalam folder aplikasi." Nyalakan situs lagi
-   dengan perintah `up` di atas.
+   berhenti dengan "… ada di dalam folder aplikasi." dan "Berhenti sebelum
+   mode pemeliharaan: situs tetap menyala." Situs tetap berjalan normal.
+
+## Kesehatan Server
+
+Halaman **Kesehatan Server** di panel admin (`/admin/kesehatan-server`) membaca
+nilai dari PHP web yang sedang berjalan. Tersedia hanya untuk super_admin.
+
+- **Versi database** ditampilkan sebagai baris informasi (tanda abu-abu "Info",
+  tidak ada tanda Cukup/Kurang). Contoh: `mysql 12.3.4-MariaDB`.
+- **Penjadwal (schedule:run)** dan **Penutupan jurnal terakhir berhasil**
+  disimpan di database (tabel `settings`), sehingga tidak hilang sesudah
+  `optimize:clear` atau pembaruan. Sebelumnya disimpan di cache; sekarang kedua
+  catatan ini tetap ada sesudah pembaruan lewat `scripts/perbarui.sh`.
 
 ## Pemeliharaan
 

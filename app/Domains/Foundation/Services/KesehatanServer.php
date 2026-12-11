@@ -2,10 +2,11 @@
 
 namespace App\Domains\Foundation\Services;
 
+use App\Domains\Foundation\Settings\CatatanKesehatan;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Pemeriksaan kesehatan server untuk halaman Kesehatan Server (hanya
@@ -38,10 +39,6 @@ use Illuminate\Support\Facades\Cache;
  */
 class KesehatanServer
 {
-    public const string KUNCI_JADWAL = 'simas.kesehatan.jadwal_terakhir';
-
-    public const string KUNCI_PENUTUPAN_JURNAL = 'simas.kesehatan.penutupan_jurnal_terakhir';
-
     private const int MENIT_JADWAL_MAKS = 5;
 
     public function __construct(private WaktuSekolah $waktuSekolah) {}
@@ -53,8 +50,9 @@ class KesehatanServer
      */
     public function periksa(): array
     {
-        $tercatat = Cache::get(self::KUNCI_JADWAL);
-        $penutupan = Cache::get(self::KUNCI_PENUTUPAN_JURNAL);
+        $catatan = app(CatatanKesehatan::class);
+        $tercatat = $catatan->jadwal_terakhir;
+        $penutupan = $catatan->penutupan_jurnal_terakhir;
         $aturan = (array) config('livewire.temporary_file_upload.rules', []);
         $batasLivewire = null;
 
@@ -64,8 +62,13 @@ class KesehatanServer
             }
         }
 
+        /** @var object{ver: string} $versiDb */
+        $versiDb = DB::selectOne('SELECT VERSION() as ver');
+
         return $this->nilai([
             'versi_php' => PHP_VERSION,
+            'driver_database' => config('database.default', 'mysql'),
+            'versi_database' => $versiDb->ver,
             'upload_max_filesize' => ini_get('upload_max_filesize'),
             'post_max_size' => ini_get('post_max_size'),
             'memory_limit' => ini_get('memory_limit'),
@@ -86,7 +89,7 @@ class KesehatanServer
     /**
      * Menilai satu bacaan server.
      *
-     * @param  array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, hari_tidak_cocok: list<string>}  $bacaan
+     * @param  array{versi_php: string, driver_database: string, versi_database: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, hari_tidak_cocok: list<string>}  $bacaan
      * @return list<array{nama: string, nilai: string, cukup: bool, tanda: string, alasan: string}>
      */
     public function nilai(array $bacaan): array
@@ -102,6 +105,7 @@ class KesehatanServer
 
         return [
             self::baris('Versi PHP', $bacaan['versi_php'], version_compare($bacaan['versi_php'], '8.4.0', '>='), 'SIMAS memerlukan PHP 8.4 atau lebih baru.'),
+            self::baris('Versi database', "{$bacaan['driver_database']} {$bacaan['versi_database']}", true, 'Versi database server yang sedang terhubung.', 'Info'),
             self::baris('upload_max_filesize', (string) $bacaan['upload_max_filesize'], self::keByte($bacaan['upload_max_filesize']) >= 16 * 1024 * 1024, 'Minimal 16M, supaya foto 15 MB tidak dibuang PHP sebelum sampai ke SIMAS.'),
             self::baris('post_max_size', (string) $bacaan['post_max_size'], self::keByte($bacaan['post_max_size']) >= 20 * 1024 * 1024, 'Minimal 20M, supaya kiriman foto beserta isian form tidak ditolak.'),
             self::baris('memory_limit', $memori === '-1' ? 'tanpa batas' : $memori, $memori === '-1' || self::keByte($memori) >= 512 * 1024 * 1024, 'Minimal 512M, supaya foto sampai 40 megapiksel bisa dibuka GD.'),
@@ -148,7 +152,9 @@ class KesehatanServer
      */
     public function catatJadwalBerjalan(): void
     {
-        Cache::forever(self::KUNCI_JADWAL, $this->waktuSekolah->sekarang()->getTimestamp());
+        $catatan = app(CatatanKesehatan::class);
+        $catatan->jadwal_terakhir = $this->waktuSekolah->sekarang()->getTimestamp();
+        $catatan->save();
     }
 
     /**
@@ -157,7 +163,9 @@ class KesehatanServer
      */
     public function catatPenutupanJurnal(): void
     {
-        Cache::forever(self::KUNCI_PENUTUPAN_JURNAL, $this->waktuSekolah->sekarang()->getTimestamp());
+        $catatan = app(CatatanKesehatan::class);
+        $catatan->penutupan_jurnal_terakhir = $this->waktuSekolah->sekarang()->getTimestamp();
+        $catatan->save();
     }
 
     /**

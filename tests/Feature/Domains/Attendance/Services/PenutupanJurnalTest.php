@@ -22,6 +22,7 @@ use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Services\KesehatanServer;
+use App\Domains\Foundation\Settings\CatatanKesehatan;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
@@ -52,6 +53,10 @@ class PenutupanJurnalTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // Singleton settings perlu di-reset tiap test supaya rollback
+        // LazilyRefreshDatabase tidak meninggalkan nilai lama di memori.
+        $this->app->forgetInstance(CatatanKesehatan::class);
 
         Storage::fake('local');
         $this->siapkanJadwalMengajar();

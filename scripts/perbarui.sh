@@ -230,6 +230,20 @@ backup_database() {
     find "$BACKUP_DIR" -maxdepth 1 -type f -name 'simas-*.sql.gz' -mtime +"$BACKUP_HARI" -print -delete | sed 's/^/    Backup lama dihapus: /'
 }
 
+# Pemeriksaan prasyarat: gagal di sini tidak menyentuh situs.
+periksa_prasyarat() {
+    # Validasi DUMP_BIN kalau diatur
+    if [ -n "$DUMP_BIN" ] && [ ! -x "$DUMP_BIN" ]; then
+        echo "DUMP_BIN=$DUMP_BIN tidak ditemukan atau tidak bisa dijalankan." >&2
+        return 1
+    fi
+
+    # Validasi BACKUP_DIR (buat folder jika belum ada, cek bukan di dalam app/public_html)
+    periksa_folder_backup || return 1
+}
+
+periksa_prasyarat || { echo "Berhenti sebelum mode pemeliharaan: situs tetap menyala." >&2; exit 1; }
+
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "(dry-run: perintah hanya dicetak, tidak dijalankan)"
 fi

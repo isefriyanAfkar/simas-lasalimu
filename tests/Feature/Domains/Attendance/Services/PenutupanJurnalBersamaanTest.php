@@ -7,6 +7,7 @@ use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Services\PenutupanJurnalService;
 use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Services\IsolasiSnapshot;
+use App\Domains\Foundation\Settings\CatatanKesehatan;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use Carbon\CarbonImmutable;
@@ -49,6 +50,13 @@ class PenutupanJurnalBersamaanTest extends TestCase
         $pengaturan = app(PengaturanSekolah::class);
         $pengaturan->jenjang = $this->jenjangSemula;
         $pengaturan->save();
+
+        // jalankan() men-commit penutupan_jurnal_terakhir; tabel settings
+        // tidak di-truncate (exceptTables), jadi direset eksplisit.
+        $catatan = app(CatatanKesehatan::class);
+        $catatan->penutupan_jurnal_terakhir = null;
+        $catatan->save();
+        $this->app->forgetInstance(CatatanKesehatan::class);
 
         $this->tearDownTerkomit();
     }

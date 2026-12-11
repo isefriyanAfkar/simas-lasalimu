@@ -11,6 +11,7 @@
         .kesehatan-server .tanda { font-weight: 600; white-space: nowrap; }
         .kesehatan-server .cukup { color: rgb(21 128 61); }
         .kesehatan-server .kurang { color: rgb(220 38 38); }
+        .kesehatan-server .info { color: rgb(107 114 128); }
         .kesehatan-server .alasan { color: rgb(107 114 128); }
     </style>
 
@@ -30,7 +31,7 @@
                 <tr>
                     <td>{{ $satu['nama'] }}</td>
                     <td>{{ $satu['nilai'] }}</td>
-                    <td class="tanda {{ $satu['cukup'] ? 'cukup' : 'kurang' }}">{{ $satu['tanda'] }}</td>
+                    <td class="tanda {{ $satu['tanda'] === 'Info' ? 'info' : ($satu['cukup'] ? 'cukup' : 'kurang') }}">{{ $satu['tanda'] }}</td>
                     <td class="alasan">{{ $satu['alasan'] }}</td>
                 </tr>
             @endforeach
