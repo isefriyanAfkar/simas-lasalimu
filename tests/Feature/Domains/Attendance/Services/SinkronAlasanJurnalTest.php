@@ -256,10 +256,9 @@ class SinkronAlasanJurnalTest extends TestCase
             ->where('tanggal', '2026-12-07')
             ->sole();
 
-        app(PresensiGerbangService::class)->koreksi($this->operator, $rekap, [
+        app(PresensiGerbangService::class)->koreksi($this->operator->fresh(), $rekap, [
             'status' => StatusPresensi::Izin->value,
             'alasan' => 'koreksi',
-            'keterangan' => 'izin mendampingi anak sakit',
         ]);
 
         $blok->refresh();
@@ -301,6 +300,22 @@ class SinkronAlasanJurnalTest extends TestCase
         $blok->refresh();
         $this->assertNull($blok->alasan);
         $this->assertNull($blok->asal_alasan);
+    }
+
+    /**
+     * Penyetelan alasan otomatis dicatat di log aktivitas.
+     */
+    public function test_penyetelan_alasan_otomatis_dicatat_log(): void
+    {
+        $this->presensiHarian($this->hafida, StatusPresensi::Sakit);
+        $this->tutup('2026-12-08 00:10:00');
+
+        $log = Activity::query()
+            ->where('log_name', 'presensi')
+            ->where('event', 'alasan_jurnal_otomatis_disetel')
+            ->get();
+
+        $this->assertNotEmpty($log);
     }
 
     /**

@@ -106,11 +106,20 @@ class SinkronAlasanJurnalService
             ->get();
 
         foreach ($baris as $satu) {
+            $lama = ['alasan' => $satu->alasan?->value, 'asal_alasan' => $satu->asal_alasan?->value];
             $satu->update([
                 'alasan' => $alasan,
                 'keterangan_alasan' => $keterangan,
                 'asal_alasan' => AsalAlasanJurnal::PresensiPtk,
             ]);
+
+            activity('presensi')
+                ->causedBy($pelaku)
+                ->performedOn($satu)
+                ->event(AksiPresensi::AlasanJurnalOtomatisDisetel->value)
+                ->withChanges(['attributes' => ['alasan' => $alasan->value, 'asal_alasan' => AsalAlasanJurnal::PresensiPtk->value], 'old' => $lama])
+                ->withProperties(['tanggal' => $tanggal, 'pertemuan' => $satu->label().' · '.$satu->jam()])
+                ->log(AksiPresensi::AlasanJurnalOtomatisDisetel->label());
         }
     }
 

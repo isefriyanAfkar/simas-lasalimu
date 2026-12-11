@@ -23,6 +23,7 @@ enum AksiPresensi: string
     case AlasanTidakTerisiDiisi = 'alasan_tidak_terisi_diisi';
     case KehadiranKelasDisesuaikan = 'kehadiran_kelas_disesuaikan';
     case AlasanJurnalOtomatisDihapus = 'alasan_jurnal_otomatis_dihapus';
+    case AlasanJurnalOtomatisDisetel = 'alasan_jurnal_otomatis_disetel';
 
     public function label(): string
     {
@@ -42,6 +43,7 @@ enum AksiPresensi: string
             self::AlasanTidakTerisiDiisi => 'Alasan jam tidak terisi diisi',
             self::KehadiranKelasDisesuaikan => 'Kehadiran kelas disesuaikan dengan gerbang',
             self::AlasanJurnalOtomatisDihapus => 'Alasan jurnal otomatis dihapus',
+            self::AlasanJurnalOtomatisDisetel => 'Alasan jurnal otomatis disetel',
         };
     }
 }
