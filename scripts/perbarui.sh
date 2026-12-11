@@ -19,7 +19,9 @@
 #
 # Backup: sesudah mode pemeliharaan dan sebelum git pull, database dari .env
 # (DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD) di-dump ke
-# BACKUP_DIR/simas-<tanggal>-<jam>.sql.gz. Kredensial ditulis ke file opsi
+# BACKUP_DIR/simas-<tanggal>-<jam>-UTC.sql.gz. Tanggal dan jamnya selalu UTC
+# (bertanda -UTC), karena zona waktu sekolah disimpan di database (Pengaturan
+# Sekolah) dan tidak dibaca skrip ini. Kredensial ditulis ke file opsi
 # sementara (mode 600) yang dibaca dump lewat --defaults-extra-file, jadi
 # tidak pernah dicetak, tidak muncul di daftar proses, dan tidak masuk
 # riwayat perintah; file itu dihapus saat skrip selesai. Dump dianggap gagal
@@ -190,7 +192,7 @@ backup_database() {
         echo "password=\"$(baca_env DB_PASSWORD | sed 's/\\/\\\\/g; s/"/\\"/g')\""
     } > "$OPSI_DB" || return 1
 
-    BACKUP_FILE="$BACKUP_DIR/simas-$(date +%Y%m%d-%H%M%S).sql.gz"
+    BACKUP_FILE="$BACKUP_DIR/simas-$(date -u +%Y%m%d-%H%M%S)-UTC.sql.gz"
     mentah="${BACKUP_FILE%.gz}"
 
     (umask 077 && "$dump" --defaults-extra-file="$OPSI_DB" --single-transaction --quick --routines --triggers --no-tablespaces "$nama_db" > "$mentah")
@@ -236,7 +238,7 @@ run "Mode pemeliharaan" "$PHP_BIN" artisan down
 MAINTENANCE_ON=1
 
 echo "==> Backup database"
-echo "    dump database dari .env ke $BACKUP_DIR/simas-<tanggal>-<jam>.sql.gz (kredensial tidak dicetak)"
+echo "    dump database dari .env ke $BACKUP_DIR/simas-<tanggal>-<jam>-UTC.sql.gz (kredensial tidak dicetak)"
 echo "    hapus simas-*.sql.gz lebih dari $BACKUP_HARI hari di folder itu"
 
 if [ "$DRY_RUN" -eq 0 ]; then

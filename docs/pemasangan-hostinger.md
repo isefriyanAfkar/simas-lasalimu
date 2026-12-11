@@ -399,7 +399,12 @@ Skrip ini menjalankan berurutan: `down`, backup database,
 
 - Skrip menolak jalan kalau folder saat ini tidak berisi file `artisan`.
 - **Backup database.** Sesudah `down` dan sebelum `git pull`, database dari
-  `.env` di-dump ke `~/backup-simas/simas-<tanggal>-<jam>.sql.gz`.
+  `.env` di-dump ke `~/backup-simas/simas-<tanggal>-<jam>-UTC.sql.gz`.
+  - Tanggal dan jam di nama file selalu UTC, ditandai `-UTC`. Contohnya,
+    pembaruan pukul 22.08 WITA menghasilkan `simas-20261210-140803-UTC.sql.gz`
+    (WIB = UTC+7, WITA = UTC+8, WIT = UTC+9). Skrip tidak memakai zona waktu
+    sekolah karena zona itu disimpan di database (Pengaturan Sekolah), dan
+    `APP_TIMEZONE` di `.env` hanya cadangan yang bisa berbeda.
   - Folder lain bisa dipilih dengan `BACKUP_DIR=<folder>`, asal di luar
     folder aplikasi dan di luar `public_html`. Kalau tidak, skrip menolak.
   - Kredensial dibaca dari `.env` dan tidak pernah dicetak, tidak muncul
@@ -409,7 +414,8 @@ Skrip ini menjalankan berurutan: `down`, backup database,
   - Skrip berhenti kalau dump gagal, hasilnya kosong, atau hasilnya tidak
     diakhiri penanda `Dump completed`.
   - Sesudah backup berhasil, backup buatan skrip (`simas-*.sql.gz`) yang
-    lebih dari 14 hari dihapus, hanya di folder backup itu.
+    lebih dari 14 hari dihapus, hanya di folder backup itu. Backup lama
+    tanpa akhiran `-UTC` ikut dihapus dengan cara yang sama.
 - **Kalau satu langkah gagal**, skrip berhenti dan situs dibiarkan dalam mode
   pemeliharaan. Skrip mencetak nama langkah yang gagal, letak file backup
   (atau bahwa backup belum dibuat), dan perintah untuk menyalakan situs lagi:
@@ -431,7 +437,7 @@ berikut sesuai.
    di antara "Mode pemeliharaan" dan "Ambil kode terbaru", tanpa
    kredensial apa pun.
 2. **Pembaruan biasa.** Jalankan perintah pembaruan di atas. Keluaran
-   menyebut `Backup: /home/<pengguna>/backup-simas/simas-<tanggal>-<jam>.sql.gz
+   menyebut `Backup: /home/<pengguna>/backup-simas/simas-<tanggal>-<jam>-UTC.sql.gz
    (<ukuran>)`. Lalu periksa:
 
    ```bash
@@ -443,6 +449,8 @@ berikut sesuai.
 
    Hasil yang diharapkan:
    - file bermode `-rw-------`;
+   - jam di nama file baru sama dengan `date -u +%H%M` saat pembaruan
+     (jam WITA dikurangi 8), diakhiri `-UTC`;
    - `utuh`;
    - baris terakhir `-- Dump completed on …`;
    - riwayat perintah tidak memuat kata sandi database.
