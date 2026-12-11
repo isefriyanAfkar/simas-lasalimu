@@ -376,8 +376,8 @@ class PresensiGerbangService
      * dikirim tetap nilainya. Hasil berstatus hadir wajib punya jam masuk.
      * Jam masuk baru untuk tanggal hari ini tidak boleh lebih lambat dari jam
      * sekolah saat dicatat. Selama jam masuk tetap sama (juga kalau dikirim
-     * tanpa detiknya), menit terlambat tetap seperti dihitung dulu; jam masuk baru
-     * dihitung terhadap batas masuk tanggal itu (JadwalPresensi, versi
+     * tanpa detiknya), menit terlambat tetap seperti dihitung dulu; jam masuk
+     * baru dihitung terhadap batas masuk tanggal itu (JadwalPresensi, versi
      * mingguan yang berlaku pada tanggal itu); tanpa jam masuk tidak ada
      * menit terlambat. Jam pulang tidak sebelum jam masuk. Koreksi yang
      * tidak mengubah apa pun ditolak.
