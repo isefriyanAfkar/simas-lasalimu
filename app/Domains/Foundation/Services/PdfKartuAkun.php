@@ -54,6 +54,21 @@ class PdfKartuAkun
      */
     public function buat(array $kartu, KertasKartuAkun $kertas): string
     {
+        return (string) $this->gambar($kartu, $kertas)->output();
+    }
+
+    /**
+     * Menggambar kartu dan mengembalikan dompdf yang sudah dirender, supaya
+     * halamannya bisa dihitung atau PDF-nya diambil lewat buat().
+     * $panggilanBalik dipasang ke dompdf (setCallbacks) untuk memeriksa
+     * posisi elemen selama penggambaran, karena pohon frame dibuang
+     * sesudah render.
+     *
+     * @param  list<KartuAkun>  $kartu
+     * @param  list<array{event: string, f: callable}>  $panggilanBalik
+     */
+    public function gambar(array $kartu, KertasKartuAkun $kertas, array $panggilanBalik = []): Dompdf
+    {
         $folder = storage_path('app/dompdf-font');
 
         $options = new Options;
@@ -65,11 +80,12 @@ class PdfKartuAkun
         $options->setFontCache($folder);
 
         $dompdf = new Dompdf($options);
+        $dompdf->setCallbacks($panggilanBalik);
         $dompdf->setPaper($kertas->ukuran());
         $dompdf->loadHtml($this->html($kartu, $kertas));
         $dompdf->render();
 
-        return (string) $dompdf->output();
+        return $dompdf;
     }
 
     private function qr(string $alamat): string
