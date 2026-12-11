@@ -248,9 +248,10 @@ class PresensiGerbangService
      *
      * Dicatat di log atas nama petugas (event presensi_manual) dan diumumkan
      * dengan PresensiTercatat (manual) sesudah commit. Siswa yang dicatat
-     * sakit atau izin pada tanggal yang jurnalnya sudah ditutup: alpa kelas
-     * dari penutupan ikut berubah, di transaksi yang sama
-     * (PenutupanJurnalService::sesuaikanDenganGerbang). Mengunci catatan
+     * sakit, izin, atau dispensasi pada tanggal yang jurnalnya sudah
+     * ditutup: alpa kelas dari penutupan ikut berubah, di transaksi yang sama
+     * (PenutupanJurnalService::sesuaikanDenganGerbang). PTK: alasan jam
+     * tidak terisi ikut disinkronkan (SinkronAlasanJurnalService). Mengunci catatan
      * orang itu pada tanggal itu, dan baris kehadiran kelas yang berubah.
      *
      * @param  array<string, mixed>  $data  kelompok, orang_id, tanggal, status, jam_masuk, keterangan
@@ -383,11 +384,13 @@ class PresensiGerbangService
      * sumber catatan menjadi koreksi dan diubah_oleh petugas itu. Dicatat di
      * log (event presensi_dikoreksi) dengan nilai lama, nilai baru, dan
      * alasannya, lalu diumumkan dengan PresensiTercatat (koreksi) sesudah
-     * commit. Status siswa yang dikoreksi menjadi sakit atau izin pada
-     * tanggal yang jurnalnya sudah ditutup ikut mengubah alpa kelas dari
-     * penutupan, di transaksi yang sama
-     * (PenutupanJurnalService::sesuaikanDenganGerbang). Mengunci catatan itu
-     * dan baris kehadiran kelas yang berubah.
+     * commit. Status siswa yang dikoreksi menjadi sakit, izin, atau
+     * dispensasi pada tanggal yang jurnalnya sudah ditutup ikut mengubah
+     * alpa kelas dari penutupan, di transaksi yang sama
+     * (PenutupanJurnalService::sesuaikanDenganGerbang). Status atau
+     * keterangan PTK yang berubah ikut menyinkronkan alasan jam tidak
+     * terisi (SinkronAlasanJurnalService). Mengunci catatan itu dan baris
+     * kehadiran kelas yang berubah.
      *
      * @param  array<string, mixed>  $data  status, jam_masuk, jam_pulang, keterangan, alasan
      *
@@ -477,7 +480,7 @@ class PresensiGerbangService
 
             if ($terkunci->siswa_id !== null && array_key_exists('status', $berubah)) {
                 $this->penutupanJurnal->sesuaikanDenganGerbang($petugas, $terkunci->tanggal->toDateString(), (int) $terkunci->siswa_id, $terkunci->status);
-            } elseif ($terkunci->ptk_id !== null && array_key_exists('status', $berubah)) {
+            } elseif ($terkunci->ptk_id !== null && (array_key_exists('status', $berubah) || array_key_exists('keterangan', $berubah))) {
                 $this->sinkronAlasan->sinkronPtk($petugas, (int) $terkunci->ptk_id, $terkunci->tanggal->toDateString(), $terkunci->status, $terkunci->keterangan ?? null);
             }
 

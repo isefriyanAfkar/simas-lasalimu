@@ -262,6 +262,40 @@ class PenutupanJurnalTest extends TestCase
         $this->assertSame(['Andi sakit penutupan', 'Budi izin penutupan', 'Citra alpa penutupan'], $this->kehadiranJam(1));
     }
 
+    public function test_tidak_hadir_yang_dispensasi_di_gerbang_menjadi_dispensasi_dari_penutupan(): void
+    {
+        $this->gerbangStatus($this->andi, StatusPresensi::Dispensasi);
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->andi->id => 'tidak_hadir', $this->citra->id => 'tidak_hadir']);
+
+        $hasil = $this->tutup('2026-12-08 00:10:00');
+
+        $this->assertSame([[1, 0]], array_map(fn (array $hari): array => [$hari['alpa'], $hari['bolos']], $hasil));
+        $this->assertSame(['Andi dispensasi penutupan', 'Budi hadir guru', 'Citra alpa penutupan'], $this->kehadiranJam(1));
+    }
+
+    public function test_gerbang_yang_menjadi_dispensasi_sesudah_penutupan_hanya_mengubah_alpa_dari_penutupan(): void
+    {
+        $this->gerbang($this->andi, '07:30:00');
+        $andi = PresensiHarian::query()->where('siswa_id', $this->andi->id)->sole();
+        $budi = $this->gerbangStatus($this->budi, StatusPresensi::Alpa);
+        $citra = $this->gerbangStatus($this->citra, StatusPresensi::Alpa);
+        $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->andi->id => 'tidak_hadir', $this->budi->id => 'izin', $this->citra->id => 'tidak_hadir']);
+        $this->tutup('2026-12-08 00:10:00');
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 09:00:00', 'Asia/Jakarta'));
+        foreach ([$andi, $budi, $citra] as $rekap) {
+            app(PresensiGerbangService::class)->koreksi($this->operator, $rekap, ['status' => 'dispensasi', 'keterangan' => 'Lomba debat', 'alasan' => 'Surat tugas datang.']);
+        }
+
+        $this->assertSame(['Andi bolos penutupan', 'Budi izin guru', 'Citra dispensasi penutupan'], $this->kehadiranJam(1));
+        $this->assertSame(
+            [['Citra', 'alpa', 'dispensasi']],
+            Activity::query()->where('event', 'kehadiran_kelas_disesuaikan')->orderBy('id')->get()->map(fn (Activity $log): array => [
+                $log->properties['siswa'], $log->attribute_changes['old']['status'], $log->attribute_changes['attributes']['status'],
+            ])->all(),
+        );
+    }
+
     public function test_status_yang_dipilih_guru_tercatat_berasal_dari_guru(): void
     {
         $this->isi($this->hafida, $this->blokContoh($this->hafida, 1), [$this->andi->id => 'sakit', $this->budi->id => 'dispensasi']);

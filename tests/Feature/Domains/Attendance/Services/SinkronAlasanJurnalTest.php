@@ -175,8 +175,7 @@ class SinkronAlasanJurnalTest extends TestCase
             ->where('tanggal', '2026-12-07')
             ->sole();
 
-        // koreksi tidak menerima keterangan — keterangan_alasan berasal dari
-        // catatan presensi yang ada. Hafida tidak punya keterangan.
+        // Koreksi tanpa kunci keterangan: keterangan catatan tetap (kosong).
         $this->travelTo(CarbonImmutable::parse('2026-12-08 08:00:00', 'Asia/Jakarta'));
         app(PresensiGerbangService::class)->koreksi($this->operator, $rekap, [
             'status' => StatusPresensi::Izin->value,
@@ -196,6 +195,35 @@ class SinkronAlasanJurnalTest extends TestCase
     /**
      * Koreksi presensi PTK ke hadir → alasan otomatis dihapus.
      */
+    public function test_penutupan_ptk_dinas_luar_mengisi_alasan_dinas_dengan_keterangan(): void
+    {
+        $this->presensiHarian($this->hafida, StatusPresensi::DinasLuar, 'Pendamping lomba debat, surat 12/SMA/2026');
+
+        $this->tutup('2026-12-08 00:10:00');
+
+        $blok = PertemuanKelas::query()->where('ptk_id', $this->hafida->id)->where('status', StatusPertemuan::TidakTerisi->value)->get();
+        $this->assertNotEmpty($blok);
+        foreach ($blok as $satu) {
+            $this->assertSame([AlasanTidakTerlaksana::Dinas, 'Pendamping lomba debat, surat 12/SMA/2026', AsalAlasanJurnal::PresensiPtk], [$satu->alasan, $satu->keterangan_alasan, $satu->asal_alasan]);
+        }
+    }
+
+    public function test_koreksi_ke_dinas_luar_lalu_keterangan_saja_memperbarui_alasan_otomatis(): void
+    {
+        $this->presensiHarian($this->hafida, StatusPresensi::Sakit);
+        $this->tutup('2026-12-08 00:10:00');
+        $rekap = PresensiHarian::query()->where('ptk_id', $this->hafida->id)->where('tanggal', '2026-12-07')->sole();
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 08:00:00', 'Asia/Jakarta'));
+
+        app(PresensiGerbangService::class)->koreksi($this->operator, $rekap, ['status' => StatusPresensi::DinasLuar->value, 'keterangan' => 'Pendamping lomba', 'alasan' => 'Surat tugas datang']);
+        $blok = PertemuanKelas::query()->where('ptk_id', $this->hafida->id)->where('status', StatusPertemuan::TidakTerisi->value)->first();
+        $this->assertSame([AlasanTidakTerlaksana::Dinas, 'Pendamping lomba'], [$blok->alasan, $blok->keterangan_alasan]);
+
+        app(PresensiGerbangService::class)->koreksi($this->operator->fresh(), $rekap->fresh(), ['status' => StatusPresensi::DinasLuar->value, 'keterangan' => 'Pendamping lomba, surat 12/SMA/2026', 'alasan' => 'Nomor surat menyusul']);
+        $blok->refresh();
+        $this->assertSame([AlasanTidakTerlaksana::Dinas, 'Pendamping lomba, surat 12/SMA/2026', AsalAlasanJurnal::PresensiPtk], [$blok->alasan, $blok->keterangan_alasan, $blok->asal_alasan]);
+    }
+
     public function test_koreksi_presensi_ptk_ke_hadir_menghapus_alasan_otomatis(): void
     {
         $this->presensiHarian($this->hafida, StatusPresensi::Sakit);

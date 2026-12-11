@@ -16,7 +16,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * Sinkron satu arah: presensi harian PTK → alasan blok tidak terisi.
  *
- * Hanya status Sakit dan Izin yang memicu alasan otomatis. Alasan yang
+ * Hanya status Sakit (alasan sakit), Izin (alasan lainnya), dan Dinas Luar
+ * (alasan dinas) yang memicu alasan otomatis; keterangan presensi izin dan
+ * dinas luar ikut menjadi keterangan alasan. Alasan yang
  * diisi manual (asal_alasan = null dengan alasan != null) tidak pernah
  * ditimpa. Sinkron hanya berlaku selama semester tanggal itu belum berakhir.
  *
@@ -90,6 +92,7 @@ class SinkronAlasanJurnalService
         return match ($status) {
             StatusPresensi::Sakit => ['alasan' => AlasanTidakTerlaksana::Sakit, 'keterangan' => null],
             StatusPresensi::Izin => ['alasan' => AlasanTidakTerlaksana::Lainnya, 'keterangan' => $keterangan ?: null],
+            StatusPresensi::DinasLuar => ['alasan' => AlasanTidakTerlaksana::Dinas, 'keterangan' => $keterangan ?: null],
             default => null,
         };
     }

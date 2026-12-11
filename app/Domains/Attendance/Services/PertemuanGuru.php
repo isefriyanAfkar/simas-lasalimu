@@ -589,7 +589,7 @@ class PertemuanGuru
      *   tanpa penanda). Anggota kelompok tanpa rombel di tahun ajaran itu
      *   dilewati.
      * Penanda dibaca dari presensi gerbang pada tanggal blok
-     * (PresensiGerbang::statusSiswaPada): sakit atau izin; belum masuk
+     * (PresensiGerbang::statusSiswaPada): sakit, izin, atau dispensasi; belum masuk
      * gerbang kalau tidak ada catatan atau catatannya alpa; tanpa penanda
      * kalau hadir atau bolos (sudah sempat masuk).
      *
@@ -670,6 +670,7 @@ class PertemuanGuru
         return match ($gerbang['status'] ?? null) {
             StatusPresensi::Sakit => PenandaKehadiran::Sakit,
             StatusPresensi::Izin => PenandaKehadiran::Izin,
+            StatusPresensi::Dispensasi => PenandaKehadiran::Dispensasi,
             StatusPresensi::Hadir, StatusPresensi::Bolos => null,
             default => $adaGerbang ? PenandaKehadiran::BelumMasukGerbang : null,
         };

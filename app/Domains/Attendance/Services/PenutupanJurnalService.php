@@ -60,12 +60,14 @@ use Throwable;
  *   tidak memakai aturan ini; ketidakcocokannya dengan blok terakhir
  *   diperingatkan lewat KecocokanHariSekolah;
  * - kehadiran "tidak hadir" semua jurnal tanggal itu ditetapkan menjadi
- *   sakit, izin, bolos, atau alpa menurut gerbang (tetapkanAlpaBolos);
+ *   sakit, izin, dispensasi, bolos, atau alpa menurut gerbang
+ *   (tetapkanAlpaBolos);
  * - jumlah alpa dan bolosnya disimpan di baris penutupan.
  *
- * Sesudah tanggal itu ditutup, gerbang yang menjadi sakit atau izin
- * (surat datang kemudian) mengubah alpa dari penutupan menjadi sakit atau
- * izin juga (sesuaikanDenganGerbang, dipanggil PresensiGerbangService).
+ * Sesudah tanggal itu ditutup, gerbang yang menjadi sakit, izin, atau
+ * dispensasi (surat datang kemudian) mengubah alpa dari penutupan menjadi
+ * status yang sama (sesuaikanDenganGerbang, dipanggil
+ * PresensiGerbangService).
  *
  * Jadwal dan presensi gerbang dibaca tanpa kunci; baris kehadiran_kelas
  * yang diubah dikunci. Daftar jurnal tanggal itu dibaca dengan kunci
@@ -154,7 +156,7 @@ class PenutupanJurnalService
     /**
      * Kehadiran "tidak hadir" pada jurnal-jurnal ini ditetapkan menurut
      * status gerbang siswa itu (PresensiGerbang::statusSiswaPada):
-     * - sakit atau izin di gerbang menjadi sakit atau izin;
+     * - sakit, izin, atau dispensasi di gerbang menjadi status yang sama;
      * - bolos kalau siswa itu tercatat masuk gerbang (hadir atau bolos)
      *   sebelum blok jurnalnya berakhir, atau tercatat masuk tanpa jam masuk
      *   (catatan lama);
@@ -196,6 +198,7 @@ class PenutupanJurnalService
             $status = match (true) {
                 $masuk !== null && $masuk['status'] === StatusPresensi::Sakit => StatusKehadiranKelas::Sakit,
                 $masuk !== null && $masuk['status'] === StatusPresensi::Izin => StatusKehadiranKelas::Izin,
+                $masuk !== null && $masuk['status'] === StatusPresensi::Dispensasi => StatusKehadiranKelas::Dispensasi,
                 $adaGerbang
                     && $masuk !== null
                     && in_array($masuk['status'], [StatusPresensi::Hadir, StatusPresensi::Bolos], true)
@@ -213,12 +216,13 @@ class PenutupanJurnalService
     }
 
     /**
-     * Status gerbang seorang siswa pada $tanggal baru saja menjadi sakit
-     * atau izin (presensi manual atau koreksi di PresensiGerbangService,
-     * dipanggil di dalam transaksinya). Kalau tanggal itu sudah ditutup,
-     * kehadiran kelas siswa itu yang berstatus alpa dari penutupan
-     * (asal_status penutupan, atau kosong pada baris lama, karena alpa
-     * selalu dari penutupan) ikut menjadi sakit atau izin. Status yang
+     * Status gerbang seorang siswa pada $tanggal baru saja menjadi sakit,
+     * izin, atau dispensasi (presensi manual atau koreksi di
+     * PresensiGerbangService, dipanggil di dalam transaksinya). Kalau
+     * tanggal itu sudah ditutup, kehadiran kelas siswa itu yang berstatus
+     * alpa dari penutupan (asal_status penutupan, atau kosong pada baris
+     * lama, karena alpa selalu dari penutupan) ikut menjadi status yang
+     * sama. Status yang
      * dipilih guru dan bolos tidak disentuh. Hanya selama semester jurnal
      * itu belum berakhir menurut WaktuSekolah. Setiap baris yang berubah
      * dicatat di log aktivitas atas nama $pelaku. Status gerbang lain tidak
@@ -235,6 +239,7 @@ class PenutupanJurnalService
         $status = match ($statusGerbang) {
             StatusPresensi::Sakit => StatusKehadiranKelas::Sakit,
             StatusPresensi::Izin => StatusKehadiranKelas::Izin,
+            StatusPresensi::Dispensasi => StatusKehadiranKelas::Dispensasi,
             default => null,
         };
 

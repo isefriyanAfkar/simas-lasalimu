@@ -252,6 +252,21 @@ class JurnalMengajarServiceTest extends TestCase
         ], $this->kehadiran($jurnal));
     }
 
+    public function test_siswa_dispensasi_di_gerbang_ditandai_dispensasi_bukan_belum_masuk(): void
+    {
+        PresensiHarian::query()->delete();
+        $this->presensiHarian($this->andi, StatusPresensi::Dispensasi, null);
+
+        $this->assertSame(
+            ['Andi', 'X-A', 'dispensasi', 'dispensasi', 'Dispensasi di presensi harian'],
+            array_map(fn (PesertaPertemuan $peserta): array => [$peserta->siswa->user->name, $peserta->rombel->nama, $peserta->status->value, $peserta->penanda?->value, $peserta->penanda?->keterangan()], app(PertemuanGuru::class)->peserta($this->blokContoh($this->hafida, 1)))[0],
+        );
+
+        $jurnal = $this->isi($this->hafida, 1);
+
+        $this->assertSame(['Andi', 'X-A', 'dispensasi', 'dispensasi'], $this->kehadiran($jurnal)[0]);
+    }
+
     public function test_status_tersimpan_menang_atas_status_awal(): void
     {
         PresensiHarian::query()->where('siswa_id', $this->andi->id)->update(['status' => StatusPresensi::Sakit->value, 'jam_masuk' => null]);
