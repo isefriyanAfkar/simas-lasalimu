@@ -9,6 +9,7 @@ use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
@@ -37,23 +38,38 @@ use Spatie\Activitylog\Support\CauserResolver;
  * - kode unik di antara kartu aktif; pesannya menyebut pemegangnya. Kode
  *   kartu yang sudah nonaktif boleh dipakai lagi;
  * - kartu tidak pernah dihapus. nonaktifkan() menyimpannya dengan alasan
- *   (hilang, rusak, lainnya) dan keterangan opsional; ganti() melakukan itu
- *   dan memberi pemegang yang sama kartu baru sejenis, dalam satu transaksi,
- *   sehingga penggantian yang gagal membiarkan kartu lama tetap aktif;
- * - kartu yang sudah nonaktif tidak dinonaktifkan atau diganti lagi.
+ *   manual (hilang, rusak, lainnya; alasan otomatis ditolak) dan keterangan
+ *   opsional; ganti() melakukan itu dan memberi pemegang yang sama kartu baru
+ *   sejenis, dalam satu transaksi, sehingga penggantian yang gagal membiarkan
+ *   kartu lama tetap aktif;
+ * - lepasKartuAktif() menonaktifkan semua kartu aktif satu orang yang
+ *   statusnya berubah menjadi keluar (dipanggil lewat PelepasanKartuPresensi
+ *   dari SiswaService dan PtkService), dengan alasan otomatis, di jam sekolah
+ *   (WaktuSekolah) saat status diubah;
+ * - kartu yang sudah nonaktif tidak dinonaktifkan, diganti, atau dilepas
+ *   lagi.
  *
  * Kunci: hanya baris kartu_presensi (kartu aktif sejenis milik orang itu,
- * kartu aktif berkode itu, atau kartu yang diubah). Baris pemegang dibaca tanpa kunci dan kunci identitas tidak
+ * kartu aktif berkode itu, kartu yang diubah, atau semua kartu aktif orang
+ * yang dilepas). Baris pemegang dibaca tanpa kunci dan kunci identitas tidak
  * pernah diambil (KunciIdentitas), sehingga penulisan kartu tidak menunggu
  * impor atau perubahan data siswa. KeunikanDatabase mengubah pelanggaran
  * indeks unik yang masih lolos menjadi galat isian.
  *
- * Pembuatan kartu dicatat oleh trait model; penonaktifan dan penggantian
- * dicatat eksplisit (log "presensi") dalam transaksi yang sama.
+ * Urutan kunci pelepasan: lepasKartuAktif() berjalan di dalam transaksi
+ * ubahStatus, yang sudah mengambil kunci identitas dan kunci baris siswa
+ * atau PTK. Baris kartu dikunci sesudahnya, dan sesudah itu tidak ada kunci
+ * lain yang diambil. Penulisan kartu lain tidak pernah mengunci baris
+ * siswa atau PTK, jadi urutannya tidak pernah terbalik.
+ *
+ * Pembuatan kartu dicatat oleh trait model; penonaktifan, penggantian, dan
+ * pelepasan dicatat eksplisit (log "presensi") dalam transaksi yang sama.
  */
 class KartuPresensiService
 {
     private const int ATTEMPTS = 3;
+
+    public function __construct(private WaktuSekolah $waktuSekolah) {}
 
     /**
      * @var array<string, array{string, string}>
@@ -139,6 +155,42 @@ class KartuPresensiService
 
             return $baru;
         }, self::ATTEMPTS));
+    }
+
+    /**
+     * Menonaktifkan semua kartu aktif satu siswa atau PTK (RFID dan QR) dengan
+     * alasan otomatis, dan mencatat setiap kartu di log "presensi" (event
+     * kartu_dilepas) atas nama $pelaku. Kartu yang sudah nonaktif tidak
+     * disentuh. Harus dipanggil dari dalam transaksi ubahStatus orang itu,
+     * sesudah baris orangnya terkunci; baris kartunya dikunci di sini.
+     *
+     * @return int jumlah kartu yang dilepas
+     */
+    public function lepasKartuAktif(User $pelaku, KelompokPresensi $kelompok, int $pemegangId, AlasanNonaktifKartu $alasan, string $keterangan): int
+    {
+        return DB::transaction(function () use ($pelaku, $kelompok, $pemegangId, $alasan, $keterangan): int {
+            $kartuAktif = KartuPresensi::query()
+                ->where($kelompok === KelompokPresensi::Siswa ? 'siswa_id' : 'ptk_id', $pemegangId)
+                ->whereNull('dinonaktifkan_pada')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->load(['siswa.user', 'ptk.user']);
+
+            foreach ($kartuAktif as $kartu) {
+                $this->tutup($kartu, ['alasan_nonaktif' => $alasan, 'keterangan_nonaktif' => $keterangan]);
+
+                activity('presensi')
+                    ->causedBy($pelaku)
+                    ->performedOn($kartu)
+                    ->event(AksiPresensi::KartuDilepas->value)
+                    ->withChanges(['attributes' => ['alasan_nonaktif' => $alasan->value, 'keterangan_nonaktif' => $keterangan]])
+                    ->withProperties(['label' => $kartu->labelLog()])
+                    ->log(AksiPresensi::KartuDilepas->label());
+            }
+
+            return $kartuAktif->count();
+        });
     }
 
     /**
@@ -268,7 +320,7 @@ class KartuPresensiService
      */
     private function tutup(KartuPresensi $kartu, array $alasan): void
     {
-        $kartu->update(['dinonaktifkan_pada' => now(), ...$alasan]);
+        $kartu->update(['dinonaktifkan_pada' => $this->waktuSekolah->sekarang(), ...$alasan]);
     }
 
     /**
@@ -363,7 +415,7 @@ class KartuPresensiService
 
         /** @var array{alasan: string, keterangan?: string|null} $valid */
         $valid = Validator::make($data, [
-            'alasan' => ['required', 'string', Rule::enum(AlasanNonaktifKartu::class)],
+            'alasan' => ['required', 'string', Rule::enum(AlasanNonaktifKartu::class)->only(AlasanNonaktifKartu::manual())],
             'keterangan' => ['nullable', 'string', 'max:255'],
         ], [], ['alasan' => 'alasan', 'keterangan' => 'keterangan'])->validate();
 

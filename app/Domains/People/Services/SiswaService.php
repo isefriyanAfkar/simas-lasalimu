@@ -24,37 +24,40 @@ use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Support\CauserResolver;
 
 /**
- * The only place that writes students. One form holds the account, the
- * biodata and the student fields; create() and update() save them in one
- * transaction and report the errors of all of them at once.
+ * Satu-satunya tempat yang menulis data siswa. Satu form memuat akun,
+ * biodata, dan isian siswa; create() dan update() menyimpan ketiganya dalam
+ * satu transaksi dan melaporkan galat ketiganya sekaligus.
  *
- * Account and biodata follow UserService (validasiAkunSiswa,
- * simpanAkunSiswa): the same name, email and biodata rules, NIK protection
- * included, with jenis_kelamin required.
- * - every student gets a new account in the same transaction: active, with
- *   only the siswa role (no admin panel access) and a random password that
- *   is never shown
- * - the username is always the NIS; a username in $data is ignored, and
- *   changing the NIS changes the username. A NIS that is the username of
- *   another account is rejected on the nis field
+ * Akun dan biodata mengikuti UserService (validasiAkunSiswa,
+ * simpanAkunSiswa): aturan nama, email, dan biodata yang sama, termasuk
+ * perlindungan NIK, dengan jenis_kelamin wajib.
+ * - setiap siswa mendapat akun baru dalam transaksi yang sama: aktif, hanya
+ *   dengan peran siswa (tanpa akses panel admin) dan kata sandi acak yang
+ *   tidak pernah ditampilkan
+ * - username selalu NIS; username di $data diabaikan, dan mengubah NIS
+ *   mengubah username. NIS yang sama dengan username akun lain ditolak pada
+ *   isian nis
  *
- * Student fields:
- * - nis is required, 4 to 20 digits, unique
- * - nisn is 10 digits, unique when filled
- * - "sudah dipakai" names the holder
- * - tanggal_masuk is a Y-m-d date, not after today, or empty
- * - asal_sekolah is at most 150 characters, inner whitespace collapsed
+ * Isian siswa:
+ * - nis wajib, 4 sampai 20 digit, unik
+ * - nisn 10 digit, unik kalau diisi
+ * - pesan "sudah dipakai" menyebut pemiliknya
+ * - tanggal_masuk berformat Y-m-d, tidak sesudah hari ini, atau kosong
+ * - asal_sekolah paling banyak 150 karakter, spasi di dalamnya dirapatkan
  *
- * Status: a new student is aktif; create() and update() never change the
- * status. ubahStatus() moves aktif to lulus, mutasi_keluar or keluar with a
- * date (not after today) and a note, and deactivates the account.
- * aktifkanKembali() clears them and reactivates the account only when it is
- * still inactive because of that status change; it refuses while a rombel
- * the student is placed in (active or later school year) is full. Both are logged explicitly
- * (log "kesiswaan"). Students are never deleted.
+ * Status: siswa baru berstatus aktif; create() dan update() tidak pernah
+ * mengubah status. ubahStatus() memindah aktif ke lulus, mutasi_keluar, atau
+ * keluar dengan tanggal (tidak sesudah hari ini) dan keterangan, menonaktifkan
+ * akunnya, dan melepas semua kartu presensi aktifnya lewat kontrak
+ * PelepasanKartu (diisi Attendance) di transaksi yang sama.
+ * aktifkanKembali() menghapus status keluar dan mengaktifkan akun lagi hanya
+ * kalau akun itu masih nonaktif karena perubahan status tadi; kartu yang
+ * sudah dilepas tidak dipulihkan, dan aktifkanKembali() menolak selama rombel
+ * tempat siswa ditempatkan (tahun ajaran aktif atau berikutnya) penuh.
+ * Keduanya dicatat eksplisit (log "kesiswaan"). Siswa tidak pernah dihapus.
  *
- * An actor may change a student only when UserService::canManage allows
- * managing its account.
+ * Pelaku hanya boleh mengubah siswa kalau UserService::canManage
+ * membolehkannya mengelola akun siswa itu.
  */
 class SiswaService
 {
@@ -84,6 +87,7 @@ class SiswaService
         private PenempatanRombelService $penempatanRombel,
         private KelompokMapelPilihanService $kelompokMapelPilihan,
         private WaktuSekolah $waktuSekolah,
+        private PelepasanKartu $pelepasanKartu,
     ) {}
 
     /**
@@ -132,7 +136,11 @@ class SiswaService
     }
 
     /**
-     * Leave with lulus, mutasi_keluar or keluar.
+     * Siswa keluar dengan status lulus, mutasi_keluar, atau keluar. Di dalam
+     * satu transaksi: kunci identitas siswa, lalu baris siswa, status dan
+     * akun diubah, lalu semua kartu presensi aktifnya dilepas (baris kartu
+     * dikunci paling akhir, sesudah baris siswa). Galat validasi atau
+     * pembatalan transaksi membatalkan semuanya, termasuk pelepasan kartu.
      *
      * @param  array{status?: mixed, tanggal_keluar?: mixed, keterangan_keluar?: mixed}  $data
      *
@@ -167,12 +175,16 @@ class SiswaService
                 'keterangan_keluar' => 'keterangan',
             ])->validate();
 
+            $statusBaru = StatusSiswa::from($validated['status']);
+
             $terkunci->update([
-                'status' => StatusSiswa::from($validated['status']),
+                'status' => $statusBaru,
                 'tanggal_keluar' => $validated['tanggal_keluar'],
                 'keterangan_keluar' => $validated['keterangan_keluar'],
                 'log_penonaktifan_akun_id' => $this->userService->nonaktifkanKarenaStatusKeluar($pelaku, $terkunci->user),
             ]);
+
+            $this->pelepasanKartu->lepasKartuSiswa($pelaku, $terkunci, $statusBaru);
 
             $this->log(AksiKesiswaan::SiswaStatusDiubah, $pelaku, $terkunci, [
                 'attributes' => [

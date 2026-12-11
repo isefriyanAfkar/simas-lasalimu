@@ -6,6 +6,7 @@ use App\Domains\Academic\Services\HariLiburPelajaran;
 use App\Domains\Attendance\Policies\RekapPresensiKelasPolicy;
 use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
 use App\Domains\Attendance\Services\KecocokanHariPelajaranGerbang;
+use App\Domains\Attendance\Services\PelepasanKartuPresensi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Policies\ActivityPolicy;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
@@ -14,6 +15,7 @@ use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Services\UserService;
 use App\Domains\People\Services\KepalaSekolahDariPtk;
+use App\Domains\People\Services\PelepasanKartu;
 use App\Filament\Support\GalatKonkurensi;
 use App\Filament\Support\GalatTanpaField;
 use App\Filament\Support\PesanPilihan;
@@ -38,6 +40,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(HariLiburPelajaran::class, HariLiburUntukPelajaran::class);
         $this->app->bind(CalonKepalaSekolah::class, KepalaSekolahDariPtk::class);
         $this->app->bind(KecocokanHariSekolah::class, KecocokanHariPelajaranGerbang::class);
+        $this->app->bind(PelepasanKartu::class, PelepasanKartuPresensi::class);
     }
 
     /**

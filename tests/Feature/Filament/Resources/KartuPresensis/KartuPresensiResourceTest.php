@@ -13,6 +13,7 @@ use App\Filament\Resources\KartuPresensis\Pages\ListKartuPresensis;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -127,6 +128,19 @@ class KartuPresensiResourceTest extends TestCase
         $this->assertFalse($hilang->refresh()->aktif());
         $this->assertFalse($rusak->refresh()->aktif());
         $this->assertSame(1, KartuPresensi::query()->where('kode', '0000000999')->whereNull('dinonaktifkan_pada')->count());
+    }
+
+    public function test_form_nonaktifkan_dan_ganti_hanya_menawarkan_alasan_manual(): void
+    {
+        $this->actingAs($this->petugas);
+        $kartu = KartuPresensi::factory()->create();
+        $manual = ['hilang' => 'Hilang', 'rusak' => 'Rusak', 'lainnya' => 'Lainnya'];
+
+        foreach (['nonaktifkan', 'ganti'] as $aksi) {
+            Livewire::test(ListKartuPresensis::class)
+                ->mountAction(TestAction::make($aksi)->table($kartu))
+                ->assertFormFieldExists('alasan', fn (Select $field): bool => $field->getOptions() === $manual);
+        }
     }
 
     public function test_aksi_ganti_kartu_qr_memperingatkan_stiker_lama_tidak_berlaku(): void

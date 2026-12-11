@@ -55,10 +55,13 @@ use Spatie\Activitylog\Support\CauserResolver;
  *
  * Status: guru/staf baru berstatus aktif; create() dan update() tidak
  * pernah mengubah status. ubahStatus() memindah aktif ke mutasi, pensiun,
- * atau berhenti dengan tanggal (tidak sesudah hari ini) dan keterangan, dan
- * menonaktifkan akunnya kecuali akun itu punya peran panel.
- * aktifkanKembali() menghapus keduanya dan mengaktifkan akun lagi hanya
- * kalau akun itu masih nonaktif karena perubahan status tadi. Keduanya
+ * atau berhenti dengan tanggal (tidak sesudah hari ini) dan keterangan,
+ * menonaktifkan akunnya kecuali akun itu punya peran panel, dan melepas
+ * semua kartu presensi aktifnya lewat kontrak PelepasanKartu (diisi
+ * Attendance) di transaksi yang sama.
+ * aktifkanKembali() menghapus status keluar dan mengaktifkan akun lagi hanya
+ * kalau akun itu masih nonaktif karena perubahan status tadi; kartu yang
+ * sudah dilepas tidak dipulihkan. Keduanya
  * dicatat eksplisit (log "kepegawaian"). Guru/staf tidak pernah dihapus.
  *
  * Pelaku hanya boleh mengubah data atau status guru/staf kalau
@@ -97,6 +100,7 @@ class PtkService
         private UserService $userService,
         private PenugasanMengajarService $penugasanMengajar,
         private WaktuSekolah $waktuSekolah,
+        private PelepasanKartu $pelepasanKartu,
     ) {}
 
     /**
@@ -190,7 +194,11 @@ class PtkService
     }
 
     /**
-     * Leave with mutasi, pensiun or berhenti.
+     * Guru/staf keluar dengan status mutasi, pensiun, atau berhenti. Di dalam
+     * satu transaksi: baris PTK dikunci, status dan akun diubah, lalu semua
+     * kartu presensi aktifnya dilepas (baris kartu dikunci paling akhir,
+     * sesudah baris PTK). Galat validasi atau pembatalan transaksi membatalkan
+     * semuanya, termasuk pelepasan kartu.
      *
      * @param  array{status?: mixed, tanggal_keluar?: mixed, keterangan_keluar?: mixed}  $data
      *
@@ -224,12 +232,16 @@ class PtkService
                 'keterangan_keluar' => 'keterangan',
             ])->validate();
 
+            $statusBaru = StatusPtk::from($validated['status']);
+
             $terkunci->update([
-                'status' => StatusPtk::from($validated['status']),
+                'status' => $statusBaru,
                 'tanggal_keluar' => $validated['tanggal_keluar'],
                 'keterangan_keluar' => $validated['keterangan_keluar'],
                 'log_penonaktifan_akun_id' => $this->userService->nonaktifkanKarenaStatusKeluar($pelaku, $terkunci->user),
             ]);
+
+            $this->pelepasanKartu->lepasKartuPtk($pelaku, $terkunci, $statusBaru);
 
             $this->log(AksiKepegawaian::PtkStatusDiubah, $pelaku, $terkunci, [
                 'attributes' => [

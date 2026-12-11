@@ -398,6 +398,24 @@ class KartuPresensiServiceTest extends TestCase
         $this->assertTrue($kartu->refresh()->aktif());
     }
 
+    public function test_alasan_otomatis_dari_status_orang_ditolak_pada_nonaktifkan_dan_ganti_manual(): void
+    {
+        $kartu = $this->service()->tambah($this->petugas, ['kelompok' => 'siswa', 'pemegang_id' => Siswa::factory()->create()->id, 'jenis' => 'qr']);
+
+        foreach (['lulus', 'mutasi_keluar', 'keluar', 'mutasi', 'pensiun', 'berhenti'] as $alasan) {
+            foreach ([fn () => $this->service()->nonaktifkan($this->petugas, $kartu, ['alasan' => $alasan]), fn () => $this->service()->ganti($this->petugas, $kartu, ['alasan' => $alasan])] as $operasi) {
+                try {
+                    $operasi();
+                    $this->fail("Alasan otomatis {$alasan} diterima.");
+                } catch (ValidationException $exception) {
+                    $this->assertSame(['alasan'], array_keys($exception->errors()));
+                }
+            }
+        }
+
+        $this->assertTrue($kartu->refresh()->aktif());
+    }
+
     public function test_replacing_an_rfid_card_deactivates_the_old_one_and_gives_the_holder_a_new_one(): void
     {
         $siswa = Siswa::factory()->create();

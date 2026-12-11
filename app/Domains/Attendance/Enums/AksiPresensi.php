@@ -3,14 +3,15 @@
 namespace App\Domains\Attendance\Enums;
 
 /**
- * Attendance actions recorded explicitly in the activity log (`event`
- * column, log "presensi").
+ * Aksi presensi yang dicatat eksplisit di log aktivitas (kolom `event`, log
+ * "presensi").
  */
 enum AksiPresensi: string
 {
     case PengaturanDiubah = 'pengaturan_presensi_diubah';
     case KartuDinonaktifkan = 'kartu_dinonaktifkan';
     case KartuDiganti = 'kartu_diganti';
+    case KartuDilepas = 'kartu_dilepas';
     case HariWajibPtkDiubah = 'hari_wajib_ptk_diubah';
     case PresensiManual = 'presensi_manual';
     case PresensiDikoreksi = 'presensi_dikoreksi';
@@ -31,6 +32,7 @@ enum AksiPresensi: string
             self::PengaturanDiubah => 'Pengaturan presensi diubah',
             self::KartuDinonaktifkan => 'Kartu presensi dinonaktifkan',
             self::KartuDiganti => 'Kartu presensi diganti',
+            self::KartuDilepas => 'Kartu presensi dilepas',
             self::HariWajibPtkDiubah => 'Hari wajib presensi diubah',
             self::PresensiManual => 'Presensi dicatat manual',
             self::PresensiDikoreksi => 'Presensi dikoreksi',
