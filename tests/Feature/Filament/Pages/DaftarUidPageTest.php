@@ -451,6 +451,153 @@ class DaftarUidPageTest extends TestCase
         $this->assertSame($lain->id, KartuPresensi::query()->where('kode', '0000000555')->sole()->ptk_id);
     }
 
+    public function test_bacaan_ditolak_sesudah_tersimpan_menghapus_pesan_berhasil_lama(): void
+    {
+        $ani = $this->siswa('Ani', '2026000010');
+        $this->siswa('Budi Pratama', '2026000011');
+        $citra = $this->siswa('Citra', '2026000012');
+        $this->kartu($citra, '0000000111');
+
+        $this->actingAs($this->operator);
+
+        Livewire::test(DaftarUid::class)
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pilihPemegang', $ani->id)
+            ->set('bacaan', '5544332211')
+            ->call('kirimBacaan')
+            ->assertSee('UID 5544332211 tersimpan untuk Ani.')
+            ->set('bacaan', '0000000111')
+            ->call('kirimBacaan')
+            ->assertHasErrors(['bacaan'])
+            ->assertSet('pesanBerhasil', null)
+            ->assertSee('UID ini sudah dipakai Citra')
+            ->assertDontSee('tersimpan untuk Ani');
+    }
+
+    public function test_bacaan_baru_yang_butuh_konfirmasi_menghapus_pesan_berhasil_lama(): void
+    {
+        $ani = $this->siswa('Ani', '2026000010');
+        $this->siswa('Budi', '2026000011');
+        $alumni = $this->siswa('Citra Lestari', status: StatusSiswa::Lulus);
+        $this->kartu($alumni, '0000000333');
+
+        $this->actingAs($this->operator);
+
+        Livewire::test(DaftarUid::class)
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pilihPemegang', $ani->id)
+            ->set('bacaan', '5544332211')
+            ->call('kirimBacaan')
+            ->assertSee('UID 5544332211 tersimpan untuk Ani.')
+            ->set('bacaan', '0000000333')
+            ->call('kirimBacaan')
+            ->assertSet('pesanBerhasil', null)
+            ->assertSee('Pindahkan')
+            ->assertDontSee('tersimpan untuk Ani');
+    }
+
+    public function test_konfirmasi_basi_tidak_menyisakan_pesan_berhasil_lama(): void
+    {
+        $ani = $this->siswa('Ani', '2026000010');
+        $this->siswa('Budi', '2026000011');
+        $alumni = $this->siswa('Citra Lestari', status: StatusSiswa::Lulus);
+        $kartuAlumni = $this->kartu($alumni, '0000000333');
+
+        $this->actingAs($this->operator);
+
+        $halaman = Livewire::test(DaftarUid::class)
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pilihPemegang', $ani->id)
+            ->set('bacaan', '5544332211')
+            ->call('kirimBacaan')
+            ->assertSee('UID 5544332211 tersimpan untuk Ani.')
+            ->set('bacaan', '0000000333')
+            ->call('kirimBacaan')
+            ->assertSee('Pindahkan');
+
+        $this->service()->nonaktifkan($this->operator, $kartuAlumni, ['alasan' => 'hilang']);
+
+        $halaman
+            ->call('konfirmasi')
+            ->assertHasErrors(['bacaan'])
+            ->assertSet('pesanBerhasil', null)
+            ->assertDontSee('tersimpan untuk Ani');
+    }
+
+    public function test_batal_menghapus_pesan_berhasil_lama(): void
+    {
+        $ani = $this->siswa('Ani', '2026000010');
+        $this->siswa('Budi', '2026000011');
+
+        $this->actingAs($this->operator);
+
+        Livewire::test(DaftarUid::class)
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pilihPemegang', $ani->id)
+            ->set('bacaan', '5544332211')
+            ->call('kirimBacaan')
+            ->assertSee('UID 5544332211 tersimpan untuk Ani.')
+            ->call('batal')
+            ->assertSet('pesanBerhasil', null)
+            ->assertDontSee('tersimpan untuk Ani');
+    }
+
+    public function test_ganti_siswa_rombel_dan_mode_menghapus_pesan_berhasil_lama(): void
+    {
+        $ani = $this->siswa('Ani', '2026000010');
+        $budi = $this->siswa('Budi', '2026000011');
+        $citra = $this->siswa('Citra', '2026000012');
+
+        $this->actingAs($this->operator);
+
+        $halaman = Livewire::test(DaftarUid::class)
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pilihPemegang', $ani->id)
+            ->set('bacaan', '5544332211')
+            ->call('kirimBacaan')
+            ->assertSee('UID 5544332211 tersimpan untuk Ani.')
+            ->call('pilihPemegang', $budi->id)
+            ->assertSet('pesanBerhasil', null)
+            ->assertDontSee('tersimpan untuk Ani');
+
+        $halaman
+            ->set('bacaan', '6655443322')
+            ->call('kirimBacaan')
+            ->assertSee('UID 6655443322 tersimpan untuk Budi.')
+            ->set('rombelId', (string) $this->rombel->id)
+            ->assertSet('pesanBerhasil', null)
+            ->assertDontSee('tersimpan untuk Budi');
+
+        $halaman
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pilihPemegang', $citra->id)
+            ->set('bacaan', '7766554433')
+            ->call('kirimBacaan')
+            ->assertSee('tersimpan untuk Citra.')
+            ->set('mode', 'ptk')
+            ->assertSet('pesanBerhasil', null)
+            ->assertDontSee('tersimpan untuk Citra');
+    }
+
+    public function test_lanjut_ke_siswa_berikutnya_menghapus_pesan_berhasil_lama(): void
+    {
+        $ani = $this->siswa('Ani', '2026000010');
+        $this->siswa('Budi', '2026000011');
+        $this->siswa('Citra', '2026000012');
+
+        $this->actingAs($this->operator);
+
+        Livewire::test(DaftarUid::class)
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pilihPemegang', $ani->id)
+            ->set('bacaan', '5544332211')
+            ->call('kirimBacaan')
+            ->assertSee('UID 5544332211 tersimpan untuk Ani.')
+            ->call('lanjutKeBerikutnya')
+            ->assertSet('pesanBerhasil', null)
+            ->assertDontSee('tersimpan untuk Ani');
+    }
+
     private function siswa(string $nama, ?string $nis = null, StatusSiswa $status = StatusSiswa::Aktif, ?Rombel $rombel = null, ?string $foto = null): Siswa
     {
         $siswa = Siswa::factory()->create(array_filter(['user_id' => User::factory()->create(['name' => $nama, 'foto' => $foto])->id, 'status' => $status, 'nis' => $nis], fn (mixed $nilai): bool => $nilai !== null));

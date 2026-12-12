@@ -32,7 +32,9 @@ use UnitEnum;
  * (PendaftaranUid::pilihDariQr), bacaan lain dianggap UID untuk yang sedang
  * dipilih (KartuPresensiService::daftarkanUid). Sesudah UID siswa tersimpan,
  * layar pindah ke siswa berikutnya yang belum punya UID; di akhir daftar
- * tampil pesan selesai. Kalau UID butuh konfirmasi (pindahkan dari pemilik
+ * tampil pesan selesai. Pesan berhasil hanya berlaku untuk satu langkah:
+ * setiap bacaan baru, konfirmasi, batal, pindah ke siswa berikutnya, dan
+ * ganti siswa, rombel, atau mode menghapusnya. Kalau UID butuh konfirmasi (pindahkan dari pemilik
  * lama dan atau ganti UID lama), tawarannya tampil dan baru dijalankan lewat
  * konfirmasi dengan KonfirmasiUid dari hasil sebelumnya; penolakan Service
  * (termasuk konfirmasi basi) tampil sebagai galat di kolom bacaan, pemilihan
@@ -156,6 +158,7 @@ class DaftarUid extends Page
         }
 
         $this->tawaran = null;
+        $this->pesanBerhasil = null;
 
         try {
             if ($this->kelompok() === KelompokPresensi::Siswa && KodeKartu::bentukQr($bacaan) !== null) {
@@ -182,6 +185,7 @@ class DaftarUid extends Page
 
         $this->resetErrorBag();
         $this->tawaran = null;
+        $this->pesanBerhasil = null;
 
         try {
             $this->daftarkan($tawaran['bacaan'], new KonfirmasiUid($tawaran['kartuPindahId'], $tawaran['kartuGantiId']));
@@ -196,6 +200,7 @@ class DaftarUid extends Page
     public function batal(): void
     {
         $this->tawaran = null;
+        $this->pesanBerhasil = null;
         $this->bacaan = '';
         $this->resetErrorBag();
         $this->dispatch('fokus-bacaan');
