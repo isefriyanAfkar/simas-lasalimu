@@ -2,13 +2,18 @@
 
 namespace Tests\Feature\Domains\Kesiswaan;
 
+use App\Domains\Academic\Enums\LayananMapel;
+use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\PenempatanRombel;
+use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Models\AturanPoin;
 use App\Domains\Kesiswaan\Services\PoinService;
+use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use Database\Seeders\AturanPoinSeeder;
 use Database\Seeders\PeranDanIzinSeeder;
@@ -58,5 +63,36 @@ trait PoinContoh
     private function service(): PoinService
     {
         return app(PoinService::class);
+    }
+
+    /**
+     * Akun guru biasa: guru aktif tanpa jabatan apa pun.
+     */
+    private function akunGuru(): User
+    {
+        $ptk = Ptk::factory()->create();
+
+        return $ptk->user;
+    }
+
+    /**
+     * Akun guru BK: guru dengan penugasan mapel berlayanan BK di semester aktif.
+     */
+    private function akunGuruBk(): User
+    {
+        $akun = $this->akunGuru();
+        $mapel = MataPelajaran::query()->where('kode', 'BK')->first()
+            ?? MataPelajaran::factory()->create(['kode' => 'BK', 'nama' => 'Bimbingan Konseling', 'layanan' => LayananMapel::Bk]);
+        $rombelBk = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::XI]);
+
+        PenugasanMengajar::factory()->create([
+            'semester_id' => $this->semester->id,
+            'rombel_id' => $rombelBk->id,
+            'mata_pelajaran_id' => $mapel->id,
+            'ptk_id' => $akun->ptk->id,
+            'jp' => 2,
+        ]);
+
+        return $akun;
     }
 }

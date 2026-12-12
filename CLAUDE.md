@@ -252,8 +252,15 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   untuk ditampilkan, tetapi selalu dibaca lewat
   App\Domains\Kesiswaan\Services\PoinSiswa, yang menyaring baris rahasia
   sesuai penonton (hanya BK dan kepala sekolah). Wali kelas hanya untuk
-  rombelnya, dengan total penuh tanpa baris rahasia. Super admin dan
-  operator tidak pernah melihat baris rahasia karena perannya.
+  rombelnya dan hanya untuk tahun ajaran aktif (tahun ajaran lain: tanpa
+  akses), dengan total penuh tanpa baris rahasia. Super admin dan
+  operator tidak pernah melihat baris rahasia karena perannya. Kolom
+  tindak lanjut yang berisi teks bebas BK (hasil, catatan, nomor_surat,
+  alasan_gugur, dan kolom penanganan) hanya dimuat untuk BK dan kepala
+  sekolah; penonton lain hanya mendapat tahap, status, tercapai_pada, dan
+  tanggal_tindakan. Pencatat yang tidak boleh melihat rahasia (Pembina dan
+  lainnya) juga tidak boleh mencatat butir rahasia: PoinService menolaknya
+  dan PilihanAturanPoin::pelanggaranUntuk tidak menampilkannya.
 - Jam pelajaran pada suatu tanggal (jam ke berapa berlangsung pukul
   berapa, dan apakah hari itu ada pelajaran) tidak pernah di-query sendiri
   dari pola_jam, slot_pola_jam, pola_jam_mingguan, periode_khusus, atau

@@ -7,6 +7,7 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\Kesiswaan\Enums\JenisPoin;
 use App\Domains\Kesiswaan\Enums\PemicuPoin;
 use App\Domains\Kesiswaan\Enums\SumberPoin;
@@ -14,6 +15,8 @@ use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Models\AturanPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\Kesiswaan\Models\RingkasanPoin;
+use App\Domains\Kesiswaan\Services\PetugasKesiswaan;
+use App\Domains\Kesiswaan\Services\PoinSiswa;
 use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -40,6 +43,8 @@ class PoinServiceTest extends TestCase
 
     public function test_a_violation_is_saved_with_the_copies_taken_at_that_moment(): void
     {
+        $this->pelaku = $this->akunGuruBk();
+
         $catatan = $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.B.1'), '2026-11-20', '  Ketahuan membawa rokok  ');
 
         $catatan = $catatan->fresh();
@@ -57,6 +62,42 @@ class PoinServiceTest extends TestCase
         $this->assertSame('Ketahuan membawa rokok', $catatan->keterangan);
         $this->assertSame($this->pelaku->id, $catatan->dicatat_oleh);
         $this->assertNull($catatan->dibatalkan_pada);
+    }
+
+    public function test_a_recorder_who_may_not_see_secrets_cannot_record_a_secret_rule(): void
+    {
+        $pembina = $this->akunGuru();
+        $pengaturan = app(PengaturanSekolah::class);
+        $pengaturan->pembina_kesiswaan_ptk_id = $pembina->ptk->id;
+        $pengaturan->save();
+        app()->forgetInstance(PengaturanSekolah::class);
+        app()->forgetInstance(PetugasKesiswaan::class);
+        app()->forgetInstance(PoinSiswa::class);
+
+        foreach (['I.B.1', 'I.C.1', 'I.E.1', 'I.F.1'] as $kode) {
+            $this->assertDitolak('aturan_poin_id', fn () => $this->service()->catatPelanggaran($pembina, $this->siswa, $this->aturan($kode), '2026-11-20', null));
+        }
+        $this->assertDitolak('aturan_poin_id', fn () => $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.B.1'), '2026-11-20', null));
+        $this->assertSame(0, CatatanPoin::query()->count());
+        $this->assertSame(10, $this->service()->catatPelanggaran($pembina, $this->siswa, $this->aturan('I.A.1'), '2026-11-20', null)->poin);
+    }
+
+    public function test_the_bk_teacher_and_the_principal_may_record_a_secret_rule(): void
+    {
+        $kepala = $this->akunGuru();
+        $pengaturan = app(PengaturanSekolah::class);
+        $pengaturan->kepala_sekolah_ptk_id = $kepala->ptk->id;
+        $pengaturan->save();
+        app()->forgetInstance(PengaturanSekolah::class);
+        app()->forgetInstance(PetugasKesiswaan::class);
+        app()->forgetInstance(PoinSiswa::class);
+
+        $olehBk = $this->service()->catatPelanggaran($this->akunGuruBk(), $this->siswa, $this->aturan('I.B.1'), '2026-11-20', null);
+        $olehKepala = $this->service()->catatPelanggaran($kepala, $this->siswa, $this->aturan('I.F.1'), '2026-11-21', null);
+
+        $this->assertTrue($olehBk->rahasia);
+        $this->assertTrue($olehKepala->rahasia);
+        $this->assertSame(2, CatatanPoin::query()->count());
     }
 
     public function test_a_violation_of_a_non_secret_sub_chapter_is_not_secret(): void
@@ -92,7 +133,8 @@ class PoinServiceTest extends TestCase
         $this->assertFalse($pertama->fresh()->rahasia);
         $this->assertSame(10, $this->ringkasan()->total_pelanggaran, 'Ringkasan tidak berubah sampai ada penulisan berikutnya.');
 
-        $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.A.2'), '2026-11-21', null);
+        // Kategori I.A sudah dijadikan rahasia di atas, jadi pencatatnya BK.
+        $this->service()->catatPelanggaran($this->akunGuruBk(), $this->siswa, $this->aturan('I.A.2'), '2026-11-21', null);
 
         $this->assertSame(20, $this->ringkasan()->total_pelanggaran, 'Hitung ulang memakai poin salinan: 10 + 10, bukan 30 + 10.');
     }
@@ -259,6 +301,7 @@ class PoinServiceTest extends TestCase
 
     public function test_cancelling_a_secret_record_is_logged_without_code_description_or_reason(): void
     {
+        $this->pelaku = $this->akunGuruBk();
         $catatan = $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.B.1'), '2026-11-20', 'Keterangan rahasia BK');
 
         $this->service()->batal($this->pelaku, $catatan, 'Alasan rahasia BK');
@@ -388,6 +431,7 @@ class PoinServiceTest extends TestCase
 
     public function test_logging_a_secret_record_has_neither_the_code_nor_the_description_nor_the_notes(): void
     {
+        $this->pelaku = $this->akunGuruBk();
         $catatan = $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.B.1'), '2026-11-20', 'Keterangan rahasia BK');
         $this->service()->catatPrestasi($this->pelaku, $this->siswa, $this->aturan('P.1'), '2026-11-21', 'Hafal surah');
 

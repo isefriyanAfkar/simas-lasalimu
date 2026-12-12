@@ -45,9 +45,14 @@ use Illuminate\Support\Collection;
  *   (bolehMelihat).
  * - Guru biasa dan semua akun lain: tidak boleh melihat siswa itu.
  *
- * Tindak lanjut (tindak_lanjut_poin) tidak memuat rincian pelanggaran
- * (hanya tahap, total, status, dan penanganan), jadi siapa pun yang boleh
- * melihat siswa, termasuk wali kelas, boleh melihatnya.
+ * Wali kelas hanya untuk tahun ajaran AKTIF: kalau tahun ajaran yang diminta
+ * bukan tahun ajaran aktif, bolehMelihat false, ringkasan null, dan catatan
+ * serta tindakLanjut kosong. Hak penonton lain tidak bergantung pada tahun
+ * ajaran.
+ *
+ * Tindak lanjut (tindak_lanjut_poin) boleh dilihat siapa pun yang boleh
+ * melihat siswa, tetapi kolom teks bebas BK hanya untuk penonton yang boleh
+ * melihat rahasia (lihat tindakLanjut).
  */
 class PoinSiswa
 {
@@ -59,9 +64,12 @@ class PoinSiswa
     ) {}
 
     /**
-     * Apakah penonton boleh melihat poin siswa itu.
+     * Apakah penonton boleh melihat poin siswa itu di tahun ajaran itu
+     * (default tahun ajaran aktif). Hanya wali kelas yang terikat tahun
+     * ajaran: untuk tahun ajaran yang bukan tahun ajaran aktif, hak wali
+     * kelas tidak ada. Hak penonton lain tidak bergantung pada tahun ajaran.
      */
-    public function bolehMelihat(User $penonton, Siswa $siswa): bool
+    public function bolehMelihat(User $penonton, Siswa $siswa, ?TahunAjaran $tahunAjaran = null): bool
     {
         if ($this->bolehMelihatRahasia($penonton)) {
             return true;
@@ -79,6 +87,12 @@ class PoinSiswa
 
         if ($this->petugasKesiswaan->adalahPembina($ptk)) {
             return true;
+        }
+
+        $aktif = $this->periodeAkademik->tahunAjaranAktif();
+
+        if ($tahunAjaran !== null && ($aktif === null || $tahunAjaran->getKey() !== $aktif->getKey())) {
+            return false;
         }
 
         return $this->mewalikanRombelSiswa($penonton, $siswa);
@@ -105,7 +119,7 @@ class PoinSiswa
      */
     public function ringkasan(User $penonton, Siswa $siswa, ?TahunAjaran $tahunAjaran = null): ?array
     {
-        if (! $this->bolehMelihat($penonton, $siswa)) {
+        if (! $this->bolehMelihat($penonton, $siswa, $tahunAjaran)) {
             return null;
         }
 
@@ -134,7 +148,7 @@ class PoinSiswa
     {
         $tahunAjaranId = $this->tahunAjaranId($tahunAjaran);
 
-        if ($tahunAjaranId === null || ! $this->bolehMelihat($penonton, $siswa)) {
+        if ($tahunAjaranId === null || ! $this->bolehMelihat($penonton, $siswa, $tahunAjaran)) {
             return new Collection;
         }
 
@@ -152,17 +166,29 @@ class PoinSiswa
      * Tindak lanjut tahap siswa di tahun ajaran itu (default aktif), terbaru
      * dulu. Mengikuti bolehMelihat.
      *
+     * Kolom teks bebas BK (hasil, catatan, nomor_surat, alasan_gugur) dan
+     * kolom penanganan (total_saat_tercapai, ditangani_oleh, gugur_pada)
+     * hanya dimuat untuk penonton yang boleh melihat rahasia (BK dan kepala
+     * sekolah). Penonton lain (wali kelas, juga super admin, operator, dan
+     * Pembina) hanya mendapat id, siswa_id, tahun_ajaran_id, tahap, status,
+     * tercapai_pada, dan tanggal_tindakan; kolom lain tidak dimuat sama
+     * sekali (select kolom, bukan disembunyikan sesudah dimuat). Permintaan
+     * awalnya hanya untuk wali kelas; diperluas ke semua penonton tanpa hak
+     * rahasia karena alasannya sama: teks bebas BK bisa memuat rincian
+     * pelanggaran rahasia.
+     *
      * @return Collection<int, TindakLanjutPoin>
      */
     public function tindakLanjut(User $penonton, Siswa $siswa, ?TahunAjaran $tahunAjaran = null): Collection
     {
         $tahunAjaranId = $this->tahunAjaranId($tahunAjaran);
 
-        if ($tahunAjaranId === null || ! $this->bolehMelihat($penonton, $siswa)) {
+        if ($tahunAjaranId === null || ! $this->bolehMelihat($penonton, $siswa, $tahunAjaran)) {
             return new Collection;
         }
 
         return TindakLanjutPoin::query()
+            ->when(! $this->bolehMelihatRahasia($penonton), fn ($query) => $query->select(['id', 'siswa_id', 'tahun_ajaran_id', 'tahap', 'status', 'tercapai_pada', 'tanggal_tindakan']))
             ->where('siswa_id', $siswa->getKey())
             ->where('tahun_ajaran_id', $tahunAjaranId)
             ->orderByDesc('tercapai_pada')

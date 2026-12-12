@@ -41,9 +41,13 @@ use Illuminate\Validation\ValidationException;
  * mengubah catatan lama maupun hasil hitung ulang berikutnya; ringkasan
  * hanya berubah pada penulisan berikutnya untuk siswa itu.
  *
- * Hak akses (siapa yang boleh mencatat atau membatalkan: guru BK atau
+ * Hak akses umum (siapa yang boleh mencatat atau membatalkan: guru BK atau
  * Pembina Kesiswaan) BUKAN urusan Service ini; itu Policy di layar. Pelaku
- * selalu User.
+ * selalu User. Satu hak diperiksa di Service: hak mencatat butir rahasia.
+ * Pencatat yang tidak boleh melihat rahasia (PoinSiswa::bolehMelihatRahasia:
+ * Pembina dan siapa pun selain guru BK dan kepala sekolah) ditolak dengan
+ * ValidationException pada aturan_poin_id kalau aturannya berkategori
+ * rahasia, jadi penolakan tidak bergantung pada form.
  *
  * Kerahasiaan log aktivitas: super admin bisa membaca log, sedangkan bab
  * rahasia hanya untuk BK dan kepala sekolah. Karena itu log untuk catatan
@@ -66,6 +70,7 @@ class PoinService
         private RombelSiswa $rombelSiswa,
         private WaktuSekolah $waktuSekolah,
         private TahapanPoin $tahapanPoin,
+        private PoinSiswa $poinSiswa,
     ) {}
 
     /**
@@ -195,6 +200,11 @@ class PoinService
             ?? throw ValidationException::withMessages(['aturan_poin_id' => $jenis === JenisPoin::Pelanggaran
                 ? 'Aturan ini tidak bisa dipakai untuk mencatat pelanggaran. Pilih aturan pelanggaran yang aktif.'
                 : 'Aturan ini tidak bisa dipakai untuk mencatat prestasi. Pilih aturan prestasi yang aktif.']);
+
+        if ($aturanTerkini->kategori->rahasia && ! $this->poinSiswa->bolehMelihatRahasia($pelaku)) {
+            throw ValidationException::withMessages(['aturan_poin_id' => 'Aturan ini rahasia. Hanya guru BK atau kepala sekolah yang boleh mencatatnya.']);
+        }
+
         $tanggalCatatan = $this->normalisasiTanggal($tanggal);
         [$tahunAjaran, $semester, $rombel] = $this->konteksAktif($siswa, $tanggalCatatan);
         $uraian = $keterangan === null || trim($keterangan) === '' ? null : trim($keterangan);

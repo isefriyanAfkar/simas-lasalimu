@@ -2,6 +2,7 @@
 
 namespace App\Domains\Kesiswaan\Services;
 
+use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Enums\JenisPoin;
 use App\Domains\Kesiswaan\Models\AturanPoin;
 use Illuminate\Support\Collection;
@@ -12,6 +13,8 @@ use Illuminate\Support\Collection;
  */
 class PilihanAturanPoin
 {
+    public function __construct(private PoinSiswa $poinSiswa) {}
+
     /**
      * Aturan pelanggaran yang aktif, urut menurut kategori (bab dan sub-bab)
      * lalu urutan aturan, dengan kategorinya. Butir saldo awal tidak termasuk
@@ -34,6 +37,25 @@ class PilihanAturanPoin
             ->orderBy('aturan_poin.urutan')
             ->with('kategori')
             ->get();
+    }
+
+    /**
+     * Pilihan pelanggaran untuk satu pencatat: sama dengan pelanggaran(),
+     * tetapi butir yang kategorinya rahasia hanya ikut kalau pencatat boleh
+     * melihat rahasia (guru BK atau kepala sekolah, lewat PoinSiswa).
+     * Pembina Kesiswaan dan akun lain tidak melihat butir rahasia.
+     *
+     * @return Collection<int, AturanPoin>
+     */
+    public function pelanggaranUntuk(User $pencatat): Collection
+    {
+        $pilihan = $this->pelanggaran();
+
+        if ($this->poinSiswa->bolehMelihatRahasia($pencatat)) {
+            return $pilihan;
+        }
+
+        return $pilihan->reject(fn (AturanPoin $aturan): bool => $aturan->kategori->rahasia)->values();
     }
 
     /**
