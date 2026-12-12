@@ -65,6 +65,7 @@ class PoinService
         private PeriodeAkademik $periodeAkademik,
         private RombelSiswa $rombelSiswa,
         private WaktuSekolah $waktuSekolah,
+        private TahapanPoin $tahapanPoin,
     ) {}
 
     /**
@@ -317,7 +318,8 @@ class PoinService
      * tahap, lalu menyimpannya. Harus dipanggil di dalam transaksi yang
      * memegang kunci ringkasan. Penjumlahan memakai pembacaan terkunci
      * supaya selalu melihat data terkini walaupun ada transaksi di luar.
-     * Tindak lanjut tahap (commit berikutnya) menyambung di sini.
+     * Sesudahnya tindak lanjut tahap disesuaikan lewat TahapanPoin, di
+     * transaksi dan kunci yang sama.
      */
     private function perbaruiRingkasan(Siswa|int $siswa, TahunAjaran|int $tahunAjaran): RingkasanPoin
     {
@@ -345,6 +347,7 @@ class PoinService
             'total_prestasi' => $totalPrestasi,
             'tahap' => TahapPoin::untukTotal($totalPelanggaran),
         ]);
+        $this->tahapanPoin->sesuaikan($siswaId, $tahunAjaranId, $totalPelanggaran);
 
         return $ringkasan;
     }

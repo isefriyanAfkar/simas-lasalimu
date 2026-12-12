@@ -6,6 +6,7 @@ use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Models\AturanPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\Kesiswaan\Models\RingkasanPoin;
+use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -153,6 +154,48 @@ class PoinBersamaanTest extends TestCase
         $this->assertSame(3, CatatanPoin::query()->count());
         $this->assertSame(25, $this->ringkasan()->total_pelanggaran);
         $this->assertSame(TahapPoin::Tahap25, $this->ringkasan()->tahap);
+    }
+
+    /**
+     * TahapanPoin berjalan di bawah kunci ringkasan: penulis pertama
+     * melewati ambang 25 dan membuat tugas tahap 25 (belum commit); penulis
+     * kedua menunggu kunci tanpa menyentuh tindak_lanjut_poin. Sesudah yang
+     * pertama commit, penulis kedua berhasil dan tetap hanya ada satu tugas
+     * tahap 25.
+     */
+    public function test_two_writers_crossing_the_same_threshold_produce_exactly_one_follow_up(): void
+    {
+        AturanPoin::query()->where('kode', 'I.A.1')->update(['poin' => 25]);
+        $this->koneksiKedua();
+        $kueri = $this->rekamKueri(self::KONEKSI_KEDUA);
+        $galatKedua = null;
+        $sudah = false;
+        CatatanPoin::created(function () use (&$sudah, &$galatKedua): void {
+            if ($sudah) {
+                return;
+            }
+            $sudah = true;
+
+            try {
+                $this->sebagaiSesiKedua(fn () => $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.A.2'), '2026-11-21', null));
+            } catch (QueryException $e) {
+                $galatKedua = $e;
+            }
+        });
+
+        $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.A.1'), '2026-11-20', null);
+
+        $this->assertNotNull($galatKedua, 'Penulis kedua seharusnya menunggu kunci penulis pertama.');
+        $this->assertStringContainsString('Lock wait timeout exceeded', $galatKedua->getMessage());
+        $this->assertSame([], $this->kueriMengandung($kueri(), 'tindak_lanjut_poin'));
+        $this->assertSame(1, TindakLanjutPoin::query()->count());
+
+        $this->sebagaiSesiKedua(fn () => $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.A.2'), '2026-11-21', null));
+
+        $tugas = TindakLanjutPoin::query()->sole();
+        $this->assertSame(TahapPoin::Tahap25, $tugas->tahap);
+        $this->assertSame(25, $tugas->total_saat_tercapai);
+        $this->assertSame(35, $this->ringkasan()->total_pelanggaran);
     }
 
     /**

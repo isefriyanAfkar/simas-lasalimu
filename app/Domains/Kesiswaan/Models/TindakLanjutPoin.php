@@ -29,9 +29,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $hasil
  * @property string|null $catatan
  * @property string|null $nomor_surat
+ * @property string|null $alasan_gugur
+ * @property CarbonInterface|null $gugur_pada
  */
 #[Table('tindak_lanjut_poin')]
-#[Fillable(['siswa_id', 'tahun_ajaran_id', 'tahap', 'total_saat_tercapai', 'tercapai_pada', 'status', 'tanggal_tindakan', 'ditangani_oleh', 'hasil', 'catatan', 'nomor_surat'])]
+#[Fillable(['siswa_id', 'tahun_ajaran_id', 'tahap', 'total_saat_tercapai', 'tercapai_pada', 'status', 'tanggal_tindakan', 'ditangani_oleh', 'hasil', 'catatan', 'nomor_surat', 'alasan_gugur', 'gugur_pada'])]
 class TindakLanjutPoin extends Model
 {
     /**
@@ -69,6 +71,7 @@ class TindakLanjutPoin extends Model
             'tercapai_pada' => 'datetime',
             'status' => StatusTindakLanjut::class,
             'tanggal_tindakan' => 'date',
+            'gugur_pada' => 'datetime',
         ];
     }
 }

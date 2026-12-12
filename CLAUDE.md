@@ -239,7 +239,13 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   untuk catatan rahasia hanya memuat fakta adanya catatan rahasia, siswa,
   pencatat, dan waktu (properti hanya ['rahasia' => true], deskripsi
   generik); tanpa poin, aturan, kode, uraian, keterangan, alasan, id
-  catatan, maupun tahun ajaran.
+  catatan, maupun tahun ajaran. Tahapan dan tindak lanjut otomatis (buat,
+  aktifkan kembali, gugur; tabel tindak_lanjut_poin) hanya lewat
+  App\Domains\Kesiswaan\Services\TahapanPoin, yang hanya dipanggil
+  PoinService::perbaruiRingkasan di bawah kunci dan transaksi yang sama;
+  event TahapPoinTercapai (ShouldDispatchAfterCommit) baru terpancar
+  setelah commit. Pemberitahuan orang tua (kontrak PemberitahuanOrangTua)
+  belum punya implementasi dan tidak mengirim apa pun.
 - Jam pelajaran pada suatu tanggal (jam ke berapa berlangsung pukul
   berapa, dan apakah hari itu ada pelajaran) tidak pernah di-query sendiri
   dari pola_jam, slot_pola_jam, pola_jam_mingguan, periode_khusus, atau
