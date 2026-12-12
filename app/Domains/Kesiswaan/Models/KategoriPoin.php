@@ -46,6 +46,15 @@ class KategoriPoin extends Model
     public const string KODE_SALDO_AWAL = 'S';
 
     /**
+     * Nama tampilan: "I.A KEPRIBADIAN" untuk sub-bab tata tertib, atau
+     * namanya saja ("Prestasi", "Saldo awal") untuk kategori tanpa bab.
+     */
+    public function label(): string
+    {
+        return $this->bab === null ? $this->nama : "{$this->bab->value}.{$this->kode} {$this->nama}";
+    }
+
+    /**
      * @return HasMany<AturanPoin, $this>
      */
     public function aturan(): HasMany

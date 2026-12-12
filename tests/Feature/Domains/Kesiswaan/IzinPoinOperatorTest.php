@@ -40,7 +40,7 @@ class IzinPoinOperatorTest extends TestCase
     {
         $izin = $this->izin('operator');
 
-        foreach (['Create:CatatanPrestasi', 'ViewAny:AturanPoin', 'View:AturanPoin', 'Create:AturanPoin', 'Update:AturanPoin'] as $perlu) {
+        foreach (['Create:CatatanPrestasi', 'Create:SaldoAwalPoin', 'ViewAny:AturanPoin', 'View:AturanPoin', 'Create:AturanPoin', 'Update:AturanPoin'] as $perlu) {
             $this->assertContains($perlu, $izin);
         }
 
@@ -62,7 +62,7 @@ class IzinPoinOperatorTest extends TestCase
     {
         $this->seed(PeranDanIzinSeeder::class);
 
-        foreach (['Create:CatatanPrestasi', 'ViewAny:AturanPoin', 'View:AturanPoin', 'Create:AturanPoin', 'Update:AturanPoin'] as $izin) {
+        foreach (['Create:CatatanPrestasi', 'Create:SaldoAwalPoin', 'ViewAny:AturanPoin', 'View:AturanPoin', 'Create:AturanPoin', 'Update:AturanPoin'] as $izin) {
             $this->assertSame(1, Permission::query()->where('name', $izin)->count(), $izin);
         }
 
@@ -76,6 +76,7 @@ class IzinPoinOperatorTest extends TestCase
 
         $this->assertTrue($operator->can('Create:AturanPoin'));
         $this->assertTrue($operator->can('Create:CatatanPrestasi'));
+        $this->assertTrue($operator->can('Create:SaldoAwalPoin'));
         $this->assertFalse($operator->can('Create:CatatanPoin'));
     }
 }

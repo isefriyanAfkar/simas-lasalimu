@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Domains\Kesiswaan\Services;
 
+use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Services\WaliKelasService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
+use App\Domains\Kesiswaan\Enums\JenisPoin;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
@@ -14,6 +16,7 @@ use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Domains\Kesiswaan\Services\PetugasKesiswaan;
 use App\Domains\Kesiswaan\Services\PoinSiswa;
 use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\Siswa;
 use App\Domains\People\Models\WaliMurid;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\File;
@@ -177,6 +180,100 @@ class PoinSiswaTest extends TestCase
             foreach (['hasil', 'catatan', 'nomor_surat', 'alasan_gugur', 'total_saat_tercapai', 'ditangani_oleh', 'gugur_pada'] as $kolom) {
                 $this->assertContains($kolom, $atribut);
             }
+        }
+    }
+
+    /**
+     * Fixture untuk queryCatatan: dua siswa di dua rombel, satu prestasi tiap
+     * siswa, ditambah baris setUp (satu rahasia dan satu biasa untuk siswa contoh).
+     *
+     * @return array{siswaLain: Siswa, rombelLain: Rombel}
+     */
+    private function siapkanQueryCatatan(): array
+    {
+        $rombelLain = Rombel::factory()->for($this->tahunAjaran)->create();
+        $siswaLain = Siswa::factory()->create();
+        PenempatanRombel::factory()->for($siswaLain)->for($rombelLain)->create();
+        $this->service()->catatPrestasi($this->pelaku, $this->siswa, $this->aturan('P.1'), '2026-11-23', null);
+        $this->service()->catatPrestasi($this->pelaku, $siswaLain, $this->aturan('P.2'), '2026-11-24', null);
+        $this->service()->catatPelanggaran($this->pelaku, $siswaLain, $this->aturan('I.A.2'), '2026-11-24', null);
+
+        return ['siswaLain' => $siswaLain, 'rombelLain' => $rombelLain];
+    }
+
+    public function test_the_catatan_query_gives_the_bk_teacher_and_the_principal_every_row_including_secrets(): void
+    {
+        $this->siapkanQueryCatatan();
+        $kepala = $this->akunGuru();
+        $this->aturPengaturan(kepala: $kepala->ptk);
+
+        foreach ([$this->akunGuruBk(), $kepala] as $penonton) {
+            $this->assertSame(5, $this->pembaca()->queryCatatan($penonton)->count());
+            $this->assertSame(2, $this->pembaca()->queryCatatan($penonton, JenisPoin::Prestasi)->count());
+            $this->assertSame(3, $this->pembaca()->queryCatatan($penonton, JenisPoin::Pelanggaran)->count());
+        }
+    }
+
+    public function test_the_catatan_query_never_returns_secret_rows_to_operator_super_admin_and_pembina(): void
+    {
+        $this->siapkanQueryCatatan();
+        $pembina = $this->akunGuru();
+        $this->aturPengaturan(pembina: $pembina->ptk);
+
+        foreach ([User::factory()->operator()->create(), User::factory()->superAdmin()->create(), $pembina] as $penonton) {
+            $this->assertSame(4, $this->pembaca()->queryCatatan($penonton)->count());
+            $this->assertSame(0, $this->pembaca()->queryCatatan($penonton)->where('rahasia', true)->count());
+            $this->assertSame(2, $this->pembaca()->queryCatatan($penonton, JenisPoin::Prestasi)->count());
+        }
+    }
+
+    public function test_the_catatan_query_gives_a_homeroom_teacher_only_the_own_students_without_secrets(): void
+    {
+        $lain = $this->siapkanQueryCatatan();
+        $wali = $this->akunWaliKelas($this->rombel);
+        $waliLain = $this->akunWaliKelas($lain['rombelLain']);
+
+        $this->assertSame(['2026-11-23', '2026-11-22'], $this->pembaca()->queryCatatan($wali)->orderByDesc('tanggal')->get()->map(fn (CatatanPoin $baris): string => $baris->tanggal->toDateString())->all());
+        $this->assertSame(0, $this->pembaca()->queryCatatan($wali)->where('siswa_id', $lain['siswaLain']->id)->count());
+        $this->assertSame(1, $this->pembaca()->queryCatatan($wali, JenisPoin::Prestasi)->count());
+        $this->assertSame(2, $this->pembaca()->queryCatatan($waliLain)->count());
+    }
+
+    public function test_the_catatan_query_is_empty_for_viewers_without_a_right(): void
+    {
+        $this->siapkanQueryCatatan();
+        $akunWali = WaliMurid::factory()->create()->user;
+
+        foreach ([$this->akunGuru(), $this->siswa->user, $akunWali] as $penonton) {
+            $this->assertSame(0, $this->pembaca()->queryCatatan($penonton)->count());
+            $this->assertSame(0, $this->pembaca()->queryCatatan($penonton, JenisPoin::Prestasi)->count());
+        }
+    }
+
+    public function test_the_catatan_query_covers_only_the_active_year_and_keeps_cancelled_rows(): void
+    {
+        $this->siapkanQueryCatatan();
+        $bk = $this->akunGuruBk();
+        $tahunLain = TahunAjaran::factory()->create(['status_aktif' => false]);
+        CatatanPoin::query()->where('rahasia', false)->where('jenis', 'pelanggaran')->update(['tahun_ajaran_id' => $tahunLain->id]);
+        $prestasi = $this->pembaca()->queryCatatan($bk, JenisPoin::Prestasi)->first();
+        $this->service()->batal($this->pelaku, $prestasi, 'Salah catat');
+
+        $this->assertSame(3, $this->pembaca()->queryCatatan($bk)->count());
+        $this->assertSame(1, $this->pembaca()->queryCatatan($bk)->whereNotNull('dibatalkan_pada')->count());
+    }
+
+    public function test_the_catatan_query_gives_the_same_rows_as_catatan_for_each_viewer(): void
+    {
+        $this->siapkanQueryCatatan();
+        $wali = $this->akunWaliKelas($this->rombel);
+        $operator = User::factory()->operator()->create();
+
+        foreach ([$this->akunGuruBk(), $wali, $operator] as $penonton) {
+            $dariQuery = $this->pembaca()->queryCatatan($penonton)->where('siswa_id', $this->siswa->id)->orderBy('id')->pluck('id')->all();
+            $dariCatatan = $this->pembaca()->catatan($penonton, $this->siswa)->pluck('id')->sort()->values()->all();
+
+            $this->assertSame($dariCatatan, $dariQuery);
         }
     }
 

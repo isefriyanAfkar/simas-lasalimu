@@ -3,9 +3,11 @@
 namespace App\Domains\Kesiswaan\Models;
 
 use App\Domains\Kesiswaan\Enums\PemicuPoin;
+use App\Domains\Kesiswaan\Policies\AturanPoinPolicy;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Table;
+use Illuminate\Database\Eloquent\Attributes\UsePolicy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -30,6 +32,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property KategoriPoin $kategori
  */
 #[Table('aturan_poin')]
+#[UsePolicy(AturanPoinPolicy::class)]
 #[Fillable(['kategori_poin_id', 'kode', 'uraian', 'poin', 'pemicu_otomatis', 'urutan', 'dinonaktifkan_pada'])]
 class AturanPoin extends Model
 {

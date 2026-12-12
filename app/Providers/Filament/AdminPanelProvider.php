@@ -45,7 +45,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             // Menu mengikuti urutan kerja. Setiap layar baru wajib masuk salah
             // satu grup ini, dengan navigationSort kelipatan 10 di dalamnya.
-            ->navigationGroups(['Kurikulum', 'Jadwal', 'Data Induk', 'Presensi', 'Pengaturan'])
+            ->navigationGroups(['Kurikulum', 'Jadwal', 'Data Induk', 'Presensi', 'Kesiswaan', 'Pengaturan'])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([

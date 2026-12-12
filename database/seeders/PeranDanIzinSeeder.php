@@ -300,12 +300,16 @@ class PeranDanIzinSeeder extends Seeder
     ];
 
     /**
-     * Mencatat prestasi dipegang operator.
+     * Mencatat prestasi dan membatalkan catatan prestasi (tidak ada izin
+     * batal tersendiri), serta mencatat saldo awal poin dari aplikasi lama.
+     * Dipegang operator. Saldo awal punya izin sendiri karena memindahkan
+     * poin pelanggaran, bukan prestasi.
      *
      * @var list<string>
      */
     public const array PRESTASI_PERMISSIONS = [
         'Create:CatatanPrestasi',
+        'Create:SaldoAwalPoin',
     ];
 
     /**

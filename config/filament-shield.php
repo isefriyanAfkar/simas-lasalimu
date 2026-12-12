@@ -6,6 +6,7 @@ use App\Filament\Guru\Pages\HariIni;
 use App\Filament\Guru\Pages\IsiJurnal;
 use App\Filament\Guru\Pages\MengajarDiLuarJadwal;
 use App\Filament\Guru\Pages\RekapKelas;
+use App\Filament\Pages\CatatanPrestasi;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\KelolaHariWajibPtk;
 use App\Filament\Pages\KelolaJadwalJamPelajaran;
@@ -20,6 +21,7 @@ use App\Filament\Pages\RekapBebanMengajar;
 use App\Filament\Pages\RekapPresensi;
 use App\Filament\Pages\SusunRoster;
 use App\Filament\Resources\ActivityLogs\ActivityLogResource;
+use App\Filament\Resources\AturanPoins\AturanPoinResource;
 use App\Filament\Resources\HariLiburs\HariLiburResource;
 use App\Filament\Resources\KartuPresensis\KartuPresensiResource;
 use App\Filament\Resources\KelompokMapelPilihans\KelompokMapelPilihanResource;
@@ -250,6 +252,7 @@ return [
             PresensiHarianResource::class,
             PenggantianGuruResource::class,
             PertemuanKelasResource::class,
+            AturanPoinResource::class,
         ],
     ],
 
@@ -281,6 +284,7 @@ return [
             LaporanPresensiHarian::class,
             RekapPresensi::class,
             LihatKesehatanServer::class,
+            CatatanPrestasi::class,
             // Panel guru: aksesnya dari data (User::canAccessPanel, Policy), bukan izin Shield.
             HariIni::class,
             IsiJurnal::class,

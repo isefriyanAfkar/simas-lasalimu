@@ -8,11 +8,13 @@ use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Academic\Services\WaliKelasService;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Kesiswaan\Enums\JenisPoin;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\Kesiswaan\Models\RingkasanPoin;
 use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Domains\People\Models\Siswa;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
@@ -160,6 +162,53 @@ class PoinSiswa
             ->orderByDesc('tanggal')
             ->orderByDesc('id')
             ->get();
+    }
+
+    /**
+     * Query catatan tahun ajaran aktif (aktif dan dibatalkan, belum
+     * diurutkan) untuk tabel layar, dengan aturan hak yang sama seperti
+     * catatan(): BK dan kepala sekolah semua baris; super admin, operator,
+     * dan Pembina semua siswa tanpa baris rahasia; wali kelas hanya siswa
+     * yang sekarang ada di rombel yang ia walikan, tanpa baris rahasia;
+     * penonton lain atau tanpa tahun ajaran aktif tidak mendapat baris
+     * (whereRaw 0 = 1). $jenis menyaring pelanggaran atau prestasi.
+     *
+     * @return Builder<CatatanPoin>
+     */
+    public function queryCatatan(User $penonton, ?JenisPoin $jenis = null): Builder
+    {
+        $tahunAjaranId = $this->tahunAjaranId(null);
+        $query = CatatanPoin::query()->when($jenis !== null, fn (Builder $query): Builder => $query->where('catatan_poin.jenis', $jenis?->value));
+
+        if ($tahunAjaranId === null) {
+            return $query->whereRaw('0 = 1');
+        }
+
+        $query->where('catatan_poin.tahun_ajaran_id', $tahunAjaranId);
+
+        if ($this->bolehMelihatRahasia($penonton)) {
+            return $query;
+        }
+
+        $ptk = $penonton->ptk;
+
+        if ($penonton->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value]) || ($ptk !== null && $this->petugasKesiswaan->adalahPembina($ptk))) {
+            return $query->where('catatan_poin.rahasia', false);
+        }
+
+        $rombelDiwalikan = $ptk === null ? [] : $this->waliKelasService->rombelDiwalikan($ptk);
+
+        if ($rombelDiwalikan === []) {
+            return $query->whereRaw('0 = 1');
+        }
+
+        return $query
+            ->where('catatan_poin.rahasia', false)
+            ->where(function (Builder $cakupan) use ($rombelDiwalikan): void {
+                foreach ($rombelDiwalikan as $rombel) {
+                    $cakupan->orWhereIn('catatan_poin.siswa_id', $this->rombelSiswa->diRombel(Siswa::query()->select('siswa.id'), (int) $rombel->getKey()));
+                }
+            });
     }
 
     /**
