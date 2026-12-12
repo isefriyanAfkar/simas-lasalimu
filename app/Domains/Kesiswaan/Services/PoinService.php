@@ -47,10 +47,11 @@ use Illuminate\Validation\ValidationException;
  *
  * Kerahasiaan log aktivitas: super admin bisa membaca log, sedangkan bab
  * rahasia hanya untuk BK dan kepala sekolah. Karena itu log untuk catatan
- * rahasia hanya memuat id catatan, id siswa, tahun ajaran, poin, dan tanda
- * rahasia; tidak memuat kode aturan, uraian, keterangan, maupun alasan
- * batal. Untuk catatan tidak rahasia, properti log boleh memuat kode aturan
- * dan alasan batal.
+ * rahasia hanya memuat fakta adanya catatan rahasia: properti
+ * ['rahasia' => true], subjek siswa, pencatat, dan waktu, dengan deskripsi
+ * generik; tidak memuat poin, aturan, kode, uraian, keterangan, alasan,
+ * id catatan, maupun tahun ajaran. Untuk catatan tidak rahasia, properti
+ * log boleh memuat kode aturan dan alasan batal.
  */
 class PoinService
 {
@@ -350,24 +351,37 @@ class PoinService
 
     /**
      * Log aktivitas di dalam transaksi yang sama. Catatan rahasia hanya
-     * memuat id, tahun ajaran, poin, dan tanda rahasia.
+     * meninggalkan fakta adanya catatan rahasia: properti ['rahasia' =>
+     * true], subjek siswa, pencatat, dan waktu, dengan event dan deskripsi
+     * generik (tanpa poin, aturan, id catatan, tahun ajaran, jenis, maupun
+     * alasan).
      */
     private function catatLog(User $pelaku, CatatanPoin $catatan, AturanPoin $aturan, string $event, string $deskripsi, ?string $alasanBatal): void
     {
+        if ($catatan->rahasia) {
+            $dibatalkan = $event === 'catatan_dibatalkan';
+
+            activity(self::LOG_NAME)
+                ->causedBy($pelaku)
+                ->performedOn($catatan->siswa)
+                ->event($dibatalkan ? 'catatan_rahasia_dibatalkan' : 'catatan_rahasia_dicatat')
+                ->withProperties(['rahasia' => true])
+                ->log($dibatalkan ? 'Catatan poin rahasia dibatalkan' : 'Catatan poin rahasia dicatat');
+
+            return;
+        }
+
         $properti = [
             'catatan_poin_id' => $catatan->getKey(),
             'siswa_id' => $catatan->siswa_id,
             'tahun_ajaran_id' => $catatan->tahun_ajaran_id,
             'poin' => $catatan->poin,
-            'rahasia' => $catatan->rahasia,
+            'rahasia' => false,
+            'kode' => $aturan->kode,
         ];
 
-        if (! $catatan->rahasia) {
-            $properti['kode'] = $aturan->kode;
-
-            if ($alasanBatal !== null) {
-                $properti['alasan_batal'] = $alasanBatal;
-            }
+        if ($alasanBatal !== null) {
+            $properti['alasan_batal'] = $alasanBatal;
         }
 
         activity(self::LOG_NAME)

@@ -263,14 +263,14 @@ class PoinServiceTest extends TestCase
 
         $this->service()->batal($this->pelaku, $catatan, 'Alasan rahasia BK');
 
-        $log = Activity::query()->where('event', 'catatan_dibatalkan')->sole();
-        $this->assertSame([
-            'catatan_poin_id' => $catatan->id,
-            'siswa_id' => $this->siswa->id,
-            'tahun_ajaran_id' => $this->tahunAjaran->id,
-            'poin' => 20,
-            'rahasia' => true,
-        ], $log->properties->all());
+        $log = Activity::query()->where('causer_id', $this->pelaku->id)->orderByDesc('id')->firstOrFail();
+        $this->assertSame('catatan_rahasia_dibatalkan', $log->event);
+        $this->assertSame('Catatan poin rahasia dibatalkan', $log->description);
+        $this->assertSame(['rahasia' => true], $log->properties->all());
+        $this->assertTrue($log->causer->is($this->pelaku));
+        $this->assertTrue($log->subject->is($this->siswa));
+        $this->assertNotNull($log->created_at);
+        $this->assertSame(0, Activity::query()->where('event', 'catatan_dibatalkan')->count());
         $this->assertSame(0, $this->ringkasan()->total_pelanggaran);
         $this->assertTrue($catatan->fresh()->dibatalkan());
         $this->assertSame('Alasan rahasia BK', $catatan->fresh()->alasan_batal);
@@ -391,15 +391,16 @@ class PoinServiceTest extends TestCase
         $catatan = $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.B.1'), '2026-11-20', 'Keterangan rahasia BK');
         $this->service()->catatPrestasi($this->pelaku, $this->siswa, $this->aturan('P.1'), '2026-11-21', 'Hafal surah');
 
-        $log = Activity::query()->where('event', 'pelanggaran_dicatat')->sole();
-        $this->assertSame([
-            'catatan_poin_id' => $catatan->id,
-            'siswa_id' => $this->siswa->id,
-            'tahun_ajaran_id' => $this->tahunAjaran->id,
-            'poin' => 20,
-            'rahasia' => true,
-        ], $log->properties->all());
-        $semuaLog = json_encode(Activity::query()->where('event', 'pelanggaran_dicatat')->get()->map(fn (Activity $baris): array => [$baris->description, $baris->properties->all()])->all(), JSON_THROW_ON_ERROR);
+        $log = Activity::query()->where('causer_id', $this->pelaku->id)->orderBy('id')->firstOrFail();
+        $this->assertSame('catatan_rahasia_dicatat', $log->event);
+        $this->assertSame('Catatan poin rahasia dicatat', $log->description);
+        $this->assertSame(['rahasia' => true], $log->properties->all());
+        $this->assertTrue($log->causer->is($this->pelaku));
+        $this->assertTrue($log->subject->is($this->siswa));
+        $this->assertNotNull($log->created_at);
+        $this->assertSame(0, Activity::query()->where('event', 'pelanggaran_dicatat')->count());
+        $this->assertTrue($catatan->rahasia);
+        $semuaLog = json_encode(Activity::query()->where('causer_id', $this->pelaku->id)->orderBy('id')->limit(1)->get()->map(fn (Activity $baris): array => [$baris->description, $baris->properties->all()])->all(), JSON_THROW_ON_ERROR);
         $this->assertStringNotContainsString('I.B.1', $semuaLog);
         $this->assertStringNotContainsString('rokok', $semuaLog);
         $this->assertStringNotContainsString('Keterangan rahasia BK', $semuaLog);

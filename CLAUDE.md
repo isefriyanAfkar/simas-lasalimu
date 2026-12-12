@@ -236,7 +236,10 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   App\Domains\Kesiswaan\Services\PoinService (dan kelak Service poin otomatis
   serta tindak lanjut), di bawah kunci baris ringkasan_poin per siswa per
   tahun ajaran. Poin dan kerahasiaan disalin ke setiap catatan. Log aktivitas
-  untuk catatan rahasia tidak memuat kode, uraian, keterangan, maupun alasan.
+  untuk catatan rahasia hanya memuat fakta adanya catatan rahasia, siswa,
+  pencatat, dan waktu (properti hanya ['rahasia' => true], deskripsi
+  generik); tanpa poin, aturan, kode, uraian, keterangan, alasan, id
+  catatan, maupun tahun ajaran.
 - Jam pelajaran pada suatu tanggal (jam ke berapa berlangsung pukul
   berapa, dan apakah hari itu ada pelajaran) tidak pernah di-query sendiri
   dari pola_jam, slot_pola_jam, pola_jam_mingguan, periode_khusus, atau

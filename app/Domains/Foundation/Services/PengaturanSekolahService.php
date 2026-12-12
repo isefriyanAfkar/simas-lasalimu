@@ -138,8 +138,8 @@ class PengaturanSekolahService
     /**
      * Kepala sekolah yang boleh dipilih: guru berstatus aktif, urut nama,
      * sebagai id => nama lengkap bergelar. Kepala sekolah tersimpan yang
-     * sudah bukan guru aktif ikut di depan dengan tanda "(tidak aktif)",
-     * supaya isian lain tetap bisa disimpan tanpa menggantinya.
+     * bukan guru ikut di depan supaya isian lain tetap bisa disimpan tanpa
+     * menggantinya; bertanda "(tidak aktif)" hanya kalau PTK-nya nonaktif.
      *
      * @return array<int, string>
      */
@@ -154,7 +154,13 @@ class PengaturanSekolahService
 
         $nama = $this->calonKepalaSekolah->namaLengkap($tersimpan);
 
-        return $nama === null ? $pilihan : [$tersimpan => "{$nama} (tidak aktif)"] + $pilihan;
+        if ($nama === null) {
+            return $pilihan;
+        }
+
+        $label = $this->calonKepalaSekolah->aktif($tersimpan) ? $nama : "{$nama} (tidak aktif)";
+
+        return [$tersimpan => $label] + $pilihan;
     }
 
     /**
@@ -188,16 +194,19 @@ class PengaturanSekolahService
     {
         $tersimpan = $this->settings()->kepala_sekolah_ptk_id;
 
-        return $tersimpan !== null && ! $this->calonKepalaSekolah->aktif($tersimpan);
+        return $tersimpan !== null && ! $this->calonKepalaSekolah->guruAktif($tersimpan);
     }
 
     /**
-     * Sama dengan kepalaSekolahBukanGuruAktif; nama lama untuk peringatan di
-     * form Pengaturan Sekolah.
+     * Apakah kepala sekolah tersimpan sudah tidak aktif (PTK nonaktif atau
+     * datanya hilang; tendik aktif tidak dihitung), untuk peringatan di form
+     * Pengaturan Sekolah. Sama dengan syarat cetak dokumen.
      */
     public function kepalaSekolahTidakAktif(): bool
     {
-        return $this->kepalaSekolahBukanGuruAktif();
+        $tersimpan = $this->settings()->kepala_sekolah_ptk_id;
+
+        return $tersimpan !== null && ! $this->calonKepalaSekolah->aktif($tersimpan);
     }
 
     /**
@@ -270,7 +279,7 @@ class PengaturanSekolahService
                     return;
                 }
 
-                if (! $angka || ! $this->calonKepalaSekolah->aktif((int) $value)) {
+                if (! $angka || ! $this->calonKepalaSekolah->guruAktif((int) $value)) {
                     $fail('Kepala sekolah harus guru yang berstatus aktif.');
                 }
             }],

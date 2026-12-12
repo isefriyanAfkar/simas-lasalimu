@@ -24,6 +24,7 @@ use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
+use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
@@ -300,6 +301,23 @@ class DokumenRosterTest extends TestCase
         $pengaturan->save();
 
         $this->assertDitolak('Kepala sekolah belum diatur. Pilih kepala sekolah di Pengaturan Sekolah.');
+    }
+
+    /**
+     * Kepala sekolah tersimpan yang kini tendik tetap boleh dicetak selama
+     * PTK-nya aktif: syarat guru hanya berlaku saat memilih yang baru.
+     */
+    public function test_kepala_sekolah_tersimpan_tendik_aktif_tetap_bisa_dicetak(): void
+    {
+        Ptk::query()->whereKey($this->hafida->id)->update(['jenis_ptk' => JenisPtk::Tendik->value]);
+
+        try {
+            $isi = app(DokumenRoster::class)->untuk($this->berlaku);
+        } catch (PelanggaranAturanAkademik $exception) {
+            $this->fail("Cetak ditolak: {$exception->getMessage()}");
+        }
+
+        $this->assertSame(['jabatan' => 'Kepala Sekolah', 'nama' => 'Dra. Hafida, S.Pd.'], ['jabatan' => $isi->tandaTangan['jabatan'], 'nama' => $isi->tandaTangan['nama']]);
     }
 
     public function test_tempat_tanda_tangan_kosong_membuat_cetak_ditolak(): void

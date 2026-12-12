@@ -4,6 +4,7 @@ namespace Tests\Feature\Domains\Foundation\Services;
 
 use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\CalonKepalaSekolah;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Enums\JenisPtk;
@@ -325,7 +326,23 @@ class PengaturanSekolahServiceTest extends TestCase
 
         $this->assertSame(['0402888888', $sari->id], [$this->freshSettings()->telepon, $this->freshSettings()->kepala_sekolah_ptk_id]);
         $this->assertTrue($this->service()->kepalaSekolahBukanGuruAktif());
-        $this->assertSame([$sari->id => 'Sari (tidak aktif)'], $this->service()->opsiKepalaSekolah());
+        $this->assertFalse($this->service()->kepalaSekolahTidakAktif());
+        $this->assertSame([$sari->id => 'Sari'], $this->service()->opsiKepalaSekolah());
+    }
+
+    /**
+     * Pembaca nilai tersimpan memakai syarat PTK aktif (guru atau tendik);
+     * hanya pemilih dan validasi perubahan yang memakai syarat guru aktif.
+     */
+    public function test_kontrak_membedakan_ptk_aktif_dan_guru_aktif(): void
+    {
+        $kontrak = app(CalonKepalaSekolah::class);
+        $guru = $this->ptk('Hafida', StatusPtk::Aktif);
+        $tendik = $this->ptk('Budi', StatusPtk::Aktif, ['jenis_ptk' => JenisPtk::Tendik]);
+        $pensiun = $this->ptk('Darto', StatusPtk::Pensiun);
+
+        $this->assertSame([true, true, false, false], [$kontrak->aktif($guru->id), $kontrak->aktif($tendik->id), $kontrak->aktif($pensiun->id), $kontrak->aktif(999999)]);
+        $this->assertSame([true, false, false, false], [$kontrak->guruAktif($guru->id), $kontrak->guruAktif($tendik->id), $kontrak->guruAktif($pensiun->id), $kontrak->guruAktif(999999)]);
     }
 
     public function test_kepala_sekolah_bukan_guru_aktif_hanya_kalau_tersimpan_dan_tidak_memenuhi(): void

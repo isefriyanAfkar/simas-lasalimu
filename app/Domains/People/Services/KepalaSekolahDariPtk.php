@@ -10,7 +10,9 @@ use App\Domains\People\Models\Ptk;
 /**
  * Calon kepala sekolah untuk Pengaturan Sekolah
  * (App\Domains\Foundation\Services\PengaturanSekolahService), diikat di
- * AppServiceProvider: guru (bukan tendik) berstatus aktif. Hanya membaca.
+ * AppServiceProvider: pilihan dan guruAktif hanya guru (bukan tendik)
+ * berstatus aktif; aktif untuk kepala sekolah tersimpan: PTK berstatus aktif,
+ * jenis apa pun. Hanya membaca.
  */
 class KepalaSekolahDariPtk implements CalonKepalaSekolah
 {
@@ -27,6 +29,11 @@ class KepalaSekolahDariPtk implements CalonKepalaSekolah
     }
 
     public function aktif(int $ptkId): bool
+    {
+        return Ptk::query()->whereKey($ptkId)->where('status', StatusPtk::Aktif->value)->exists();
+    }
+
+    public function guruAktif(int $ptkId): bool
     {
         return Ptk::query()
             ->whereKey($ptkId)
