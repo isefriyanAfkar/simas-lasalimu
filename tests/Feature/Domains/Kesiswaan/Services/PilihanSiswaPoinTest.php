@@ -5,6 +5,7 @@ namespace Tests\Feature\Domains\Kesiswaan\Services;
 use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Academic\Services\WaliKelasService;
 use App\Domains\Kesiswaan\Services\PilihanSiswaPoin;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Siswa;
@@ -70,6 +71,31 @@ class PilihanSiswaPoinTest extends TestCase
         }
 
         $this->assertCount(20, $this->pilihan()->cari('Banyak Siswa'));
+    }
+
+    public function test_for_a_homeroom_teacher_it_offers_only_students_of_the_rombel_in_charge(): void
+    {
+        $rombelLain = Rombel::factory()->for($this->tahunAjaran)->create();
+        $siswaLain = Siswa::factory()->create();
+        PenempatanRombel::factory()->for($siswaLain)->for($rombelLain)->create();
+        $wali = $this->akunGuru();
+        app(WaliKelasService::class)->tetapkan($this->pelaku, $this->rombel, ['ptk_id' => $wali->ptk->id, 'tanggal_mulai' => '2026-07-13']);
+
+        $hasil = $this->pilihan()->cari('', $wali);
+
+        $this->assertSame([$this->siswa->id], array_keys($hasil));
+        $this->assertNull($this->pilihan()->label($siswaLain->id, $wali));
+        $this->assertNotNull($this->pilihan()->label($this->siswa->id, $wali));
+    }
+
+    public function test_for_a_bk_teacher_it_offers_every_student_and_for_an_ordinary_teacher_none(): void
+    {
+        $siswaLain = Siswa::factory()->create();
+        PenempatanRombel::factory()->for($siswaLain)->for(Rombel::factory()->for($this->tahunAjaran)->create())->create();
+
+        $this->assertEqualsCanonicalizing([$this->siswa->id, $siswaLain->id], array_keys($this->pilihan()->cari('', $this->akunGuruBk())));
+        $this->assertSame([], $this->pilihan()->cari('', $this->akunGuru()));
+        $this->assertNull($this->pilihan()->label($this->siswa->id, $this->akunGuru()));
     }
 
     public function test_it_gives_the_label_of_a_chosen_student(): void

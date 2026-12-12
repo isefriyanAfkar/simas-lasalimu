@@ -2,10 +2,13 @@
 
 declare(strict_types=1);
 use App\Domains\Foundation\Models\User;
+use App\Filament\Guru\Pages\CatatPelanggaran;
 use App\Filament\Guru\Pages\HariIni;
 use App\Filament\Guru\Pages\IsiJurnal;
 use App\Filament\Guru\Pages\MengajarDiLuarJadwal;
+use App\Filament\Guru\Pages\ProfilPoinSiswa;
 use App\Filament\Guru\Pages\RekapKelas;
+use App\Filament\Guru\Pages\TindakLanjut;
 use App\Filament\Pages\CatatanPrestasi;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\KelolaHariWajibPtk;
@@ -290,6 +293,9 @@ return [
             IsiJurnal::class,
             MengajarDiLuarJadwal::class,
             RekapKelas::class,
+            CatatPelanggaran::class,
+            TindakLanjut::class,
+            ProfilPoinSiswa::class,
         ],
     ],
 

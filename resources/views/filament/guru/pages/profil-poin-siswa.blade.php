@@ -1,0 +1,113 @@
+{{--
+    Profil poin siswa (panel guru), dirancang untuk layar HP: pilihan siswa
+    di atas, lalu ringkasan, catatan, dan tindak lanjut tahun ajaran aktif.
+    Semua data sudah disaring PoinSiswa menurut penonton; kolom teks bebas
+    tindak lanjut hanya ditampilkan kalau $bolehRahasia.
+--}}
+<x-filament-panels::page>
+    <style>
+        .profil-poin { display: flex; flex-direction: column; gap: 1rem; max-width: 56rem; }
+        .profil-poin .kartu { border: 1px solid rgb(229 231 235); border-radius: 0.75rem; padding: 0.9rem 1rem; background: white; }
+        .profil-poin .judul-bagian { font-weight: 600; margin-bottom: 0.5rem; }
+        .profil-poin .kosong { color: rgb(75 85 99); font-size: 0.9rem; }
+        .profil-poin .angka-besar { font-size: 1.5rem; font-weight: 600; }
+        .profil-poin .ringkasan { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+        .profil-poin .ringkasan .label { font-size: 0.8rem; color: rgb(75 85 99); }
+        .profil-poin .gulir { overflow-x: auto; }
+        .profil-poin table { border-collapse: collapse; width: 100%; font-size: 0.875rem; }
+        .profil-poin th, .profil-poin td { border-bottom: 1px solid rgb(229 231 235); padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; }
+        .profil-poin th { font-weight: 600; color: rgb(55 65 81); white-space: nowrap; }
+        .profil-poin .dibatalkan { color: rgb(107 114 128); text-decoration: line-through; }
+    </style>
+
+    <div class="profil-poin">
+        <div class="kartu">
+            {{ $this->form }}
+        </div>
+
+        @if ($siswa === null)
+            <div class="kosong">Pilih siswa untuk melihat profil poinnya di tahun ajaran aktif.</div>
+        @else
+            <div class="kartu">
+                <div class="judul-bagian">{{ $siswa->user->name }} (NIS {{ $siswa->nis }}) · {{ $rombel?->nama ?? 'Tanpa rombel di tahun ajaran aktif' }}</div>
+                @if ($ringkasan === null)
+                    <div class="kosong">Anda tidak berhak melihat poin siswa ini.</div>
+                @else
+                    <div class="ringkasan">
+                        <div>
+                            <div class="label">Total pelanggaran</div>
+                            <div class="angka-besar">{{ $ringkasan['total_pelanggaran'] }}</div>
+                        </div>
+                        <div>
+                            <div class="label">Total prestasi</div>
+                            <div class="angka-besar">{{ $ringkasan['total_prestasi'] }}</div>
+                        </div>
+                        <div>
+                            <div class="label">Tahap</div>
+                            <div class="angka-besar">{{ $ringkasan['tahap']?->label() ?? 'Belum ada tahap' }}</div>
+                        </div>
+                    </div>
+                @endif
+            </div>
+
+            <div class="kartu">
+                <div class="judul-bagian">Catatan poin</div>
+                @if ($catatan->isEmpty())
+                    <div class="kosong">Belum ada catatan di tahun ajaran aktif.</div>
+                @else
+                    <div class="gulir">
+                        <table>
+                            <thead><tr><th>Tanggal</th><th>Butir</th><th>Jenis</th><th>Poin</th><th>Keterangan</th><th>Status</th></tr></thead>
+                            <tbody>
+                                @foreach ($catatan as $baris)
+                                    <tr @class(['dibatalkan' => $baris->dibatalkan()])>
+                                        <td>{{ $baris->tanggal->translatedFormat('d M Y') }}</td>
+                                        <td>{{ $baris->aturan->kode }} — {{ $baris->aturan->uraian }}@if ($baris->rahasia) (rahasia)@endif</td>
+                                        <td>{{ $baris->jenis === \App\Domains\Kesiswaan\Enums\JenisPoin::Pelanggaran ? 'Pelanggaran' : 'Prestasi' }}</td>
+                                        <td>{{ $baris->poin }}</td>
+                                        <td>{{ $baris->keterangan ?? '—' }}</td>
+                                        <td>{{ $baris->dibatalkan() ? 'Dibatalkan' : 'Berlaku' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </div>
+
+            <div class="kartu">
+                <div class="judul-bagian">Tindak lanjut</div>
+                @if ($tindakLanjut->isEmpty())
+                    <div class="kosong">Belum ada tindak lanjut tahap di tahun ajaran aktif.</div>
+                @else
+                    <div class="gulir">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Tahap</th><th>Tercapai</th><th>Status</th><th>Tanggal tindakan</th>
+                                    @if ($bolehRahasia)<th>Hasil</th><th>Catatan</th><th>Nomor surat</th><th>Alasan gugur</th>@endif
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($tindakLanjut as $baris)
+                                    <tr>
+                                        <td>{{ $baris->tahap->label() }}</td>
+                                        <td>{{ $baris->tercapai_pada->translatedFormat('d M Y') }}</td>
+                                        <td>{{ $baris->status->label() }}</td>
+                                        <td>{{ $baris->tanggal_tindakan?->translatedFormat('d M Y') ?? '—' }}</td>
+                                        @if ($bolehRahasia)
+                                            <td>{{ $baris->hasil ?? '—' }}</td>
+                                            <td>{{ $baris->catatan ?? '—' }}</td>
+                                            <td>{{ $baris->nomor_surat ?? '—' }}</td>
+                                            <td>{{ $baris->alasan_gugur ?? '—' }}</td>
+                                        @endif
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </div>
+        @endif
+    </div>
+</x-filament-panels::page>

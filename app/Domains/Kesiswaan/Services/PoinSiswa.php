@@ -9,6 +9,7 @@ use App\Domains\Academic\Services\WaliKelasService;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Enums\JenisPoin;
+use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\Kesiswaan\Models\RingkasanPoin;
@@ -243,6 +244,74 @@ class PoinSiswa
             ->orderByDesc('tercapai_pada')
             ->orderByDesc('id')
             ->get();
+    }
+
+    /**
+     * Apakah akun ini boleh membuka profil poin siswa: BK, kepala sekolah,
+     * Pembina, atau wali kelas (rombel tahun ajaran aktif).
+     */
+    public function bolehMembukaProfil(User $akun): bool
+    {
+        if ($this->bolehMelihatRahasia($akun)) {
+            return true;
+        }
+
+        $ptk = $akun->ptk;
+
+        return $ptk !== null && ($this->petugasKesiswaan->adalahPembina($ptk) || $this->waliKelasService->rombelDiwalikan($ptk) !== []);
+    }
+
+    /**
+     * Membatasi query siswa ke siswa yang boleh dilihat penonton, dengan
+     * aturan hak yang sama seperti bolehMelihat untuk tahun ajaran aktif:
+     * BK, kepala sekolah, super admin, operator, dan Pembina semua siswa;
+     * wali kelas hanya siswa yang sekarang ada di rombel yang ia walikan;
+     * penonton lain tidak mendapat siapa pun (whereRaw 0 = 1).
+     *
+     * @param  Builder<Siswa>  $query
+     * @return Builder<Siswa>
+     */
+    public function batasiSiswa(User $penonton, Builder $query): Builder
+    {
+        $ptk = $penonton->ptk;
+
+        if ($this->bolehMelihatRahasia($penonton) || $penonton->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value]) || ($ptk !== null && $this->petugasKesiswaan->adalahPembina($ptk))) {
+            return $query;
+        }
+
+        $rombelDiwalikan = $ptk === null ? [] : $this->waliKelasService->rombelDiwalikan($ptk);
+
+        if ($rombelDiwalikan === []) {
+            return $query->whereRaw('0 = 1');
+        }
+
+        return $query->where(function (Builder $cakupan) use ($rombelDiwalikan): void {
+            foreach ($rombelDiwalikan as $rombel) {
+                $cakupan->orWhereIn('siswa.id', $this->rombelSiswa->diRombel(Siswa::query()->select('siswa.id'), (int) $rombel->getKey()));
+            }
+        });
+    }
+
+    /**
+     * Query tindak lanjut tahun ajaran aktif lintas siswa (belum diurutkan)
+     * untuk daftar kerja BK, semua kolom dimuat. Hanya penonton yang boleh
+     * melihat rahasia (BK dan kepala sekolah) mendapat baris; penonton lain,
+     * atau tanpa tahun ajaran aktif, tidak mendapat baris (whereRaw 0 = 1)
+     * karena kolom teks bebas BK tidak boleh sampai ke mereka. $status
+     * menyaring satu status.
+     *
+     * @return Builder<TindakLanjutPoin>
+     */
+    public function queryTindakLanjut(User $penonton, ?StatusTindakLanjut $status = null): Builder
+    {
+        $tahunAjaranId = $this->tahunAjaranId(null);
+        $query = TindakLanjutPoin::query()->when($status !== null, fn (Builder $query): Builder => $query->where('tindak_lanjut_poin.status', $status?->value));
+
+        if ($tahunAjaranId === null || ! $this->bolehMelihatRahasia($penonton)) {
+            return $query->whereRaw('0 = 1');
+        }
+
+        return $query->where('tindak_lanjut_poin.tahun_ajaran_id', $tahunAjaranId);
     }
 
     private function tahunAjaranId(?TahunAjaran $tahunAjaran): ?int

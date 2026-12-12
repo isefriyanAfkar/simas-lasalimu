@@ -424,6 +424,56 @@ class PoinSiswaTest extends TestCase
         $this->assertSame(StatusTindakLanjut::Menunggu, $this->pembaca()->tindakLanjut($bk, $this->siswa)[0]->status);
     }
 
+    public function test_who_may_open_the_student_point_profile(): void
+    {
+        $pembina = $this->akunGuru();
+        $kepala = $this->akunGuru();
+        $this->aturPengaturan(kepala: $kepala->ptk, pembina: $pembina->ptk);
+        $wali = $this->akunWaliKelas($this->rombel);
+
+        foreach ([$this->akunGuruBk(), $kepala, $pembina, $wali] as $akun) {
+            $this->assertTrue($this->pembaca()->bolehMembukaProfil($akun));
+        }
+
+        foreach ([$this->akunGuru(), $this->siswa->user, WaliMurid::factory()->create()->user, User::factory()->create()] as $akun) {
+            $this->assertFalse($this->pembaca()->bolehMembukaProfil($akun));
+        }
+    }
+
+    public function test_the_follow_up_query_for_the_active_year_is_only_for_those_who_may_see_secrets(): void
+    {
+        $bk = $this->akunGuruBk();
+        $kepala = $this->akunGuru();
+        $this->aturPengaturan(kepala: $kepala->ptk, pembina: ($pembina = $this->akunGuru())->ptk);
+        $tahunLain = TahunAjaran::factory()->create(['status_aktif' => false]);
+        $lain = TindakLanjutPoin::query()->create(['siswa_id' => $this->siswa->id, 'tahun_ajaran_id' => $tahunLain->id, 'tahap' => TahapPoin::Tahap25, 'total_saat_tercapai' => 25, 'tercapai_pada' => now(), 'status' => StatusTindakLanjut::Menunggu]);
+        $aktif = TindakLanjutPoin::query()->where('tahun_ajaran_id', $this->tahunAjaran->id)->sole();
+
+        $this->assertSame([$aktif->id], $this->pembaca()->queryTindakLanjut($bk)->pluck('id')->all());
+        $this->assertSame([$aktif->id], $this->pembaca()->queryTindakLanjut($kepala)->pluck('id')->all());
+        $this->assertNotContains($lain->id, $this->pembaca()->queryTindakLanjut($bk)->pluck('id')->all());
+        $this->assertArrayHasKey('hasil', $this->pembaca()->queryTindakLanjut($bk)->first()?->getAttributes() ?? []);
+
+        foreach ([$pembina, $this->akunWaliKelas($this->rombel), User::factory()->operator()->create(), User::factory()->superAdmin()->create(), $this->akunGuru()] as $akun) {
+            $this->assertSame([], $this->pembaca()->queryTindakLanjut($akun)->pluck('id')->all());
+        }
+    }
+
+    public function test_the_follow_up_query_can_be_narrowed_by_status(): void
+    {
+        $bk = $this->akunGuruBk();
+        $tugas = TindakLanjutPoin::query()->sole();
+
+        $this->assertCount(1, $this->pembaca()->queryTindakLanjut($bk, StatusTindakLanjut::Menunggu)->get());
+        $this->assertCount(0, $this->pembaca()->queryTindakLanjut($bk, StatusTindakLanjut::Selesai)->get());
+
+        $tugas->update(['status' => StatusTindakLanjut::Selesai]);
+
+        $this->assertCount(0, $this->pembaca()->queryTindakLanjut($bk, StatusTindakLanjut::Menunggu)->get());
+        $this->assertCount(1, $this->pembaca()->queryTindakLanjut($bk, StatusTindakLanjut::Selesai)->get());
+        $this->assertCount(1, $this->pembaca()->queryTindakLanjut($bk)->get());
+    }
+
     /**
      * Arsitektur: tabel dan model poin hanya disentuh di file yang diizinkan.
      * Tampilan membaca lewat PoinSiswa.
@@ -434,6 +484,7 @@ class PoinSiswaTest extends TestCase
             'app/Domains/Kesiswaan/Models/',
             'app/Domains/Kesiswaan/Services/PoinService.php',
             'app/Domains/Kesiswaan/Services/TahapanPoin.php',
+            'app/Domains/Kesiswaan/Services/TindakLanjutService.php',
             'app/Domains/Kesiswaan/Services/PoinSiswa.php',
             'app/Domains/Academic/Services/TahunAjaranService.php',
             'app/Domains/Academic/Services/RombelService.php',

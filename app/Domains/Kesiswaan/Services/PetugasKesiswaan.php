@@ -3,6 +3,7 @@
 namespace App\Domains\Kesiswaan\Services;
 
 use App\Domains\Academic\Services\PenugasanGuru;
+use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 
@@ -56,6 +57,28 @@ class PetugasKesiswaan
     public function bolehMelihatRahasia(Ptk $ptk): bool
     {
         return $this->adalahBk($ptk) || $this->adalahKepalaSekolah($ptk);
+    }
+
+    /**
+     * Apakah akun ini guru BK semester aktif, lewat PTK-nya. Akun tanpa PTK
+     * bukan BK.
+     */
+    public function akunAdalahBk(User $akun): bool
+    {
+        $ptk = $akun->ptk;
+
+        return $ptk !== null && $this->adalahBk($ptk);
+    }
+
+    /**
+     * Apakah akun ini boleh mencatat pelanggaran dari panel guru: guru BK
+     * atau Pembina Kesiswaan.
+     */
+    public function bolehMencatatPelanggaran(User $akun): bool
+    {
+        $ptk = $akun->ptk;
+
+        return $ptk !== null && ($this->adalahBk($ptk) || $this->adalahPembina($ptk));
     }
 
     /**

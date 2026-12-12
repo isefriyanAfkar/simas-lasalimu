@@ -280,9 +280,10 @@ class PoinService
     /**
      * Membuat baris ringkasan kalau belum ada, lalu mengunci barisnya.
      * Harus dipanggil di dalam transaksi, sebelum membaca atau menulis
-     * catatan siswa itu.
+     * catatan siswa itu. Publik supaya TindakLanjutService memakai kunci
+     * yang sama persis dengan penulisan poin.
      */
-    private function kunciRingkasan(Siswa|int $siswa, TahunAjaran|int $tahunAjaran): RingkasanPoin
+    public function kunciRingkasan(Siswa|int $siswa, TahunAjaran|int $tahunAjaran): RingkasanPoin
     {
         $siswaId = $siswa instanceof Siswa ? (int) $siswa->getKey() : $siswa;
         $tahunAjaranId = $tahunAjaran instanceof TahunAjaran ? (int) $tahunAjaran->getKey() : $tahunAjaran;

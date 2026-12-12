@@ -121,6 +121,28 @@ class PetugasKesiswaanTest extends TestCase
         $this->assertTrue($this->service()->bolehMelihatRahasia($this->hafida));
     }
 
+    public function test_an_account_is_bk_through_its_ptk_and_an_account_without_ptk_is_not(): void
+    {
+        $this->jadikanGuruBk($this->hafida);
+
+        $this->assertTrue($this->service()->akunAdalahBk($this->hafida->user));
+        $this->assertFalse($this->service()->akunAdalahBk($this->rudi->user));
+        $this->assertFalse($this->service()->akunAdalahBk(User::factory()->superAdmin()->create()));
+    }
+
+    public function test_only_bk_and_the_pembina_may_record_violations_from_the_teacher_panel(): void
+    {
+        $this->jadikanGuruBk($this->hafida);
+        $this->aturPengaturan(kepala: $this->darto, pembina: $this->rudi);
+        $guruBiasa = Ptk::factory()->create();
+
+        $this->assertTrue($this->service()->bolehMencatatPelanggaran($this->hafida->user));
+        $this->assertTrue($this->service()->bolehMencatatPelanggaran($this->rudi->user));
+        $this->assertFalse($this->service()->bolehMencatatPelanggaran($this->darto->user));
+        $this->assertFalse($this->service()->bolehMencatatPelanggaran($guruBiasa->user));
+        $this->assertFalse($this->service()->bolehMencatatPelanggaran(User::factory()->operator()->create()));
+    }
+
     private function jadikanGuruBk(Ptk $ptk): void
     {
         $semester = app(PeriodeAkademik::class)->semesterAktifAtauGagal();

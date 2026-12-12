@@ -246,7 +246,12 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   ajaran itu), yang hanya dipanggil
   PoinService::perbaruiRingkasan di bawah kunci dan transaksi yang sama;
   event TahapPoinTercapai (ShouldDispatchAfterCommit) baru terpancar
-  setelah commit. Pemberitahuan orang tua (kontrak PemberitahuanOrangTua)
+  setelah commit. Penanganan tindak lanjut oleh BK (menunggu menjadi
+  selesai, dengan tanggal_tindakan, hasil, catatan, dan nomor_surat) hanya
+  lewat App\Domains\Kesiswaan\Services\TindakLanjutService, yang lebih dulu
+  mengunci baris ringkasan_poin yang sama lewat PoinService::kunciRingkasan
+  dan membaca ulang tugas dengan lockForUpdate; log aktivitasnya hanya
+  memuat id tugas, tahap, dan status baru, tanpa teks bebas BK. Pemberitahuan orang tua (kontrak PemberitahuanOrangTua)
   belum punya implementasi dan tidak mengirim apa pun.
 - Catatan, ringkasan, dan tindak lanjut poin tidak pernah di-query sendiri
   untuk ditampilkan, tetapi selalu dibaca lewat
@@ -258,7 +263,11 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   tindak lanjut yang berisi teks bebas BK (hasil, catatan, nomor_surat,
   alasan_gugur, dan kolom penanganan) hanya dimuat untuk BK dan kepala
   sekolah; penonton lain hanya mendapat tahap, status, tercapai_pada, dan
-  tanggal_tindakan. Pencatat yang tidak boleh melihat rahasia (Pembina dan
+  tanggal_tindakan. Daftar tindak lanjut lintas siswa untuk BK dibaca lewat
+  PoinSiswa::queryTindakLanjut (hanya BK dan kepala sekolah yang mendapat
+  baris), dan pilihan siswa menurut penonton lewat PilihanSiswaPoin::cari
+  dengan penonton (wali kelas hanya siswa rombelnya). Pencatat yang tidak
+  boleh melihat rahasia (Pembina dan
   lainnya) juga tidak boleh mencatat butir rahasia: PoinService menolaknya
   dan PilihanAturanPoin::pelanggaranUntuk tidak menampilkannya.
 - Jam pelajaran pada suatu tanggal (jam ke berapa berlangsung pukul
