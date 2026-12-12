@@ -168,6 +168,12 @@ class RombelService
                 throw PelanggaranAturanAkademik::rombelDipakaiPenggantian($terkunci->nama, $jumlahPenggantian);
             }
 
+            $jumlahPoin = DB::table('catatan_poin')->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahPoin > 0) {
+                throw PelanggaranAturanAkademik::rombelDipakaiCatatanPoin($terkunci->nama, $jumlahPoin);
+            }
+
             $terkunci->delete();
         });
     }

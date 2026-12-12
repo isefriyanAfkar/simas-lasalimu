@@ -127,7 +127,8 @@ class TahunAjaranService
 
     /**
      * Menghapus tahun ajaran yang tidak aktif dan belum punya rombel,
-     * kelompok mapel pilihan, maupun versi roster, beserta semesternya dan
+     * kelompok mapel pilihan, versi roster, maupun poin kesiswaan (catatan,
+     * ringkasan, tindak lanjut), beserta semesternya dan
      * import siswa yang batal atau gagal (dicatat atas nama $pelaku dengan
      * jumlahnya).
      *
@@ -169,6 +170,21 @@ class TahunAjaranService
 
             if ($jumlahRoster->isNotEmpty()) {
                 throw PelanggaranAturanAkademik::tahunAjaranDipakaiRoster($tahunAjaran->nama, (int) $jumlahRoster->get(StatusVersiRoster::Draf->value, 0), (int) $jumlahRoster->get(StatusVersiRoster::Terbit->value, 0));
+            }
+
+            // Poin kesiswaan merujuk tahun ajaran (dan semesternya) dengan
+            // restrictOnDelete; dihitung langsung dari tabelnya, hanya untuk
+            // pesan pemakaian.
+            $idSemester = $tahunAjaran->semester()->select('id');
+            $jumlahCatatanPoin = DB::table('catatan_poin')
+                ->where(fn ($query) => $query->where('tahun_ajaran_id', $tahunAjaran->getKey())->orWhereIn('semester_id', $idSemester))
+                ->sharedLock()
+                ->count();
+            $jumlahRingkasanPoin = DB::table('ringkasan_poin')->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
+            $jumlahTindakLanjutPoin = DB::table('tindak_lanjut_poin')->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
+
+            if ($jumlahCatatanPoin + $jumlahRingkasanPoin + $jumlahTindakLanjutPoin > 0) {
+                throw PelanggaranAturanAkademik::tahunAjaranDipakaiPoin($tahunAjaran->nama, $jumlahCatatanPoin, $jumlahRingkasanPoin, $jumlahTindakLanjutPoin);
             }
 
             // A saved import, or one not over yet, keeps its school year

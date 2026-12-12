@@ -280,6 +280,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   (rombel, kelompok mapel pilihan, penugasan mengajar) di Service
   pemiliknya boleh menghitung baris pertemuan_kelas, kehadiran_kelas, dan
   penggantian_guru sendiri, dengan sharedLock, hanya untuk pesan "sudah dipakai oleh N ...".
+  Pemeriksaan yang sama (TahunAjaranService dan RombelService) boleh
+  menghitung catatan_poin, ringkasan_poin, dan tindak_lanjut_poin dengan
+  sharedLock, hanya untuk pesan "sudah dipakai oleh N ...".
 - Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
   disimpan atau dirakit sendiri. Selalu
   baca lewat $rombel->nama, atau App\Domains\Academic\Models\Rombel::namaDari()

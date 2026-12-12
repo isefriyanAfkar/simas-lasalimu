@@ -299,6 +299,31 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} penunjukan guru pengganti dan tidak bisa dihapus.");
     }
 
+    public static function rombelDipakaiCatatanPoin(string $namaRombel, int $jumlah): self
+    {
+        return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} catatan poin dan tidak bisa dihapus.");
+    }
+
+    /**
+     * Hanya yang jumlahnya lebih dari nol yang disebut.
+     */
+    public static function tahunAjaranDipakaiPoin(string $nama, int $catatan, int $ringkasan, int $tindakLanjut): self
+    {
+        $bagian = array_values(array_filter([
+            $catatan > 0 ? "{$catatan} catatan poin" : null,
+            $ringkasan > 0 ? "{$ringkasan} ringkasan poin" : null,
+            $tindakLanjut > 0 ? "{$tindakLanjut} tindak lanjut poin" : null,
+        ]));
+
+        if (count($bagian) > 1) {
+            $bagian[count($bagian) - 1] = 'dan '.$bagian[count($bagian) - 1];
+        }
+
+        $daftar = count($bagian) === 2 ? implode(' ', $bagian) : implode(', ', $bagian);
+
+        return new self("Tahun ajaran {$nama} sudah dipakai oleh {$daftar} dan tidak bisa dihapus.");
+    }
+
     public static function rombelDipakaiKehadiranKelas(string $namaRombel, int $jumlah): self
     {
         return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} catatan kehadiran di kelas dan tidak bisa dihapus.");
