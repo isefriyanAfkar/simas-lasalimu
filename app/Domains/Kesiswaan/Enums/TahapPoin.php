@@ -34,16 +34,18 @@ enum TahapPoin: int
     }
 
     /**
-     * Tindak lanjut yang ditetapkan tata tertib untuk tahap ini.
+     * Tindak lanjut yang ditetapkan tata tertib untuk tahap ini. Teksnya
+     * mengikuti bagian "Tahapan" tata tertib, termasuk ejaannya, kecuali
+     * tahap 50 yang kalimatnya ditetapkan pengguna.
      */
     public function tindakan(): string
     {
         return match ($this) {
-            self::Tahap25 => 'Peringatan tertulis wali kelas dan BK',
-            self::Tahap50 => 'Panggilan orang tua dan peringatan tertulis',
-            self::Tahap70 => 'Panggilan orang tua dan perjanjian tertulis (wali kelas, BK, Pembina Kesiswaan, diketahui kepala sekolah)',
-            self::Tahap80 => 'Panggilan orang tua, peringatan terakhir, perjanjian bermeterai, dan skorsing 1 minggu',
-            self::Tahap100 => 'Dikeluarkan',
+            self::Tahap25 => 'diberi peringatan tertulis oleh wali kelas dan BP',
+            self::Tahap50 => 'dipanggil orang tua/wali, diberi peringatan tertulis oleh wali kelas',
+            self::Tahap70 => 'di panggil orang tua/wali di diberi peringatan dan membuat perjanjian tertulis dan ditanda tangani oleh wali kelas, BP, Pembina Kesiswaan dan diketahui oleh kepala sekolah',
+            self::Tahap80 => 'di panggil orang tua/wali diberi peringatan terakhir, membuat perjanjian tertulis diatas materai yang ditanda tangani oleh wali kelas, BP, Pembina Kesiswaan dan diketahui oleh Kepala Sekolah dan diberi sangsi SKORSING selama 1minggu. Apabila siswa melanggar perjanjian yang telah dibuat akan dikembalikan pada orang tua/dikeluarkan dari sekolah',
+            self::Tahap100 => 'maka siswa bersangkutan dikembalikan ke orang tua/dikeluarkan dari sekolah',
         };
     }
 

@@ -403,7 +403,7 @@ class UserResourceTest extends TestCase
 
         Livewire::test(EditUser::class, ['record' => $guru->getRouteKey()])
             ->assertSchemaStateSet(['peran' => null])
-            ->assertFormFieldExists('peran', fn (Select $field): bool => $field->getOptions() === ['super_admin' => 'Super Admin', 'operator' => 'Operator', 'petugas_presensi' => 'Petugas Presensi', 'perangkat_presensi' => 'Perangkat Presensi']
+            ->assertFormFieldExists('peran', fn (Select $field): bool => $field->getOptions() === ['super_admin' => 'Super Admin', 'operator' => 'Operator', 'petugas_presensi' => 'Petugas Presensi', 'perangkat_presensi' => 'Perangkat Presensi', 'bk' => 'BK', 'pembina_kesiswaan' => 'Pembina Kesiswaan']
                 && ! $field->isRequired()
                 && $field->getPlaceholder() === 'Tanpa akses panel')
             ->call('save')

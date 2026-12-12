@@ -47,10 +47,10 @@ class TahapPoinTest extends TestCase
     public function test_each_stage_names_its_threshold_and_follow_up(): void
     {
         $this->assertSame('Tahap 25 poin', TahapPoin::Tahap25->label());
-        $this->assertSame('Peringatan tertulis wali kelas dan BK', TahapPoin::Tahap25->tindakan());
-        $this->assertSame('Panggilan orang tua dan peringatan tertulis', TahapPoin::Tahap50->tindakan());
-        $this->assertSame('Panggilan orang tua dan perjanjian tertulis (wali kelas, BK, Pembina Kesiswaan, diketahui kepala sekolah)', TahapPoin::Tahap70->tindakan());
-        $this->assertSame('Panggilan orang tua, peringatan terakhir, perjanjian bermeterai, dan skorsing 1 minggu', TahapPoin::Tahap80->tindakan());
-        $this->assertSame('Dikeluarkan', TahapPoin::Tahap100->tindakan());
+        $this->assertSame('diberi peringatan tertulis oleh wali kelas dan BP', TahapPoin::Tahap25->tindakan());
+        $this->assertSame('dipanggil orang tua/wali, diberi peringatan tertulis oleh wali kelas', TahapPoin::Tahap50->tindakan());
+        $this->assertSame('di panggil orang tua/wali di diberi peringatan dan membuat perjanjian tertulis dan ditanda tangani oleh wali kelas, BP, Pembina Kesiswaan dan diketahui oleh kepala sekolah', TahapPoin::Tahap70->tindakan());
+        $this->assertSame('di panggil orang tua/wali diberi peringatan terakhir, membuat perjanjian tertulis diatas materai yang ditanda tangani oleh wali kelas, BP, Pembina Kesiswaan dan diketahui oleh Kepala Sekolah dan diberi sangsi SKORSING selama 1minggu. Apabila siswa melanggar perjanjian yang telah dibuat akan dikembalikan pada orang tua/dikeluarkan dari sekolah', TahapPoin::Tahap80->tindakan());
+        $this->assertSame('maka siswa bersangkutan dikembalikan ke orang tua/dikeluarkan dari sekolah', TahapPoin::Tahap100->tindakan());
     }
 }
