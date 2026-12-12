@@ -28,10 +28,10 @@ use Spatie\LaravelSettings\Exceptions\MissingSettings;
  *   mempertahankan zona tersimpan. Sesudah commit zona itu menjadi zona
  *   waktu aplikasi (terapkanZonaWaktu), seperti saat boot. Waktu yang sudah
  *   tersimpan sebagai TIMESTAMP atau DATETIME tidak dikonversi;
- * - kepala_sekolah_ptk_id, kalau diisi dan diubah, harus PTK berstatus
- *   aktif. Kepala sekolah tersimpan yang kemudian tidak aktif tidak
- *   menghalangi penyimpanan isian lain; layar memberi peringatan lewat
- *   kepalaSekolahTidakAktif. PTK dibaca lewat kontrak CalonKepalaSekolah
+ * - kepala_sekolah_ptk_id, kalau diisi dan diubah, harus guru berstatus
+ *   aktif (bukan tendik). Kepala sekolah tersimpan yang kemudian bukan
+ *   guru aktif tidak menghalangi penyimpanan isian lain; layar memberi
+ *   peringatan lewat kepalaSekolahBukanGuruAktif. PTK dibaca lewat kontrak CalonKepalaSekolah
  *   (diisi People), jadi Foundation tidak bergantung pada People. Ini
  *   sementara sampai ada riwayat jabatan di langkah verifikasi dokumen;
  * - pembina_kesiswaan_ptk_id, kalau diisi dan diubah, harus guru berstatus
@@ -136,9 +136,9 @@ class PengaturanSekolahService
     }
 
     /**
-     * Kepala sekolah yang boleh dipilih: guru dan staf berstatus aktif, urut
-     * nama, sebagai id => nama lengkap bergelar. Kepala sekolah tersimpan
-     * yang sudah tidak aktif ikut di depan dengan tanda "(tidak aktif)",
+     * Kepala sekolah yang boleh dipilih: guru berstatus aktif, urut nama,
+     * sebagai id => nama lengkap bergelar. Kepala sekolah tersimpan yang
+     * sudah bukan guru aktif ikut di depan dengan tanda "(tidak aktif)",
      * supaya isian lain tetap bisa disimpan tanpa menggantinya.
      *
      * @return array<int, string>
@@ -180,14 +180,24 @@ class PengaturanSekolahService
     }
 
     /**
-     * Apakah kepala sekolah tersimpan sudah tidak aktif (atau datanya
-     * hilang), untuk peringatan di layar.
+     * Apakah kepala sekolah tersimpan bukan guru aktif (nonaktif, tendik,
+     * atau datanya hilang), untuk peringatan di layar. Kosong berarti
+     * tidak ada yang diperingatkan.
      */
-    public function kepalaSekolahTidakAktif(): bool
+    public function kepalaSekolahBukanGuruAktif(): bool
     {
         $tersimpan = $this->settings()->kepala_sekolah_ptk_id;
 
         return $tersimpan !== null && ! $this->calonKepalaSekolah->aktif($tersimpan);
+    }
+
+    /**
+     * Sama dengan kepalaSekolahBukanGuruAktif; nama lama untuk peringatan di
+     * form Pengaturan Sekolah.
+     */
+    public function kepalaSekolahTidakAktif(): bool
+    {
+        return $this->kepalaSekolahBukanGuruAktif();
     }
 
     /**
@@ -261,7 +271,7 @@ class PengaturanSekolahService
                 }
 
                 if (! $angka || ! $this->calonKepalaSekolah->aktif((int) $value)) {
-                    $fail('Kepala sekolah harus guru atau staf yang berstatus aktif.');
+                    $fail('Kepala sekolah harus guru yang berstatus aktif.');
                 }
             }],
             'pembina_kesiswaan_ptk_id' => ['nullable', function (string $attribute, mixed $value, Closure $fail) use ($current): void {

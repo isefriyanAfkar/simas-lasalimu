@@ -3,13 +3,14 @@
 namespace App\Domains\People\Services;
 
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
+use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
 
 /**
  * Calon kepala sekolah untuk Pengaturan Sekolah
  * (App\Domains\Foundation\Services\PengaturanSekolahService), diikat di
- * AppServiceProvider: guru dan staf berstatus aktif. Hanya membaca.
+ * AppServiceProvider: guru (bukan tendik) berstatus aktif. Hanya membaca.
  */
 class KepalaSekolahDariPtk implements CalonKepalaSekolah
 {
@@ -17,6 +18,7 @@ class KepalaSekolahDariPtk implements CalonKepalaSekolah
     {
         return Ptk::query()
             ->with('user')
+            ->where('jenis_ptk', JenisPtk::Guru->value)
             ->where('status', StatusPtk::Aktif->value)
             ->get()
             ->sortBy(fn (Ptk $ptk): string => $ptk->user->name)
@@ -26,7 +28,11 @@ class KepalaSekolahDariPtk implements CalonKepalaSekolah
 
     public function aktif(int $ptkId): bool
     {
-        return Ptk::query()->whereKey($ptkId)->where('status', StatusPtk::Aktif->value)->exists();
+        return Ptk::query()
+            ->whereKey($ptkId)
+            ->where('jenis_ptk', JenisPtk::Guru->value)
+            ->where('status', StatusPtk::Aktif->value)
+            ->exists();
     }
 
     public function namaLengkap(int $ptkId): ?string

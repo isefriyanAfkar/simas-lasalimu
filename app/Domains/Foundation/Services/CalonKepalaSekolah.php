@@ -3,7 +3,8 @@
 namespace App\Domains\Foundation\Services;
 
 /**
- * Guru dan staf yang boleh menjadi kepala sekolah di Pengaturan Sekolah,
+ * Guru (bukan tendik) berstatus aktif yang boleh menjadi kepala sekolah di
+ * Pengaturan Sekolah,
  * tanpa membuat Foundation bergantung pada People (People sudah memakai
  * Foundation). People yang mengisinya
  * (App\Domains\People\Services\KepalaSekolahDariPtk, diikat di
@@ -13,14 +14,14 @@ namespace App\Domains\Foundation\Services;
 interface CalonKepalaSekolah
 {
     /**
-     * Guru dan staf berstatus aktif, urut nama.
+     * Guru berstatus aktif, urut nama.
      *
      * @return array<int, string> id PTK => nama lengkap bergelar
      */
     public function pilihan(): array;
 
     /**
-     * Apakah PTK $ptkId ada dan berstatus aktif.
+     * Apakah PTK $ptkId ada dan guru berstatus aktif.
      */
     public function aktif(int $ptkId): bool;
 

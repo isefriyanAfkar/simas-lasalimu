@@ -280,21 +280,65 @@ class PengaturanSekolahServiceTest extends TestCase
         ]);
     }
 
-    public function test_kepala_sekolah_harus_ptk_aktif(): void
+    public function test_kepala_sekolah_harus_guru_aktif(): void
     {
         $superAdmin = User::factory()->superAdmin()->create();
         $pensiun = $this->ptk('Darto', StatusPtk::Pensiun);
+        $tendik = $this->ptk('Sari', StatusPtk::Aktif, ['jenis_ptk' => JenisPtk::Tendik]);
 
-        foreach ([$pensiun->id, 999999, 'abc'] as $id) {
+        foreach ([$pensiun->id, $tendik->id, 999999, 'abc'] as $id) {
             try {
                 $this->service()->simpan($superAdmin, [...$this->validData(), 'kepala_sekolah_ptk_id' => $id]);
                 $this->fail("Kepala sekolah {$id} diterima.");
             } catch (ValidationException $exception) {
-                $this->assertSame(['Kepala sekolah harus guru atau staf yang berstatus aktif.'], $exception->errors()['kepala_sekolah_ptk_id']);
+                $this->assertSame(['Kepala sekolah harus guru yang berstatus aktif.'], $exception->errors()['kepala_sekolah_ptk_id']);
             }
         }
 
         $this->assertNull($this->freshSettings()->kepala_sekolah_ptk_id);
+    }
+
+    public function test_guru_aktif_diterima_sebagai_kepala_sekolah(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $guru = $this->ptk('Hafida', StatusPtk::Aktif);
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'kepala_sekolah_ptk_id' => $guru->id]);
+
+        $this->assertSame($guru->id, $this->freshSettings()->kepala_sekolah_ptk_id);
+        $this->assertFalse($this->service()->kepalaSekolahBukanGuruAktif());
+    }
+
+    /**
+     * Kepala sekolah tersimpan yang kini tendik atau nonaktif tidak
+     * menghalangi penyimpanan isian lain, tetapi ditandai dan tetap muncul
+     * di pilihan.
+     */
+    public function test_kepala_sekolah_tersimpan_yang_kini_tendik_tetap_tersimpan_saat_form_disimpan(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $sari = $this->ptk('Sari', StatusPtk::Aktif);
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'kepala_sekolah_ptk_id' => $sari->id]);
+        Ptk::query()->whereKey($sari->id)->update(['jenis_ptk' => JenisPtk::Tendik->value]);
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'telepon' => '0402888888', 'kepala_sekolah_ptk_id' => (string) $sari->id]);
+
+        $this->assertSame(['0402888888', $sari->id], [$this->freshSettings()->telepon, $this->freshSettings()->kepala_sekolah_ptk_id]);
+        $this->assertTrue($this->service()->kepalaSekolahBukanGuruAktif());
+        $this->assertSame([$sari->id => 'Sari (tidak aktif)'], $this->service()->opsiKepalaSekolah());
+    }
+
+    public function test_kepala_sekolah_bukan_guru_aktif_hanya_kalau_tersimpan_dan_tidak_memenuhi(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $this->assertFalse($this->service()->kepalaSekolahBukanGuruAktif());
+
+        $guru = $this->ptk('Hafida', StatusPtk::Aktif);
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'kepala_sekolah_ptk_id' => $guru->id]);
+        $this->assertFalse($this->service()->kepalaSekolahBukanGuruAktif());
+
+        Ptk::query()->whereKey($guru->id)->update(['status' => StatusPtk::Pensiun->value, 'tanggal_keluar' => '2026-11-30']);
+        $this->assertTrue($this->service()->kepalaSekolahBukanGuruAktif());
     }
 
     /**
@@ -364,11 +408,12 @@ class PengaturanSekolahServiceTest extends TestCase
         $this->assertSame('logo-instansi/baru.png', $this->freshSettings()->logo_instansi);
     }
 
-    public function test_pilihan_kepala_sekolah_hanya_ptk_aktif_urut_nama_bergelar(): void
+    public function test_pilihan_kepala_sekolah_hanya_guru_aktif_urut_nama_bergelar(): void
     {
         $sari = $this->ptk('Sari', StatusPtk::Aktif);
         $hafida = $this->ptk('Hafida', StatusPtk::Aktif, ['gelar_depan' => 'Dra.', 'gelar_belakang' => 'S.Pd.']);
         $this->ptk('Darto', StatusPtk::Pensiun);
+        $this->ptk('Budi', StatusPtk::Aktif, ['jenis_ptk' => JenisPtk::Tendik]);
 
         $this->assertSame([$hafida->id => 'Dra. Hafida, S.Pd.', $sari->id => 'Sari'], $this->service()->opsiKepalaSekolah());
     }
