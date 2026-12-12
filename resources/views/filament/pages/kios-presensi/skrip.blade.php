@@ -1,65 +1,72 @@
 {{--
-    The kiosk's browser logic, in one place. Not covered by PHPUnit: tested by
-    hand with docs/uji-manual-kios.md. The server side (what a scan records,
-    which kind of result it answers, the server time for the clock) is in
+    Logika browser kios, di satu tempat. Tidak tercakup PHPUnit: diuji dengan
+    tangan lewat docs/uji-manual-kios.md (bagian kamera juga otomatis lewat
+    scripts/uji-kamera-kios.ps1). Sisi server (apa yang dicatat sebuah scan,
+    jenis hasil yang dijawab, waktu server untuk jam) ada di
     App\Filament\Pages\KiosPresensi.
 --}}
 <script>
     /**
-     * Alpine component of the gate kiosk (x-data="kiosPresensi()").
+     * Komponen Alpine kios gerbang (x-data="kiosPresensi()").
      *
-     * Queue: a card reader or QR scanner types the code into the hidden,
-     * always-focused field and presses Enter. Every reading goes into a
-     * queue and is sent to $wire.pindai() one at a time, oldest first, so a
-     * card tapped while the previous scan is still on its way is never
-     * dropped. At most MAKS_ANTREAN readings wait; more are ignored (a
-     * reader stuck sending).
+     * Antrean: pembaca kartu atau pemindai QR mengetikkan kode ke kolom
+     * tersembunyi yang selalu berfokus, lalu menekan Enter. Setiap bacaan
+     * masuk ke antrean dan dikirim ke $wire.pindai() satu per satu, yang
+     * terlama dulu, sehingga kartu yang ditempelkan selagi scan sebelumnya
+     * masih di jalan tidak pernah hilang. Paling banyak MAKS_ANTREAN bacaan
+     * menunggu; selebihnya diabaikan (pembaca yang macet mengirim).
      *
-     * Old result hidden: as soon as a reading is being sent, the previous
-     * result card is hidden and "Memproses…" shows, so the next person
-     * never mistakes the previous person's card for their own. A new result
-     * stays for TAMPIL_MS, or until the next queued reading is sent, but at
-     * least TAMPIL_MIN_MS, so each person in a quick line still sees theirs.
+     * Hasil lama disembunyikan: begitu sebuah bacaan dikirim, kartu hasil
+     * sebelumnya disembunyikan dan "Memproses…" tampil, supaya orang
+     * berikutnya tidak mengira kartu orang sebelumnya adalah miliknya. Hasil
+     * baru tampil selama TAMPIL_MS, atau sampai bacaan berikutnya di antrean
+     * dikirim, tetapi sekurang-kurangnya TAMPIL_MIN_MS, sehingga setiap orang
+     * di antrean yang cepat tetap sempat melihat hasilnya.
      *
-     * Tone per kind of result (the answer of pindai()):
-     * - diterima (arrival or leaving recorded): two rising high tones
-     * - ganda (already recorded, nothing changed): one middle tone
-     * - ditolak, and a failed request: three low buzzes
+     * Nada per jenis hasil (jawaban pindai()):
+     * - diterima (kedatangan atau kepulangan tercatat): dua nada tinggi naik
+     * - ganda (sudah tercatat, tidak ada yang berubah): satu nada sedang
+     * - ditolak, dan permintaan yang gagal: tiga dengung rendah
      *
-     * Clock: the time shown is the server time (waktuServerMs, from
-     * tetapHidup()) plus the time passed on the device since, drawn every
-     * second in the school's time zone. It never counts seconds itself, so a
-     * timer held back while the window is hidden cannot make it wrong; the
-     * device's own clock and time zone do not matter. When the page is seen
-     * again (visibilitychange, focus) it asks the server at once
-     * (tetapHidup), which also renews the session or, if the session is
-     * gone, reloads the page (see Errors) before anyone scans.
+     * Jam: waktu yang tampil adalah waktu server (waktuServerMs, dari
+     * tetapHidup()) ditambah waktu yang berlalu di perangkat sejak itu,
+     * digambar tiap detik dalam zona waktu sekolah. Jam tidak pernah menghitung
+     * detik sendiri, jadi pewaktu yang tertahan selagi jendela tersembunyi
+     * tidak bisa membuatnya salah; jam dan zona waktu perangkat sendiri tidak
+     * berpengaruh. Saat halaman terlihat lagi (visibilitychange, focus) kios
+     * langsung bertanya ke server (tetapHidup), yang sekaligus memperbarui
+     * sesi atau, kalau sesi sudah hilang, memuat ulang halaman (lihat Galat)
+     * sebelum ada yang melakukan scan.
      *
-     * Errors: the Livewire error window never covers the kiosk.
-     * - 419 (page expired, for example after the laptop slept past the
-     *   session on plain HTTP): the page reloads by itself, the "remember
-     *   me" cookie signs the device in again, and the page asks for the scan
-     *   once more
-     * - any other server error, or no connection: the screen shows
-     *   "Tidak terhubung ke server. Ulangi scan." with the refusal tone, and
-     *   the next reading in the queue is sent as usual
-     * Two layers, so that a missed interceptor cannot bring the window back:
-     * a Livewire request interceptor (preventDefault), and a fallback that
-     * answers Livewire's "This page has expired" / empty-response question
-     * by reloading, and closes an error window that still appears. When the
-     * interceptor is in place, <html data-kios-sesi="aktif"> is set, to check
-     * in the browser console during manual tests.
+     * Galat: jendela galat Livewire tidak pernah menutupi kios.
+     * - 419 (halaman kedaluwarsa, misalnya sesudah laptop tidur melewati
+     *   masa sesi di HTTP biasa): halaman memuat ulang sendiri, cookie
+     *   "ingat saya" memasukkan perangkat lagi, dan halaman meminta scan
+     *   diulang
+     * - galat server lain, atau tanpa koneksi: layar menampilkan "Tidak
+     *   terhubung ke server. Ulangi scan." dengan nada tolak, dan bacaan
+     *   berikutnya di antrean dikirim seperti biasa
+     * Dua lapis, supaya interseptor yang terlewat tidak bisa mengembalikan
+     * jendela itu: interseptor permintaan Livewire (preventDefault), dan
+     * cadangan yang menjawab pertanyaan Livewire "This page has expired" /
+     * respons kosong dengan memuat ulang, serta menutup jendela galat yang
+     * masih muncul. Saat interseptor terpasang, <html data-kios-sesi="aktif">
+     * diberi nilai, untuk diperiksa di konsol browser saat uji manual.
      *
-     * Focus: the hidden field takes the focus back every second, after it
-     * loses it, and after every scan, so the reader always types into it.
-     * The camera list (data-kios-tetap-fokus) may keep the focus while
-     * someone is choosing, at most TAHAN_FOKUS_MS (10 s); after a camera is
-     * chosen the focus goes back at once. A card read while the list has the
-     * focus is lost, so choose the camera when nobody is in line. The field
-     * asks for no on-screen keyboard (inputmode="none").
+     * Fokus: kolom tersembunyi mengambil fokus kembali tiap detik, sesudah
+     * kehilangannya, dan sesudah setiap scan, sehingga pembaca selalu
+     * mengetik ke kolom itu. Daftar kamera (data-kios-tetap-fokus) boleh
+     * menahan fokus selagi seseorang memilih, paling lama TAHAN_FOKUS_MS
+     * (10 detik); sesudah kamera dipilih fokus kembali seketika. Kartu yang
+     * dibaca selagi daftar memegang fokus hilang, jadi pilih kamera saat tidak
+     * ada antrean. Kolom itu tidak meminta keyboard layar (inputmode="none").
      *
-     * Camera: merged in from kamera.blade.php (window.kiosKamera); a code
-     * read by the camera goes into the same queue through masukkan().
+     * Kamera: bagian kamera bersama (filament/kamera-qr/skrip.blade.php,
+     * window.kameraQr) digabung ke komponen ini; kios menyerahkan kode yang
+     * terbaca kamera ke antrean yang sama lewat masukkan() (opsi padaKode),
+     * memakai x-ref="video", menyimpan pilihan di localStorage "kios-kamera",
+     * dan mengembalikan fokus ke kolom kartu lewat fokus() (opsi
+     * setelahKontrol).
      */
     window.kiosPresensi = function (sumber = {}) {
         const MAKS_ANTREAN = 20;
@@ -74,7 +81,15 @@
         };
 
         return {
-            ...(window.kiosKamera ? window.kiosKamera(sumber) : {}),
+            ...(window.kameraQr ? window.kameraQr(sumber, {
+                kunci: 'kios-kamera',
+                padaKode(kode) {
+                    this.masukkan(kode);
+                },
+                setelahKontrol(paksa) {
+                    this.fokus(paksa);
+                },
+            }) : {}),
             kode: '',
             antrean: [],
             sibuk: false,

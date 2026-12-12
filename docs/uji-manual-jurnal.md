@@ -8,7 +8,7 @@ Logika browser halaman Isi jurnal ada di satu tempat,
   `wire:model` tanpa `.live`, jadi baru dikirim bersama request berikutnya.
 - `window.jurnalGuru`: draf lokal di localStorage, pesan "Jurnal belum
   terkirim" dengan tombol Kirim ulang, pindai kartu siswa dengan kamera
-  HP (memakai `window.kiosKamera` dari kamera kios tanpa mengubahnya), dan
+  HP (memakai `window.kameraQr`, kamera QR yang dipakai bersama kios), dan
   pembatalan unggahan foto yang macet karena sambungan putus.
 
 PHPUnit sudah memeriksa sisi server (peserta, status awal, simpan, versi

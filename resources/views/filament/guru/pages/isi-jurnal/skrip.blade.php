@@ -4,8 +4,8 @@
     dengan kamera (jurnalGuru). Tidak diuji PHPUnit: diuji dengan
     docs/uji-manual-jurnal.md dan uji Edge headless. Sisi server (peserta,
     status awal, kunci draf, pindaiKartu, penyimpanan) ada di
-    App\Filament\Guru\Pages\IsiJurnal. Kamera memakai window.kiosKamera
-    dari filament/pages/kios-presensi/kamera.blade.php tanpa mengubahnya.
+    App\Filament\Guru\Pages\IsiJurnal. Kamera memakai window.kameraQr
+    dari filament/kamera-qr/skrip.blade.php, bersama kios.
 --}}
 <script>
     /**
@@ -101,7 +101,7 @@
      * dipilih lagi, sehingga guru bisa memotret atau memilih lagi tanpa
      * memuat ulang halaman. Tombol simpan nonaktif selama mengunggah.
      *
-     * Pindai kartu: kamera dari window.kiosKamera (pembaca ZXing-WASM yang
+     * Pindai kartu: kamera dari window.kameraQr (pembaca ZXing-WASM yang
      * sama dengan kios, satu tombol Nyalakan/Matikan kamera), tanpa
      * pilihan tersimpan kios (localStorage kios-kamera tidak disentuh) dan
      * tanpa pilihan kamera: selalu kamera belakang. Kode yang terbaca
@@ -132,7 +132,11 @@
         const BATAS_DIAM_MS = 20000;
         const AKSI_UNGGAH = ['_startUpload', '_finishUpload', '_uploadErrored'];
 
-        const kamera = window.kiosKamera({ wasm: data.wasm });
+        const kamera = window.kameraQr({ wasm: data.wasm }, {
+            padaKode(kode) {
+                this.masukkan(kode);
+            },
+        });
         const kameraGagalKios = kamera.kameraGagal;
         const permintaanUnggah = new Set();
         let pengawasUnggah = null;
@@ -359,8 +363,6 @@
                 this.belumTerkirim = null;
                 this.$wire.simpan();
             },
-
-            fokus() {},
 
             tombolKamera() {
                 if (this.kamera.status === 'mati') {

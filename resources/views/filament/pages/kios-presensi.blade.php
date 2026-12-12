@@ -5,9 +5,8 @@
     x-data="kiosPresensi({ wasm: $el.dataset.kiosWasm })"
     x-init="mulai()"
 >
-    {{-- QR reader for the camera, served by this server (public/vendor/kios-qr/README.md). --}}
-    <script src="{{ asset('vendor/kios-qr/barcode-detector-3.2.5.ponyfill.iife.js') }}"></script>
-    @include('filament.pages.kios-presensi.kamera')
+    {{-- Pembaca QR kamera (ponyfill dan logika kamera), dilayani server ini (public/vendor/kios-qr/README.md). --}}
+    @include('filament.kamera-qr.skrip')
     @include('filament.pages.kios-presensi.skrip')
 
     <style>

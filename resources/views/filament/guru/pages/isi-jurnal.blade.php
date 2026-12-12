@@ -7,9 +7,8 @@
     pindai kartu di isi-jurnal/skrip (kamera dari kamera kios).
 --}}
 <x-filament-panels::page>
-    {{-- Pembaca QR kamera, dilayani server ini (public/vendor/kios-qr/README.md). --}}
-    <script src="{{ asset('vendor/kios-qr/barcode-detector-3.2.5.ponyfill.iife.js') }}" data-navigate-once></script>
-    @include('filament.pages.kios-presensi.kamera')
+    {{-- Pembaca QR kamera (ponyfill dan logika kamera), dilayani server ini (public/vendor/kios-qr/README.md). --}}
+    @include('filament.kamera-qr.skrip', ['sekaliNavigasi' => true])
     @include('filament.guru.pages.isi-jurnal.skrip')
 
     <style>

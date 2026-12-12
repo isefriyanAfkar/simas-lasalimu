@@ -2,10 +2,21 @@
 
 Logika browser kios (antrean scan, penyembunyian hasil lama, nada, jam,
 penanganan sesi dan galat, fokus) ada di `resources/views/filament/pages/kios-presensi/skrip.blade.php`,
-dan logika kamera ada di `resources/views/filament/pages/kios-presensi/kamera.blade.php`.
+dan logika kamera ada di `resources/views/filament/kamera-qr/skrip.blade.php`
+(`window.kameraQr`, dipakai bersama kios dan halaman Isi jurnal).
 Keduanya tidak tercakup PHPUnit. Jalankan daftar ini setiap kali file itu, view kios,
 `App\Filament\Pages\KiosPresensi`, atau isi `public/vendor/kios-qr/` diubah, dan
 sebelum kios dipasang di sekolah.
+
+Sebagian bagian kamera juga diuji otomatis di Edge headless dengan kamera
+palsu yang menampilkan QR: `scripts/uji-kamera-kios.ps1` (jalankan dengan
+`powershell -ExecutionPolicy Bypass -File scripts\uji-kamera-kios.ps1`;
+`-Sumber <commit>` menjalankan uji yang sama terhadap skrip di commit itu).
+Skrip itu membuktikan kamera menyala dan QR terbaca lalu masuk antrean
+dengan kode yang benar (K2, K3, K4, K6), Matikan menghentikan semua track
+(K14 sebagian), izin ditolak (K8), dan pembaca `.wasm` gagal dimuat (K9).
+Uji otomatis itu **tidak menggantikan** daftar di bawah: hanya yang manual
+yang menguji kamera sungguhan, HP, https, dan tampilan.
 
 ## Persiapan
 
