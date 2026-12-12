@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Domains\Foundation\Services\UserService;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
@@ -14,6 +15,8 @@ use Tests\TestCase;
  */
 class TerjemahanIndonesiaTest extends TestCase
 {
+    use LazilyRefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
