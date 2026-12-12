@@ -37,8 +37,12 @@
 
     Sumber skrip bisa dipilih: -Sumber kerja (bawaan) memakai berkas di
     folder kerja; -Sumber <rujukan git> (mis. 579fd81 atau HEAD) memakai isi
-    commit itu, termasuk letak lama kamera.blade.php (window.kiosKamera),
-    supaya uji yang sama dijalankan sebelum dan sesudah refaktor.
+    commit itu, supaya uji yang sama dijalankan sebelum dan sesudah refaktor.
+    Letak skrip kamera menyesuaikan commit yang dibaca: commit sebelum 287a508
+    memakai resources/views/filament/pages/kios-presensi/kamera.blade.php
+    (window.kiosKamera), dan sejak 287a508 memakai
+    resources/views/filament/kamera-qr/skrip.blade.php (window.kameraQr).
+    Skrip memilih letak yang ada di commit itu.
 
     Keluar dengan kode 0 kalau semua LULUS, 1 kalau ada yang GAGAL atau hasil
     tidak terbaca.
