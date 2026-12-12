@@ -24,7 +24,10 @@ use Carbon\CarbonImmutable;
  * 4. untuk tahap baru: belum ada baris, dibuat berstatus menunggu; ada dan
  *    gugur, DIAKTIFKAN KEMBALI (baris yang sama, total dan waktu
  *    diperbarui, alasan gugur dikosongkan); ada dan menunggu atau selesai,
- *    dibiarkan.
+ *    dibiarkan. Syarat: kalau di tahun ajaran dan untuk siswa yang sama sudah
+ *    ada tindak lanjut SELESAI dengan tahap LEBIH TINGGI dari tahap baru,
+ *    tahap baru tidak dibuat dan tidak diaktifkan kembali (tahap yang lebih
+ *    tinggi sudah ditangani, jadi tahap di bawahnya tidak perlu lagi).
  * Lompatan hanya membuat tahap tertinggi; tahap di bawahnya yang belum
  * pernah ada tidak dibuat. Tugas SELESAI tidak pernah disentuh.
  *
@@ -45,6 +48,10 @@ class TahapanPoin
      * baris ringkasan_poin siswa dan tahun ajaran itu (PoinService), supaya
      * dua penulis bersamaan tidak membuat tugas ganda. Jangan dipanggil dari
      * tempat lain.
+     *
+     * Langkah 2 dan 3 (gugur) selalu berjalan. Langkah 4 (buat atau aktifkan
+     * kembali tahap baru) dilewati kalau sudah ada tindak lanjut selesai di
+     * tahap yang lebih tinggi dari tahap baru.
      */
     public function sesuaikan(int $siswaId, int $tahunAjaranId, int $totalPelanggaran): void
     {
@@ -70,6 +77,15 @@ class TahapanPoin
         }
 
         if ($tahapBaru === null) {
+            return;
+        }
+
+        $sudahSelesaiDiAtas = $tugas->contains(
+            fn (TindakLanjutPoin $baris): bool => $baris->status === StatusTindakLanjut::Selesai
+                && $baris->tahap->ambang() > $tahapBaru->ambang(),
+        );
+
+        if ($sudahSelesaiDiAtas) {
             return;
         }
 

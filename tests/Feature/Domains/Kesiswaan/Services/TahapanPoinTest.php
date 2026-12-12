@@ -139,6 +139,66 @@ class TahapanPoinTest extends TestCase
         $this->assertSame('Total poin turun di bawah ambang', $semua[1]->alasan_gugur);
     }
 
+    /**
+     * Skenario: total 30 membuat tahap 25; naik ke 50 membuat tahap 50 dan
+     * menggugurkan tahap 25 (dilampaui). Tahap 25 jadi baris gugur yang
+     * bisa diaktifkan kembali. Tahap 50 ditandai selesai, lalu total turun
+     * ke 30: tahap 25 tidak boleh diaktifkan kembali.
+     */
+    public function test_a_dropped_lower_threshold_is_not_reactivated_when_a_higher_one_is_finished(): void
+    {
+        $this->tambah(30);
+        $naik = $this->tambah(20);
+        // Fixture: BK menandai tahap 50 selesai; layar penanganannya belum ada, jadi diset lewat model.
+        TindakLanjutPoin::query()->where('tahap', TahapPoin::Tahap50)->update(['status' => StatusTindakLanjut::Selesai]);
+
+        $this->service()->batal($this->pelaku, $naik, 'Salah catat');
+
+        $semua = TindakLanjutPoin::query()->orderBy('tahap')->get();
+        $this->assertSame([TahapPoin::Tahap25, TahapPoin::Tahap50], $semua->pluck('tahap')->all());
+        $this->assertSame([StatusTindakLanjut::Gugur, StatusTindakLanjut::Selesai], $semua->pluck('status')->all());
+        $this->assertSame(0, $semua->where('status', StatusTindakLanjut::Menunggu)->count());
+        $this->assertSame(0, Activity::query()->where('event', 'tahap_poin_diaktifkan_kembali')->count());
+    }
+
+    /**
+     * Skenario: tahap 25 tidak pernah ada (total langsung 55 membuat tahap
+     * 50). Tahap 50 selesai, catatan dibatalkan (total 0), lalu total 30:
+     * tahap 25 tidak boleh dibuat.
+     */
+    public function test_a_lower_threshold_is_not_created_when_a_higher_one_is_finished(): void
+    {
+        $besar = $this->tambah(55);
+        // Fixture: tahap 50 ditandai selesai lewat model (layar penanganan belum ada).
+        $this->satuTugas()->update(['status' => StatusTindakLanjut::Selesai]);
+        $this->service()->batal($this->pelaku, $besar, 'Salah catat');
+
+        $this->tambah(30);
+
+        $semua = TindakLanjutPoin::query()->get();
+        $this->assertCount(1, $semua);
+        $this->assertSame([TahapPoin::Tahap50, StatusTindakLanjut::Selesai], [$semua[0]->tahap, $semua[0]->status]);
+        $this->assertSame(0, $semua->where('status', StatusTindakLanjut::Menunggu)->count());
+    }
+
+    public function test_a_higher_threshold_is_created_after_falling_below_a_finished_one(): void
+    {
+        $this->tambah(30);
+        $naik = $this->tambah(20);
+        // Fixture: tahap 50 ditandai selesai lewat model (layar penanganan belum ada).
+        TindakLanjutPoin::query()->where('tahap', TahapPoin::Tahap50)->update(['status' => StatusTindakLanjut::Selesai]);
+        $this->service()->batal($this->pelaku, $naik, 'Salah catat');
+        Event::fake([TahapPoinTercapai::class]);
+
+        $this->tambah(40);
+
+        $semua = TindakLanjutPoin::query()->orderBy('tahap')->get();
+        $this->assertSame([TahapPoin::Tahap25, TahapPoin::Tahap50, TahapPoin::Tahap70], $semua->pluck('tahap')->all());
+        $this->assertSame([StatusTindakLanjut::Gugur, StatusTindakLanjut::Selesai, StatusTindakLanjut::Menunggu], $semua->pluck('status')->all());
+        Event::assertDispatchedTimes(TahapPoinTercapai::class, 1);
+        Event::assertDispatched(TahapPoinTercapai::class, fn (TahapPoinTercapai $e): bool => $e->tahap === TahapPoin::Tahap70 && $e->total === 70);
+    }
+
     public function test_a_finished_follow_up_is_never_touched_when_the_total_falls(): void
     {
         $catatan = $this->tambah(25);
