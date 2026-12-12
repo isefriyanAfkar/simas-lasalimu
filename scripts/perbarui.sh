@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Memperbarui SIMAS di server: down, backup database, git pull, composer
-# install, migrate, seeder peran dan izin, cache ulang, up.
+# install, migrate, seeder peran dan izin, seeder aturan poin, cache ulang,
+# up.
 #
 # Pemakaian (dari folder aplikasi, yang berisi file artisan):
 #   PHP_BIN=<jalur php> COMPOSER_PHAR=<jalur composer> bash scripts/perbarui.sh
@@ -263,6 +264,7 @@ run "Ambil kode terbaru" git pull --ff-only
 run "Pasang dependensi" "${COMPOSER[@]}" install --no-dev --optimize-autoloader --no-interaction
 run "Migrasi database" "$PHP_BIN" artisan migrate --force
 run "Seeder peran dan izin" "$PHP_BIN" artisan db:seed --class=PeranDanIzinSeeder --force
+run "Seeder aturan poin" "$PHP_BIN" artisan db:seed --class=AturanPoinSeeder --force
 run "Buang cache lama" "$PHP_BIN" artisan optimize:clear
 run "Buat cache baru" "$PHP_BIN" artisan optimize
 run "Nyalakan situs" "$PHP_BIN" artisan up

@@ -193,6 +193,7 @@ Ikuti langkah 3 sampai 6 di [pemasangan.md](pemasangan.md), dengan
 ```bash
 /opt/alt/php84/usr/bin/php artisan migrate --force
 /opt/alt/php84/usr/bin/php artisan db:seed --class=PeranDanIzinSeeder --force
+/opt/alt/php84/usr/bin/php artisan db:seed --class=AturanPoinSeeder --force
 /opt/alt/php84/usr/bin/php artisan storage:link
 /opt/alt/php84/usr/bin/php artisan optimize
 /opt/alt/php84/usr/bin/php artisan simas:buat-super-admin
@@ -396,7 +397,9 @@ PHP_BIN=/opt/alt/php84/usr/bin/php COMPOSER_PHAR=/usr/local/bin/composer2 bash s
 Skrip ini menjalankan berurutan: pemeriksaan prasyarat (sebelum `down`),
 `down`, backup database, `git pull --ff-only`,
 `composer install --no-dev --optimize-autoloader`,
-`migrate --force`, `PeranDanIzinSeeder`, `optimize:clear`, `optimize`, `up`.
+`migrate --force`, `PeranDanIzinSeeder`, `AturanPoinSeeder` (mengisi 43 butir
+tata tertib, 8 prestasi, dan saldo awal, aman diulang, dan tidak menimpa bobot
+yang diubah operator), `optimize:clear`, `optimize`, `up`.
 
 - Skrip menolak jalan kalau folder saat ini tidak berisi file `artisan`,
   `DUMP_BIN` diatur tetapi tidak bisa dijalankan, atau `BACKUP_DIR` berada

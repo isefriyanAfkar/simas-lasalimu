@@ -35,17 +35,18 @@ enum TahapPoin: int
 
     /**
      * Tindak lanjut yang ditetapkan tata tertib untuk tahap ini. Teksnya
-     * mengikuti bagian "Tahapan" tata tertib, termasuk ejaannya, kecuali
-     * tahap 50 yang kalimatnya ditetapkan pengguna.
+     * berasal dari bagian "Tahapan" tata tertib, dengan ejaan dan susunan
+     * kalimat yang dirapikan atas persetujuan pengguna, dan ditulis
+     * sebagai kalimat utuh yang diawali huruf kapital.
      */
     public function tindakan(): string
     {
         return match ($this) {
-            self::Tahap25 => 'diberi peringatan tertulis oleh wali kelas dan BP',
-            self::Tahap50 => 'dipanggil orang tua/wali, diberi peringatan tertulis oleh wali kelas',
-            self::Tahap70 => 'di panggil orang tua/wali di diberi peringatan dan membuat perjanjian tertulis dan ditanda tangani oleh wali kelas, BP, Pembina Kesiswaan dan diketahui oleh kepala sekolah',
-            self::Tahap80 => 'di panggil orang tua/wali diberi peringatan terakhir, membuat perjanjian tertulis diatas materai yang ditanda tangani oleh wali kelas, BP, Pembina Kesiswaan dan diketahui oleh Kepala Sekolah dan diberi sangsi SKORSING selama 1minggu. Apabila siswa melanggar perjanjian yang telah dibuat akan dikembalikan pada orang tua/dikeluarkan dari sekolah',
-            self::Tahap100 => 'maka siswa bersangkutan dikembalikan ke orang tua/dikeluarkan dari sekolah',
+            self::Tahap25 => 'Diberi peringatan tertulis oleh wali kelas dan BK',
+            self::Tahap50 => 'Dipanggil orang tua/wali, diberi peringatan tertulis oleh wali kelas',
+            self::Tahap70 => 'Dipanggil orang tua/wali, diberi peringatan, dan membuat perjanjian tertulis yang ditandatangani wali kelas, BK, Pembina Kesiswaan, dan diketahui kepala sekolah',
+            self::Tahap80 => 'Dipanggil orang tua/wali, diberi peringatan terakhir, membuat perjanjian tertulis bermeterai yang ditandatangani wali kelas, BK, Pembina Kesiswaan, dan diketahui kepala sekolah, serta skorsing selama 1 minggu. Bila melanggar perjanjian, siswa dikembalikan kepada orang tua/dikeluarkan dari sekolah',
+            self::Tahap100 => 'Dikembalikan kepada orang tua/dikeluarkan dari sekolah',
         };
     }
 

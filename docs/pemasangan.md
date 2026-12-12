@@ -106,11 +106,14 @@ di repo.
 ```bash
 php artisan migrate --force
 php artisan db:seed --class=PeranDanIzinSeeder --force
+php artisan db:seed --class=AturanPoinSeeder --force
 ```
 
 - `migrate --force` membuat semua tabel, termasuk tabel pengaturan dan nilai awalnya.
 - `PeranDanIzinSeeder` membuat role `super_admin` dan `operator` serta izin
   pengguna. Seeder ini aman dijalankan berulang.
+- `AturanPoinSeeder` mengisi 43 butir tata tertib, 8 prestasi, dan saldo awal,
+  aman diulang, dan tidak menimpa bobot yang diubah operator.
 - **Jangan** menjalankan `php artisan db:seed` tanpa `--class`. `DatabaseSeeder`
   memakai factory untuk data contoh, dan factory butuh paket pengembangan yang
   tidak terpasang dengan `--no-dev`.
@@ -171,6 +174,7 @@ composer install --no-dev --optimize-autoloader
 
 php artisan migrate --force
 php artisan db:seed --class=PeranDanIzinSeeder --force
+php artisan db:seed --class=AturanPoinSeeder --force
 
 php artisan optimize:clear
 php artisan optimize
