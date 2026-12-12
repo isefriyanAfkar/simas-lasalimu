@@ -158,9 +158,13 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   People (guru, siswa, wali murid), dan Attendance (presensi gerbang masuk
   dan pulang: jadwal, kalender, kartu, scan, rekap harian, laporan; serta
   presensi kelas per mapel dan jurnal mengajar yang terbentuk darinya,
-  dengan panel guru /guru). Jangan membuat tabel atau kode untuk presensi
-  kegiatan, poin, perpustakaan, notifikasi, atau halaman jurnal publik.
-- Struktur: app/Domains/{Foundation,Academic,People,Attendance}/{Models,Services,Enums}.
+  dengan panel guru /guru), dan Kesiswaan (E-POIN: aturan poin, catatan
+  pelanggaran dan prestasi, saldo awal, tahapan tata tertib dan tindak
+  lanjutnya, skorsing, surat, dan rekap). Jangan membuat tabel atau kode
+  untuk presensi kegiatan, perpustakaan, notifikasi (termasuk pengiriman
+  ke orang tua atau WA Gateway; E-POIN hanya menyediakan titik sambung),
+  atau halaman jurnal publik.
+- Struktur: app/Domains/{Foundation,Academic,People,Attendance,Kesiswaan}/{Models,Services,Enums}.
   Kelas pengaturan (spatie/laravel-settings) di app/Domains/Foundation/Settings;
   settings migration di database/settings.
   Tampilan Filament di app/Filament. Policy di app/Domains/{Domain}/Policies.
@@ -292,9 +296,22 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - Nama tabel, kolom, dan model memakai istilah sekolah berbahasa Indonesia:
   peserta_didik, wali_murid, tahun_ajaran.
 - Setiap Service yang punya aturan wajib punya feature test PHPUnit.
-  Jalankan `php artisan test`, `vendor/bin/pint --test`, dan
-  `vendor/bin/phpstan analyse --memory-limit=1G` (Larastan level 5, app/ dan database/)
-  sebelum menyatakan selesai.
+- Verifikasi (berlaku sejak 2026-12-12, untuk semua putaran):
+  - Setiap commit: test merah dulu, lalu hanya test terkait (`--filter`
+    atau folder domain yang disentuh, ditambah test lintas modul yang
+    relevan), `vendor/bin/pint --test`, dan
+    `vendor/bin/phpstan analyse --memory-limit=1G` (Larastan level 5, app/
+    dan database/).
+  - Paratest penuh (`php artisan test --parallel --processes=6 --compact`)
+    sekali di akhir setiap putaran, dijalankan di latar belakang selama
+    laporan disusun.
+  - Kalau paratest akhir putaran gagal: cari commit penyebabnya dengan
+    menjalankan HANYA test yang gagal per commit (git bisect), bukan
+    paratest penuh berulang.
+- Utang teknis yang dicatat (jangan ditambah tanpa persetujuan):
+  - Ada dua sumber "siapa BK". RekapPresensiKelasPolicy::guruBk memakai
+    penugasan semester aktif dengan mapel berlayanan BK, sedangkan E-POIN
+    memakai peran Spatie `bk`. Keduanya bisa berbeda untuk orang yang sama.
 - Skema hanya diubah lewat migration baru. Dilarang tanpa persetujuan:
   migrate:fresh, migrate:reset, db:wipe, menghapus kolom atau tabel, mengubah .env.
 - Satu tugas, satu commit. Berhenti dan laporkan setelah setiap tugas.
