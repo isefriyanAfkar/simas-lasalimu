@@ -1,0 +1,345 @@
+<?php
+
+namespace Tests\Feature\Domains\Kesiswaan\Services;
+
+use App\Domains\Academic\Enums\LayananMapel;
+use App\Domains\Academic\Enums\Tingkat;
+use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\PenugasanMengajar;
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Academic\Services\WaliKelasService;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanSekolah;
+use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
+use App\Domains\Kesiswaan\Enums\TahapPoin;
+use App\Domains\Kesiswaan\Models\CatatanPoin;
+use App\Domains\Kesiswaan\Services\PetugasKesiswaan;
+use App\Domains\Kesiswaan\Services\PoinSiswa;
+use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\WaliMurid;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\File;
+use Tests\Feature\Domains\Kesiswaan\PoinContoh;
+use Tests\TestCase;
+
+/**
+ * PoinSiswa: satu-satunya pembaca poin untuk tampilan, dengan penyaringan
+ * baris rahasia menurut penonton. Fixture ditulis lewat PoinService. Hari ini
+ * 26 November 2026. Siswa contoh punya satu pelanggaran rahasia 20 poin
+ * (I.B.1) dan satu pelanggaran biasa 10 poin (I.A.1), total 30, tahap 25.
+ */
+class PoinSiswaTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+    use PoinContoh;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->siapkanPoin();
+        $this->aturan('I.B.1')->update(['poin' => 20]);
+        $this->aturan('I.A.1')->update(['poin' => 10]);
+        $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.B.1'), '2026-11-20', 'Rahasia');
+        $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.A.1'), '2026-11-22', 'Biasa');
+    }
+
+    public function test_the_bk_teacher_sees_every_row_including_secrets(): void
+    {
+        $bk = $this->akunGuruBk();
+
+        $this->assertTrue($this->pembaca()->bolehMelihat($bk, $this->siswa));
+        $this->assertTrue($this->pembaca()->bolehMelihatRahasia($bk));
+        $catatan = $this->pembaca()->catatan($bk, $this->siswa);
+        $this->assertCount(2, $catatan);
+        $this->assertSame([false, true], $catatan->pluck('rahasia')->all());
+        $this->assertSame(
+            ['total_pelanggaran' => 30, 'total_prestasi' => 0, 'tahap' => TahapPoin::Tahap25],
+            $this->pembaca()->ringkasan($bk, $this->siswa),
+        );
+    }
+
+    public function test_the_principal_who_is_not_bk_also_sees_secrets(): void
+    {
+        $kepala = $this->akunGuru();
+        $this->aturPengaturan(kepala: $kepala->ptk);
+
+        $this->assertTrue($this->pembaca()->bolehMelihatRahasia($kepala));
+        $this->assertCount(2, $this->pembaca()->catatan($kepala, $this->siswa));
+        $this->assertSame(30, $this->pembaca()->ringkasan($kepala, $this->siswa)['total_pelanggaran'] ?? null);
+    }
+
+    public function test_a_homeroom_teacher_sees_own_students_without_secret_rows_but_with_the_full_total(): void
+    {
+        $wali = $this->akunWaliKelas($this->rombel);
+
+        $this->assertTrue($this->pembaca()->bolehMelihat($wali, $this->siswa));
+        $this->assertFalse($this->pembaca()->bolehMelihatRahasia($wali));
+        $catatan = $this->pembaca()->catatan($wali, $this->siswa);
+        $this->assertCount(1, $catatan);
+        $this->assertSame([false], $catatan->pluck('rahasia')->all());
+        $this->assertSame(
+            ['total_pelanggaran' => 30, 'total_prestasi' => 0, 'tahap' => TahapPoin::Tahap25],
+            $this->pembaca()->ringkasan($wali, $this->siswa),
+        );
+    }
+
+    public function test_a_homeroom_teacher_may_see_the_follow_ups_of_own_students(): void
+    {
+        $wali = $this->akunWaliKelas($this->rombel);
+
+        $tindakLanjut = $this->pembaca()->tindakLanjut($wali, $this->siswa);
+
+        $this->assertCount(1, $tindakLanjut);
+        $this->assertSame(TahapPoin::Tahap25, $tindakLanjut[0]->tahap);
+    }
+
+    public function test_a_homeroom_teacher_cannot_see_students_of_another_rombel(): void
+    {
+        $rombelLain = Rombel::factory()->for($this->tahunAjaran)->create();
+        $wali = $this->akunWaliKelas($rombelLain);
+
+        $this->assertFalse($this->pembaca()->bolehMelihat($wali, $this->siswa));
+        $this->assertCount(0, $this->pembaca()->catatan($wali, $this->siswa));
+        $this->assertCount(0, $this->pembaca()->tindakLanjut($wali, $this->siswa));
+        $this->assertNull($this->pembaca()->ringkasan($wali, $this->siswa));
+    }
+
+    public function test_a_homeroom_teacher_sees_rows_recorded_while_the_student_was_in_another_rombel(): void
+    {
+        $rombelLama = Rombel::factory()->for($this->tahunAjaran)->create();
+        // Fixture: catatan dicatat saat siswa masih di rombel lama; rombelnya disalin saat dicatat.
+        CatatanPoin::query()->update(['rombel_id' => $rombelLama->id]);
+        $wali = $this->akunWaliKelas($this->rombel);
+
+        $this->assertCount(1, $this->pembaca()->catatan($wali, $this->siswa));
+    }
+
+    public function test_super_admin_without_a_ptk_sees_all_students_but_never_the_secret_rows(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+
+        $this->assertTrue($admin->can('anything-at-all'), 'Gate::before membuka semua izin.');
+        $this->assertTrue($this->pembaca()->bolehMelihat($admin, $this->siswa));
+        $this->assertFalse($this->pembaca()->bolehMelihatRahasia($admin));
+        $this->assertCount(1, $this->pembaca()->catatan($admin, $this->siswa));
+        $this->assertSame(30, $this->pembaca()->ringkasan($admin, $this->siswa)['total_pelanggaran'] ?? null);
+        $this->assertCount(1, $this->pembaca()->tindakLanjut($admin, $this->siswa));
+    }
+
+    public function test_an_operator_sees_all_students_but_never_the_secret_rows(): void
+    {
+        $operator = User::factory()->operator()->create();
+
+        $this->assertTrue($this->pembaca()->bolehMelihat($operator, $this->siswa));
+        $this->assertFalse($this->pembaca()->bolehMelihatRahasia($operator));
+        $this->assertCount(1, $this->pembaca()->catatan($operator, $this->siswa));
+        $this->assertSame(
+            ['total_pelanggaran' => 30, 'total_prestasi' => 0, 'tahap' => TahapPoin::Tahap25],
+            $this->pembaca()->ringkasan($operator, $this->siswa),
+        );
+    }
+
+    public function test_a_super_admin_or_operator_who_is_also_a_bk_teacher_or_principal_gets_that_right(): void
+    {
+        $admin = $this->akunGuruBk();
+        $admin->assignRole('super_admin');
+        $operator = $this->akunGuru();
+        $operator->assignRole('operator');
+        $this->aturPengaturan(kepala: $operator->ptk);
+
+        $this->assertCount(2, $this->pembaca()->catatan($admin, $this->siswa));
+        $this->assertCount(2, $this->pembaca()->catatan($operator, $this->siswa));
+    }
+
+    public function test_a_pembina_sees_all_students_without_secret_rows(): void
+    {
+        $pembina = $this->akunGuru();
+        $this->aturPengaturan(pembina: $pembina->ptk);
+
+        $this->assertTrue($this->pembaca()->bolehMelihat($pembina, $this->siswa));
+        $this->assertFalse($this->pembaca()->bolehMelihatRahasia($pembina));
+        $this->assertCount(1, $this->pembaca()->catatan($pembina, $this->siswa));
+        $this->assertSame(30, $this->pembaca()->ringkasan($pembina, $this->siswa)['total_pelanggaran'] ?? null);
+    }
+
+    public function test_an_ordinary_teacher_cannot_see_the_student(): void
+    {
+        $guru = $this->akunGuru();
+
+        $this->assertFalse($this->pembaca()->bolehMelihat($guru, $this->siswa));
+        $this->assertFalse($this->pembaca()->bolehMelihatRahasia($guru));
+        $this->assertCount(0, $this->pembaca()->catatan($guru, $this->siswa));
+        $this->assertCount(0, $this->pembaca()->tindakLanjut($guru, $this->siswa));
+        $this->assertNull($this->pembaca()->ringkasan($guru, $this->siswa));
+    }
+
+    public function test_student_and_guardian_accounts_cannot_see_anything(): void
+    {
+        $akunSiswa = $this->siswa->user;
+        $akunWali = WaliMurid::factory()->create()->user;
+
+        foreach ([$akunSiswa, $akunWali] as $akun) {
+            $this->assertFalse($this->pembaca()->bolehMelihat($akun, $this->siswa));
+            $this->assertFalse($this->pembaca()->bolehMelihatRahasia($akun));
+            $this->assertCount(0, $this->pembaca()->catatan($akun, $this->siswa));
+            $this->assertCount(0, $this->pembaca()->tindakLanjut($akun, $this->siswa));
+            $this->assertNull($this->pembaca()->ringkasan($akun, $this->siswa));
+        }
+    }
+
+    public function test_rows_of_another_school_year_are_not_part_of_the_active_year(): void
+    {
+        $bk = $this->akunGuruBk();
+        $tahunLain = TahunAjaran::factory()->create(['status_aktif' => false]);
+        // Fixture: satu catatan dipindah ke tahun ajaran lain (PoinService hanya menulis di tahun aktif).
+        CatatanPoin::query()->where('rahasia', false)->update(['tahun_ajaran_id' => $tahunLain->id]);
+
+        $this->assertSame([true], $this->pembaca()->catatan($bk, $this->siswa)->pluck('rahasia')->all());
+        $this->assertSame([false], $this->pembaca()->catatan($bk, $this->siswa, $tahunLain)->pluck('rahasia')->all());
+        $this->assertSame(
+            ['total_pelanggaran' => 0, 'total_prestasi' => 0, 'tahap' => null],
+            $this->pembaca()->ringkasan($bk, $this->siswa, $tahunLain),
+        );
+    }
+
+    public function test_cancelled_rows_are_included_and_marked_newest_first(): void
+    {
+        $bk = $this->akunGuruBk();
+        $biasa = CatatanPoin::query()->where('rahasia', false)->get();
+        $this->assertCount(1, $biasa);
+        $this->service()->batal($this->pelaku, $biasa[0], 'Salah catat');
+
+        $catatan = $this->pembaca()->catatan($bk, $this->siswa);
+
+        $this->assertSame(['2026-11-22', '2026-11-20'], $catatan->map(fn (CatatanPoin $baris): string => $baris->tanggal->toDateString())->all());
+        $this->assertSame([true, false], $catatan->map(fn (CatatanPoin $baris): bool => $baris->dibatalkan())->all());
+        $this->assertSame(20, $this->pembaca()->ringkasan($bk, $this->siswa)['total_pelanggaran'] ?? null);
+    }
+
+    public function test_rule_and_category_are_loaded_for_the_returned_rows(): void
+    {
+        $bk = $this->akunGuruBk();
+
+        $catatan = $this->pembaca()->catatan($bk, $this->siswa);
+
+        $this->assertCount(2, $catatan);
+        foreach ($catatan as $baris) {
+            $this->assertTrue($baris->relationLoaded('aturan'));
+            $this->assertTrue($baris->aturan->relationLoaded('kategori'));
+        }
+    }
+
+    public function test_no_summary_row_gives_zeros_and_no_tier(): void
+    {
+        $bk = $this->akunGuruBk();
+        $siswaBaru = $this->siswaBaru();
+
+        $this->assertSame(
+            ['total_pelanggaran' => 0, 'total_prestasi' => 0, 'tahap' => null],
+            $this->pembaca()->ringkasan($bk, $siswaBaru),
+        );
+        $this->assertCount(0, $this->pembaca()->catatan($bk, $siswaBaru));
+    }
+
+    public function test_follow_ups_are_returned_for_the_requested_year_only(): void
+    {
+        $bk = $this->akunGuruBk();
+        $tahunLain = TahunAjaran::factory()->create(['status_aktif' => false]);
+
+        $this->assertCount(1, $this->pembaca()->tindakLanjut($bk, $this->siswa));
+        $this->assertCount(0, $this->pembaca()->tindakLanjut($bk, $this->siswa, $tahunLain));
+        $this->assertSame(StatusTindakLanjut::Menunggu, $this->pembaca()->tindakLanjut($bk, $this->siswa)[0]->status);
+    }
+
+    /**
+     * Arsitektur: tabel dan model poin hanya disentuh di file yang diizinkan.
+     * Tampilan membaca lewat PoinSiswa.
+     */
+    public function test_poin_tables_and_models_are_only_touched_in_allowed_files(): void
+    {
+        $diizinkan = [
+            'app/Domains/Kesiswaan/Models/',
+            'app/Domains/Kesiswaan/Services/PoinService.php',
+            'app/Domains/Kesiswaan/Services/TahapanPoin.php',
+            'app/Domains/Kesiswaan/Services/PoinSiswa.php',
+            'app/Domains/Academic/Services/TahunAjaranService.php',
+            'app/Domains/Academic/Services/RombelService.php',
+        ];
+        $pola = '/\b(?:catatan_poin|ringkasan_poin|tindak_lanjut_poin)\b|\b(?:CatatanPoin|RingkasanPoin|TindakLanjutPoin)::(?!class\b)/';
+        $pelanggar = [];
+
+        foreach (File::allFiles(base_path('app')) as $berkas) {
+            $relatif = str_replace('\\', '/', substr($berkas->getPathname(), strlen(base_path()) + 1));
+
+            if (preg_match($pola, $berkas->getContents()) !== 1) {
+                continue;
+            }
+
+            $boleh = false;
+            foreach ($diizinkan as $awalan) {
+                if (str_starts_with($relatif, $awalan)) {
+                    $boleh = true;
+                }
+            }
+
+            if (! $boleh) {
+                $pelanggar[] = $relatif;
+            }
+        }
+
+        $this->assertSame([], $pelanggar, 'Poin dibaca lewat PoinSiswa, ditulis lewat PoinService.');
+    }
+
+    private function pembaca(): PoinSiswa
+    {
+        return app(PoinSiswa::class);
+    }
+
+    /**
+     * Akun guru biasa: guru aktif tanpa jabatan apa pun.
+     */
+    private function akunGuru(): User
+    {
+        $ptk = Ptk::factory()->create();
+
+        return $ptk->user;
+    }
+
+    private function akunGuruBk(): User
+    {
+        $akun = $this->akunGuru();
+        $mapel = MataPelajaran::factory()->create(['kode' => 'BK', 'nama' => 'Bimbingan Konseling', 'layanan' => LayananMapel::Bk]);
+        $rombelBk = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::XI]);
+
+        PenugasanMengajar::factory()->create([
+            'semester_id' => $this->semester->id,
+            'rombel_id' => $rombelBk->id,
+            'mata_pelajaran_id' => $mapel->id,
+            'ptk_id' => $akun->ptk->id,
+            'jp' => 2,
+        ]);
+
+        return $akun;
+    }
+
+    private function akunWaliKelas(Rombel $rombel): User
+    {
+        $akun = $this->akunGuru();
+        app(WaliKelasService::class)->tetapkan($this->pelaku, $rombel, ['ptk_id' => $akun->ptk->id, 'tanggal_mulai' => '2026-07-13']);
+
+        return $akun;
+    }
+
+    private function aturPengaturan(?Ptk $kepala = null, ?Ptk $pembina = null): void
+    {
+        $pengaturan = app(PengaturanSekolah::class);
+        $pengaturan->kepala_sekolah_ptk_id = $kepala?->id;
+        $pengaturan->pembina_kesiswaan_ptk_id = $pembina?->id;
+        $pengaturan->save();
+        app()->forgetInstance(PengaturanSekolah::class);
+        app()->forgetInstance(PetugasKesiswaan::class);
+        app()->forgetInstance(PoinSiswa::class);
+    }
+}

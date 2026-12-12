@@ -248,6 +248,12 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   event TahapPoinTercapai (ShouldDispatchAfterCommit) baru terpancar
   setelah commit. Pemberitahuan orang tua (kontrak PemberitahuanOrangTua)
   belum punya implementasi dan tidak mengirim apa pun.
+- Catatan, ringkasan, dan tindak lanjut poin tidak pernah di-query sendiri
+  untuk ditampilkan, tetapi selalu dibaca lewat
+  App\Domains\Kesiswaan\Services\PoinSiswa, yang menyaring baris rahasia
+  sesuai penonton (hanya BK dan kepala sekolah). Wali kelas hanya untuk
+  rombelnya, dengan total penuh tanpa baris rahasia. Super admin dan
+  operator tidak pernah melihat baris rahasia karena perannya.
 - Jam pelajaran pada suatu tanggal (jam ke berapa berlangsung pukul
   berapa, dan apakah hari itu ada pelajaran) tidak pernah di-query sendiri
   dari pola_jam, slot_pola_jam, pola_jam_mingguan, periode_khusus, atau
