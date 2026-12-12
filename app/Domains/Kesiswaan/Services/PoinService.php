@@ -1,0 +1,380 @@
+<?php
+
+namespace App\Domains\Kesiswaan\Services;
+
+use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\Semester;
+use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Academic\Services\PeriodeAkademik;
+use App\Domains\Academic\Services\RombelSiswa;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
+use App\Domains\Kesiswaan\Enums\JenisPoin;
+use App\Domains\Kesiswaan\Enums\SumberPoin;
+use App\Domains\Kesiswaan\Enums\TahapPoin;
+use App\Domains\Kesiswaan\Models\AturanPoin;
+use App\Domains\Kesiswaan\Models\CatatanPoin;
+use App\Domains\Kesiswaan\Models\RingkasanPoin;
+use App\Domains\People\Models\Siswa;
+use Carbon\CarbonImmutable;
+use DateTimeInterface;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Satu-satunya penulis catatan_poin manual dan ringkasan_poin (kelak
+ * ditambah Service poin otomatis dan tindak lanjut, yang memakai kunci dan
+ * titik hitung ulang yang sama).
+ *
+ * Kunci: setiap penulisan berjalan dalam DB::transaction dan lebih dulu
+ * mengunci baris ringkasan_poin siswa untuk tahun ajaran itu (dibuat dulu
+ * dengan insertOrIgnore, lalu dibaca dengan lockForUpdate). Dua penulis
+ * untuk siswa yang sama jadi berurutan, bukan berbalapan: yang kedua menunggu
+ * sampai yang pertama selesai, lalu menghitung total dari catatan yang sudah
+ * mencakup tulisan yang pertama. Validasi yang bergantung pada data (saldo
+ * awal sekali) dan seluruh penulisan dilakukan sesudah kunci diperoleh.
+ *
+ * Total (pelanggaran dan prestasi dijumlah terpisah) dan tahap selalu
+ * dihitung ulang dari catatan aktif (belum dibatalkan) siswa itu di tahun
+ * ajaran itu, bukan ditambah atau dikurangi. Karena poin dan kerahasiaan
+ * disalin ke setiap catatan, mengubah bobot aturan sesudahnya tidak
+ * mengubah catatan lama maupun hasil hitung ulang berikutnya; ringkasan
+ * hanya berubah pada penulisan berikutnya untuk siswa itu.
+ *
+ * Hak akses (siapa yang boleh mencatat atau membatalkan: guru BK atau
+ * Pembina Kesiswaan) BUKAN urusan Service ini; itu Policy di layar. Pelaku
+ * selalu User.
+ *
+ * Kerahasiaan log aktivitas: super admin bisa membaca log, sedangkan bab
+ * rahasia hanya untuk BK dan kepala sekolah. Karena itu log untuk catatan
+ * rahasia hanya memuat id catatan, id siswa, tahun ajaran, poin, dan tanda
+ * rahasia; tidak memuat kode aturan, uraian, keterangan, maupun alasan
+ * batal. Untuk catatan tidak rahasia, properti log boleh memuat kode aturan
+ * dan alasan batal.
+ */
+class PoinService
+{
+    /**
+     * Nama log aktivitas poin kesiswaan.
+     */
+    public const string LOG_NAME = 'kesiswaan';
+
+    public function __construct(
+        private PilihanAturanPoin $pilihanAturanPoin,
+        private PeriodeAkademik $periodeAkademik,
+        private RombelSiswa $rombelSiswa,
+        private WaktuSekolah $waktuSekolah,
+    ) {}
+
+    /**
+     * Mencatat pelanggaran manual. Aturan harus salah satu pilihan
+     * PilihanAturanPoin::pelanggaran() (aktif, bukan saldo awal, bukan
+     * berpemicu otomatis). Poin dan kerahasiaan disalin dari aturan saat
+     * ini.
+     *
+     * @throws ValidationException
+     */
+    public function catatPelanggaran(User $pelaku, Siswa $siswa, AturanPoin $aturan, mixed $tanggal, ?string $keterangan): CatatanPoin
+    {
+        return $this->catatManual($pelaku, $siswa, $aturan, $tanggal, $keterangan, JenisPoin::Pelanggaran);
+    }
+
+    /**
+     * Mencatat prestasi manual. Aturan harus salah satu pilihan
+     * PilihanAturanPoin::prestasi().
+     *
+     * @throws ValidationException
+     */
+    public function catatPrestasi(User $pelaku, Siswa $siswa, AturanPoin $aturan, mixed $tanggal, ?string $keterangan): CatatanPoin
+    {
+        return $this->catatManual($pelaku, $siswa, $aturan, $tanggal, $keterangan, JenisPoin::Prestasi);
+    }
+
+    /**
+     * Memindahkan poin dari aplikasi lama sebagai satu catatan pelanggaran
+     * pada hari ini. Poin bilangan bulat 1 sampai 100 dan keterangan wajib.
+     * Paling banyak satu saldo awal aktif per siswa per tahun ajaran aktif,
+     * diperiksa di bawah kunci ringkasan; saldo awal yang sudah dibatalkan
+     * tidak dihitung.
+     *
+     * @throws ValidationException
+     */
+    public function catatSaldoAwal(User $pelaku, Siswa $siswa, mixed $poin, mixed $keterangan): CatatanPoin
+    {
+        $jumlah = is_int($poin) || is_string($poin) ? filter_var($poin, FILTER_VALIDATE_INT) : false;
+
+        if ($jumlah === false || $jumlah < 1 || $jumlah > 100) {
+            throw ValidationException::withMessages(['poin' => 'Poin saldo awal harus bilangan bulat antara 1 dan 100.']);
+        }
+
+        $uraian = is_string($keterangan) ? trim($keterangan) : '';
+
+        if ($uraian === '') {
+            throw ValidationException::withMessages(['keterangan' => 'Keterangan saldo awal wajib diisi, misalnya asal poinnya.']);
+        }
+
+        $aturan = AturanPoin::query()->where('kode', AturanPoin::KODE_SALDO_AWAL)->first()
+            ?? throw ValidationException::withMessages(['aturan_poin_id' => 'Aturan saldo awal belum tersedia.']);
+        $tanggal = $this->waktuSekolah->hariIni();
+        [$tahunAjaran, $semester, $rombel] = $this->konteksAktif($siswa, $tanggal);
+
+        return DB::transaction(function () use ($pelaku, $siswa, $aturan, $tanggal, $jumlah, $uraian, $tahunAjaran, $semester, $rombel): CatatanPoin {
+            $this->kunciRingkasan($siswa, $tahunAjaran);
+
+            $sudahAda = CatatanPoin::query()
+                ->where('siswa_id', $siswa->getKey())
+                ->where('tahun_ajaran_id', $tahunAjaran->getKey())
+                ->where('aturan_poin_id', $aturan->getKey())
+                ->whereNull('dibatalkan_pada')
+                ->lockForUpdate()
+                ->exists();
+
+            if ($sudahAda) {
+                throw ValidationException::withMessages(['poin' => 'Siswa ini sudah punya saldo awal di tahun ajaran aktif. Batalkan dulu saldo awal yang lama kalau perlu diganti.']);
+            }
+
+            $catatan = $this->simpanCatatan($pelaku, $siswa, $aturan, JenisPoin::Pelanggaran, $tanggal, $jumlah, false, $uraian, $tahunAjaran, $semester, $rombel);
+            $this->perbaruiRingkasan($siswa, $tahunAjaran);
+            $this->catatLog($pelaku, $catatan, $aturan, 'saldo_awal_dicatat', 'Saldo awal poin dicatat', null);
+
+            return $catatan;
+        });
+    }
+
+    /**
+     * Membatalkan catatan manual dengan alasan wajib. Catatan otomatis
+     * ditolak karena poin otomatis mengikuti koreksi presensi; catatan yang
+     * sudah dibatalkan ditolak. Total dihitung ulang di bawah kunci yang
+     * sama. Catatan dibaca ulang di bawah kunci, jadi dua pembatalan
+     * bersamaan tidak bisa lolos keduanya.
+     *
+     * @throws ValidationException
+     */
+    public function batal(User $pelaku, CatatanPoin $catatan, mixed $alasan): CatatanPoin
+    {
+        $teksAlasan = is_string($alasan) ? trim($alasan) : '';
+
+        if ($teksAlasan === '') {
+            throw ValidationException::withMessages(['alasan' => 'Alasan pembatalan wajib diisi.']);
+        }
+
+        return DB::transaction(function () use ($pelaku, $catatan, $teksAlasan): CatatanPoin {
+            $this->kunciRingkasan($catatan->siswa_id, $catatan->tahun_ajaran_id);
+
+            $terkini = CatatanPoin::query()->whereKey($catatan->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($terkini->sumber !== SumberPoin::Manual) {
+                throw ValidationException::withMessages(['alasan' => 'Catatan otomatis tidak bisa dibatalkan di sini. Poin otomatis mengikuti koreksi presensi.']);
+            }
+
+            if ($terkini->dibatalkan()) {
+                throw ValidationException::withMessages(['alasan' => 'Catatan ini sudah dibatalkan.']);
+            }
+
+            $terkini->update([
+                'dibatalkan_pada' => $this->waktuSekolah->sekarang(),
+                'dibatalkan_oleh' => $pelaku->getKey(),
+                'alasan_batal' => $teksAlasan,
+            ]);
+            $this->perbaruiRingkasan($terkini->siswa_id, $terkini->tahun_ajaran_id);
+            $this->catatLog($pelaku, $terkini, $terkini->aturan, 'catatan_dibatalkan', 'Catatan poin dibatalkan', $teksAlasan);
+
+            return $terkini;
+        });
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function catatManual(User $pelaku, Siswa $siswa, AturanPoin $aturan, mixed $tanggal, ?string $keterangan, JenisPoin $jenis): CatatanPoin
+    {
+        $pilihan = $jenis === JenisPoin::Pelanggaran ? $this->pilihanAturanPoin->pelanggaran() : $this->pilihanAturanPoin->prestasi();
+        $aturanTerkini = $pilihan->firstWhere('id', $aturan->getKey())
+            ?? throw ValidationException::withMessages(['aturan_poin_id' => $jenis === JenisPoin::Pelanggaran
+                ? 'Aturan ini tidak bisa dipakai untuk mencatat pelanggaran. Pilih aturan pelanggaran yang aktif.'
+                : 'Aturan ini tidak bisa dipakai untuk mencatat prestasi. Pilih aturan prestasi yang aktif.']);
+        $tanggalCatatan = $this->normalisasiTanggal($tanggal);
+        [$tahunAjaran, $semester, $rombel] = $this->konteksAktif($siswa, $tanggalCatatan);
+        $uraian = $keterangan === null || trim($keterangan) === '' ? null : trim($keterangan);
+
+        return DB::transaction(function () use ($pelaku, $siswa, $aturanTerkini, $jenis, $tanggalCatatan, $uraian, $tahunAjaran, $semester, $rombel): CatatanPoin {
+            $this->kunciRingkasan($siswa, $tahunAjaran);
+
+            $catatan = $this->simpanCatatan($pelaku, $siswa, $aturanTerkini, $jenis, $tanggalCatatan, $aturanTerkini->poin, $aturanTerkini->kategori->rahasia, $uraian, $tahunAjaran, $semester, $rombel);
+            $this->perbaruiRingkasan($siswa, $tahunAjaran);
+            $this->catatLog(
+                $pelaku,
+                $catatan,
+                $aturanTerkini,
+                $jenis === JenisPoin::Pelanggaran ? 'pelanggaran_dicatat' : 'prestasi_dicatat',
+                $jenis === JenisPoin::Pelanggaran ? 'Pelanggaran poin dicatat' : 'Prestasi poin dicatat',
+                null,
+            );
+
+            return $catatan;
+        });
+    }
+
+    /**
+     * Tanggal Y-m-d dari string atau objek tanggal.
+     *
+     * @throws ValidationException
+     */
+    private function normalisasiTanggal(mixed $tanggal): string
+    {
+        if ($tanggal instanceof DateTimeInterface) {
+            return $tanggal->format('Y-m-d');
+        }
+
+        if (is_string($tanggal) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal) === 1) {
+            $terurai = CarbonImmutable::createFromFormat('Y-m-d', $tanggal);
+
+            if ($terurai?->format('Y-m-d') === $tanggal) {
+                return $tanggal;
+            }
+        }
+
+        throw ValidationException::withMessages(['tanggal' => 'Tanggal tidak valid.']);
+    }
+
+    /**
+     * Tahun ajaran dan semester aktif serta rombel siswa saat ini, setelah
+     * memastikan tanggal berada di dalam semester aktif dan tidak sesudah
+     * hari ini.
+     *
+     * @return array{TahunAjaran, Semester, Rombel}
+     *
+     * @throws ValidationException
+     */
+    private function konteksAktif(Siswa $siswa, string $tanggal): array
+    {
+        $tahunAjaran = $this->periodeAkademik->tahunAjaranAktifAtauGagal();
+        $semester = $this->periodeAkademik->semesterAktifAtauGagal();
+
+        if ($tanggal > $this->waktuSekolah->hariIni()) {
+            throw ValidationException::withMessages(['tanggal' => 'Tanggal tidak boleh sesudah hari ini.']);
+        }
+
+        if ($tanggal < $semester->tanggal_mulai->toDateString() || $tanggal > $semester->tanggal_selesai->toDateString()) {
+            throw ValidationException::withMessages(['tanggal' => 'Tanggal harus berada di dalam semester aktif.']);
+        }
+
+        $rombel = $this->rombelSiswa->rombelTahunAjaranAktif($siswa)
+            ?? throw ValidationException::withMessages(['siswa_id' => 'Siswa ini belum punya rombel di tahun ajaran aktif.']);
+
+        return [$tahunAjaran, $semester, $rombel];
+    }
+
+    /**
+     * Membuat baris ringkasan kalau belum ada, lalu mengunci barisnya.
+     * Harus dipanggil di dalam transaksi, sebelum membaca atau menulis
+     * catatan siswa itu.
+     */
+    private function kunciRingkasan(Siswa|int $siswa, TahunAjaran|int $tahunAjaran): RingkasanPoin
+    {
+        $siswaId = $siswa instanceof Siswa ? (int) $siswa->getKey() : $siswa;
+        $tahunAjaranId = $tahunAjaran instanceof TahunAjaran ? (int) $tahunAjaran->getKey() : $tahunAjaran;
+
+        DB::table('ringkasan_poin')->insertOrIgnore([
+            'siswa_id' => $siswaId,
+            'tahun_ajaran_id' => $tahunAjaranId,
+            'total_pelanggaran' => 0,
+            'total_prestasi' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return RingkasanPoin::query()
+            ->where('siswa_id', $siswaId)
+            ->where('tahun_ajaran_id', $tahunAjaranId)
+            ->lockForUpdate()
+            ->firstOrFail();
+    }
+
+    private function simpanCatatan(User $pelaku, Siswa $siswa, AturanPoin $aturan, JenisPoin $jenis, string $tanggal, int $poin, bool $rahasia, ?string $keterangan, TahunAjaran $tahunAjaran, Semester $semester, Rombel $rombel): CatatanPoin
+    {
+        return CatatanPoin::query()->create([
+            'jenis' => $jenis,
+            'siswa_id' => $siswa->getKey(),
+            'tahun_ajaran_id' => $tahunAjaran->getKey(),
+            'semester_id' => $semester->getKey(),
+            'rombel_id' => $rombel->getKey(),
+            'aturan_poin_id' => $aturan->getKey(),
+            'tanggal' => $tanggal,
+            'poin' => $poin,
+            'rahasia' => $rahasia,
+            'sumber' => SumberPoin::Manual,
+            'pemicu' => null,
+            'keterangan' => $keterangan,
+            'dicatat_oleh' => $pelaku->getKey(),
+        ]);
+    }
+
+    /**
+     * Titik hitung ulang tunggal: menjumlah catatan aktif siswa di tahun
+     * ajaran itu (pelanggaran dan prestasi terpisah), mengisi total dan
+     * tahap, lalu menyimpannya. Harus dipanggil di dalam transaksi yang
+     * memegang kunci ringkasan. Penjumlahan memakai pembacaan terkunci
+     * supaya selalu melihat data terkini walaupun ada transaksi di luar.
+     * Tindak lanjut tahap (commit berikutnya) menyambung di sini.
+     */
+    private function perbaruiRingkasan(Siswa|int $siswa, TahunAjaran|int $tahunAjaran): RingkasanPoin
+    {
+        $siswaId = $siswa instanceof Siswa ? (int) $siswa->getKey() : $siswa;
+        $tahunAjaranId = $tahunAjaran instanceof TahunAjaran ? (int) $tahunAjaran->getKey() : $tahunAjaran;
+
+        $jumlahPerJenis = CatatanPoin::query()
+            ->select('jenis', DB::raw('sum(poin) as total'))
+            ->where('siswa_id', $siswaId)
+            ->where('tahun_ajaran_id', $tahunAjaranId)
+            ->whereNull('dibatalkan_pada')
+            ->groupBy('jenis')
+            ->lockForUpdate()
+            ->get();
+
+        $totalPelanggaran = (int) $jumlahPerJenis->firstWhere('jenis', JenisPoin::Pelanggaran)?->getAttribute('total');
+        $totalPrestasi = (int) $jumlahPerJenis->firstWhere('jenis', JenisPoin::Prestasi)?->getAttribute('total');
+
+        $ringkasan = RingkasanPoin::query()
+            ->where('siswa_id', $siswaId)
+            ->where('tahun_ajaran_id', $tahunAjaranId)
+            ->firstOrFail();
+        $ringkasan->update([
+            'total_pelanggaran' => $totalPelanggaran,
+            'total_prestasi' => $totalPrestasi,
+            'tahap' => TahapPoin::untukTotal($totalPelanggaran),
+        ]);
+
+        return $ringkasan;
+    }
+
+    /**
+     * Log aktivitas di dalam transaksi yang sama. Catatan rahasia hanya
+     * memuat id, tahun ajaran, poin, dan tanda rahasia.
+     */
+    private function catatLog(User $pelaku, CatatanPoin $catatan, AturanPoin $aturan, string $event, string $deskripsi, ?string $alasanBatal): void
+    {
+        $properti = [
+            'catatan_poin_id' => $catatan->getKey(),
+            'siswa_id' => $catatan->siswa_id,
+            'tahun_ajaran_id' => $catatan->tahun_ajaran_id,
+            'poin' => $catatan->poin,
+            'rahasia' => $catatan->rahasia,
+        ];
+
+        if (! $catatan->rahasia) {
+            $properti['kode'] = $aturan->kode;
+
+            if ($alasanBatal !== null) {
+                $properti['alasan_batal'] = $alasanBatal;
+            }
+        }
+
+        activity(self::LOG_NAME)
+            ->causedBy($pelaku)
+            ->performedOn($catatan->siswa)
+            ->event($event)
+            ->withProperties($properti)
+            ->log($deskripsi);
+    }
+}

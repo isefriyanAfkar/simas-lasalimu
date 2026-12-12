@@ -232,6 +232,11 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   yang boleh melihat bab rahasia) selalu dibaca lewat
   App\Domains\Kesiswaan\Services\PetugasKesiswaan. BK dan Pembina
   Kesiswaan tidak memakai peran Spatie.
+- Catatan poin dan ringkasan poin hanya ditulis lewat
+  App\Domains\Kesiswaan\Services\PoinService (dan kelak Service poin otomatis
+  serta tindak lanjut), di bawah kunci baris ringkasan_poin per siswa per
+  tahun ajaran. Poin dan kerahasiaan disalin ke setiap catatan. Log aktivitas
+  untuk catatan rahasia tidak memuat kode, uraian, keterangan, maupun alasan.
 - Jam pelajaran pada suatu tanggal (jam ke berapa berlangsung pukul
   berapa, dan apakah hari itu ada pelajaran) tidak pernah di-query sendiri
   dari pola_jam, slot_pola_jam, pola_jam_mingguan, periode_khusus, atau
