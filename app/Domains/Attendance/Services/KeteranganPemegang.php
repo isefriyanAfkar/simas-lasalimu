@@ -10,7 +10,8 @@ use App\Domains\People\Models\Siswa;
 /**
  * Cara baku menyebut pemegang kartu di pesan dan layar presensi: nama
  * (nama lengkap dengan gelar untuk guru/staf), disertai rombel tahun ajaran
- * aktif untuk siswa atau "guru/staf" untuk PTK. Rombel dibaca lewat
+ * aktif untuk siswa atau jenis PTK ("Guru" atau "Tendik", label JenisPtk)
+ * untuk PTK. Rombel dibaca lewat
  * RombelSiswa dan namanya lewat $rombel->nama. Hanya membaca, tanpa kunci.
  */
 class KeteranganPemegang
@@ -26,13 +27,13 @@ class KeteranganPemegang
     }
 
     /**
-     * "rombel X-A", "belum punya rombel di tahun ajaran aktif", atau
-     * "guru/staf".
+     * "rombel X-A", "belum punya rombel di tahun ajaran aktif", "Guru",
+     * atau "Tendik".
      */
     public function keterangan(Siswa|Ptk $orang): string
     {
         if ($orang instanceof Ptk) {
-            return 'guru/staf';
+            return $orang->jenis_ptk->label();
         }
 
         $rombel = $this->rombelSiswa->rombelTahunAjaranAktif($orang);
@@ -41,7 +42,7 @@ class KeteranganPemegang
     }
 
     /**
-     * "Budi Santoso (rombel X-A)" atau "Dra. Hafida, S.Pd. (guru/staf)".
+     * "Budi Santoso (rombel X-A)" atau "Dra. Hafida, S.Pd. (Guru)".
      */
     public function lengkap(Siswa|Ptk $orang): string
     {

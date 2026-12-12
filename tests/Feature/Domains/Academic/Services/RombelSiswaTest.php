@@ -68,6 +68,32 @@ class RombelSiswaTest extends TestCase
         $this->assertSame(2, $this->reader()->jumlahSiswaAktif($rombel));
     }
 
+    public function test_anggota_aktif_berurut_hanya_siswa_aktif_rombel_itu_urut_nama(): void
+    {
+        $rombel = Rombel::factory()->for($this->aktif)->create();
+        $lain = Rombel::factory()->for($this->aktif)->create();
+        foreach (['Citra' => StatusSiswa::Aktif, 'Ani' => StatusSiswa::Lulus, 'Budi' => StatusSiswa::Aktif, 'Eka' => StatusSiswa::Keluar, 'Dewi' => StatusSiswa::Aktif] as $nama => $status) {
+            PenempatanRombel::factory()->for($this->siswa($nama, $status))->for($rombel)->create();
+        }
+        PenempatanRombel::factory()->for($this->siswa('Ahmad'))->for($lain)->create();
+
+        $this->assertSame(['Budi', 'Citra', 'Dewi'], $this->reader()->anggotaAktifBerurut($rombel)->map(fn (Siswa $siswa): string => $siswa->user->name)->all());
+    }
+
+    public function test_anggota_aktif_berurut_nama_sama_diurut_nis_sebagai_angka_lalu_id(): void
+    {
+        $rombel = Rombel::factory()->for($this->aktif)->create();
+        $panjang = $this->siswaBernis('Citra', '10000000000');
+        $pendek = $this->siswaBernis('Citra', '9999999999');
+        $kecil = $this->siswaBernis('Citra', '2026000003');
+        $ani = $this->siswaBernis('Ani', '2026000050');
+        foreach ([$panjang, $pendek, $kecil, $ani] as $siswa) {
+            PenempatanRombel::factory()->for($siswa)->for($rombel)->create();
+        }
+
+        $this->assertSame([$ani->id, $kecil->id, $pendek->id, $panjang->id], $this->reader()->anggotaAktifBerurut($rombel)->modelKeys());
+    }
+
     public function test_the_list_query_loads_the_active_rombel_without_extra_queries_per_student(): void
     {
         $rombel = Rombel::factory()->for($this->aktif)->create(['tingkat' => Tingkat::X, 'penanda' => '3']);
@@ -89,6 +115,11 @@ class RombelSiswaTest extends TestCase
     private function reader(): RombelSiswa
     {
         return app(RombelSiswa::class);
+    }
+
+    private function siswaBernis(string $nama, string $nis): Siswa
+    {
+        return Siswa::factory()->for(User::factory()->state(['name' => $nama]))->create(['nis' => $nis]);
     }
 
     private function siswa(string $nama, StatusSiswa $status = StatusSiswa::Aktif): Siswa

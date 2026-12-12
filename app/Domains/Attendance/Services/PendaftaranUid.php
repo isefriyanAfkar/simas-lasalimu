@@ -2,14 +2,12 @@
 
 namespace App\Domains\Attendance\Services;
 
-use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Attendance\Enums\JenisKartu;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Siswa;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\ValidationException;
 
@@ -18,8 +16,9 @@ use Illuminate\Validation\ValidationException;
  * lewat KartuPresensiService::daftarkanUid):
  * - rombel yang boleh dipilih: rombel tahun ajaran aktif, lewat RombelSiswa;
  * - daftar siswa aktif anggota sebuah rombel, urut nama lalu NIS, dengan UID
- *   RFID aktif dan tanda kartu QR aktif. Urutan ini satu-satunya, dan
- *   dipakai ulang oleh cetak kartu lewat siswaAktifBerurut();
+ *   RFID aktif dan tanda kartu QR aktif. Saringan dan urutannya dibaca dari
+ *   RombelSiswa::anggotaAktifBerurut (satu-satunya sumber), lewat
+ *   siswaAktifBerurut() yang juga dipakai cetak kartu;
  * - siswa berikutnya yang belum punya UID, sesudah siswa tertentu menurut
  *   urutan itu. Tidak memutar ke awal daftar: sesudah siswa terakhir
  *   hasilnya null. Siswa yang tidak ada di daftar membuat pencarian mulai
@@ -49,7 +48,8 @@ class PendaftaranUid
 
     /**
      * Siswa aktif anggota rombel (rombel tahun ajaran aktif), urut nama lalu
-     * NIS (sebagai angka), lalu id.
+     * NIS lalu id. Rombel harus rombel tahun ajaran aktif; saringan dan
+     * urutannya dibaca dari RombelSiswa::anggotaAktifBerurut.
      *
      * @return Collection<int, Siswa>
      *
@@ -57,13 +57,7 @@ class PendaftaranUid
      */
     public function siswaAktifBerurut(int $rombelId): Collection
     {
-        $penempatan = $this->rombelSiswa->queryAnggota($this->rombelAktif($rombelId))
-            ->whereHas('siswa', fn (Builder $siswa): Builder => $siswa->where('status', StatusSiswa::Aktif->value))
-            ->orderByRaw("LPAD((select siswa.nis from siswa where siswa.id = penempatan_rombel.siswa_id), 20, '0')")
-            ->orderBy('penempatan_rombel.siswa_id')
-            ->get();
-
-        return new Collection($penempatan->map(fn (PenempatanRombel $baris): Siswa => $baris->siswa)->all());
+        return $this->rombelSiswa->anggotaAktifBerurut($this->rombelAktif($rombelId));
     }
 
     /**

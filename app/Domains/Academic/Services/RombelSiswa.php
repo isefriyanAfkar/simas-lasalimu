@@ -207,6 +207,25 @@ class RombelSiswa
     }
 
     /**
+     * Siswa aktif anggota rombel, urut nama (akun), lalu NIS sebagai angka
+     * (NIS berbeda panjang tetap terurut), lalu id siswa sebagai pemutus
+     * akhir. Satu-satunya sumber urutan ini untuk layar Daftar UID dan cetak
+     * kartu. Baca polos, tanpa kunci.
+     *
+     * @return Collection<int, Siswa>
+     */
+    public function anggotaAktifBerurut(Rombel $rombel): Collection
+    {
+        $penempatan = $this->queryAnggota($rombel)
+            ->whereHas('siswa', fn (Builder $siswa): Builder => $siswa->where('status', StatusSiswa::Aktif->value))
+            ->orderByRaw("LPAD((select siswa.nis from siswa where siswa.id = penempatan_rombel.siswa_id), 20, '0')")
+            ->orderBy('penempatan_rombel.siswa_id')
+            ->get();
+
+        return new Collection($penempatan->map(fn (PenempatanRombel $baris): Siswa => $baris->siswa)->all());
+    }
+
+    /**
      * The placements of the rombel's members (students who left included),
      * with each student and account loaded and ordered by name. For tables
      * that list the members, such as the Anggota list on the Rombel page.

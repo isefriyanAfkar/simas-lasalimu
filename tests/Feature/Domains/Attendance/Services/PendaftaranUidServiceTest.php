@@ -162,7 +162,7 @@ class PendaftaranUidServiceTest extends TestCase
             $this->service()->daftarkanUid($this->petugas, KelompokPresensi::Siswa, $budi->id, '0000000111');
             $this->fail('UID milik guru/staf aktif tersimpan.');
         } catch (ValidationException $exception) {
-            $this->assertSame(['kode' => ['UID ini sudah dipakai Dra. Hafida, S.Pd. (guru/staf). Nonaktifkan kartunya dulu kalau memang dipindahkan.']], $exception->errors());
+            $this->assertSame(['kode' => ['UID ini sudah dipakai Dra. Hafida, S.Pd. (Guru). Nonaktifkan kartunya dulu kalau memang dipindahkan.']], $exception->errors());
         }
 
         $this->assertSame(1, KartuPresensi::query()->count());

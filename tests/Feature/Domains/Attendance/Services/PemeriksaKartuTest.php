@@ -77,7 +77,7 @@ class PemeriksaKartuTest extends TestCase
         $hasil = $this->pemeriksa()->periksa('0012345678');
 
         $this->assertSame(StatusPeriksaKartu::Aktif, $hasil->status);
-        $this->assertSame(['Dra. Hafida, S.Pd.', 'guru/staf', 'Aktif', null], [$hasil->namaPemilik, $hasil->keteranganPemilik, $hasil->statusPemilik, $hasil->pathFoto]);
+        $this->assertSame(['Dra. Hafida, S.Pd.', 'Guru', 'Aktif', null], [$hasil->namaPemilik, $hasil->keteranganPemilik, $hasil->statusPemilik, $hasil->pathFoto]);
     }
 
     public function test_kartu_qr_aktif_dikenali_dan_kodenya_tersamar(): void
