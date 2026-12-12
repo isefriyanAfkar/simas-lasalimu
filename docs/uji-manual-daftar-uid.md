@@ -10,8 +10,12 @@ bacaan, Enter dari pembaca sungguhan, tampilan besar siswa terpilih, dan
 foto. Jalankan daftar ini setiap kali halaman, view-nya, atau
 `KartuPresensiService::daftarkanUid` diubah, dan sebelum dipakai di sekolah.
 
-Bagian **Tanpa kamera** di bawah bisa dijalankan sekarang. Bagian **Kamera**
-menyusul.
+Bagian **Tanpa kamera** dan bagian **Kamera** di bawah sama-sama bisa
+dijalankan. Logika kamera di browser (`resources/views/filament/pages/daftar-uid/skrip.blade.php`)
+juga diuji otomatis di Edge headless dengan kamera palsu:
+`powershell -ExecutionPolicy Bypass -File scripts\uji-kamera-daftar-uid.ps1`
+(semua baris harus LULUS). Daftar tangan di bagian Kamera tetap perlu untuk
+perangkat sungguhan: webcam, kamera HP, izin browser, dan https.
 
 ## Persiapan (tanpa kamera)
 
@@ -49,9 +53,45 @@ menyusul.
 
 ## Kamera
 
-Menyusul (bagian b): pindai QR stiker siswa dengan kamera untuk memilih
-siswa, tombol kamera, izin kamera, dan https. Belum ada langkah yang
-dijalankan; halaman saat ini dipakai tanpa kamera.
+Kamera hanya ada di tab **Siswa**, dan tombolnya baru tampil sesudah rombel
+dipilih. Kamera hanya memilih siswa lewat QR stiker; stiker QR guru dan staf
+tidak didukung (tab **Guru dan staf** tidak punya kamera). UID kartu RFID
+tetap lewat kolom bacaan.
+
+### Persiapan (kamera)
+
+1. Pakai persiapan yang sama dengan bagian tanpa kamera (rombel dengan siswa A
+   sampai D). Siswa A, C, dan D harus punya **stiker QR aktif** yang bisa
+   dilihat kamera: cetak dari Presensi → Kartu Presensi, atau tampilkan QR-nya
+   di layar HP lain. Siapkan juga satu stiker QR siswa dari **rombel lain**
+   (siswa E), dan satu barcode angka biasa (mis. barcode di kemasan makanan)
+   yang bukan QR sistem.
+2. Perangkat uji: (a) laptop dengan webcam, dibuka lewat `https://` atau
+   `localhost`; (b) HP, dibuka lewat `https://` (kamera ditolak browser di
+   alamat `http://` biasa). Ulangi nomor 1 sampai 8 di tiap perangkat.
+3. Hapus izin kamera situs ini di pengaturan browser sebelum mulai, supaya
+   permintaan izin muncul.
+
+### Daftar uji kamera
+
+| No | Langkah | Hasil yang diharapkan |
+|---:|---|---|
+| 1 | Buka Presensi → Daftar UID tanpa memilih rombel. Lalu pilih rombel. | Sebelum rombel dipilih tidak ada tombol kamera. Sesudah rombel dipilih tampil tombol **Nyalakan kamera** di bawah kotak Rombel. Di tab **Guru dan staf** tidak ada tombol kamera. |
+| 2 | Tekan **Nyalakan kamera**, izinkan kamera saat browser bertanya. | Tombol berubah menjadi **Matikan kamera**, gambar kamera tampil, lampu kamera menyala. Kursor pindah ke **kolom bacaan** (HP: papan ketik bisa ikut muncul; tutup saja, kamera tetap jalan). Kalau perangkat punya lebih dari satu kamera, tampil kotak **Pilih kamera**; di HP kamera belakang dipakai lebih dulu. |
+| 3 | Arahkan kamera ke stiker QR siswa A (rombel terpilih). Tahan di depan lensa. | Dalam sekitar satu detik siswa A tampil **besar** (nama, rombel, foto), sama dengan QR yang ditempel di kolom bacaan. Kursor ada di kolom bacaan. Selama stiker tetap di depan kamera, layar tidak berganti dan tidak ada pesan baru. |
+| 4 | Tempelkan kartu RFID (atau ketik UID bebas lalu Enter) tanpa menyentuh apa pun lebih dulu. | Karena kursor sudah di kolom bacaan, UID langsung tersimpan untuk siswa A: "UID … tersimpan untuk …", layar pindah ke siswa berikutnya yang belum punya UID, dan kamera **tetap menyala**. Kamera yang menyala tidak mengganggu pembaca RFID. |
+| 5 | **QR rombel lain.** Arahkan kamera ke stiker QR siswa E (rombel lain). | Pesan merah "E bukan anggota rombel …" di bawah kolom bacaan. Siswa terpilih tidak berubah. Kursor kembali ke kolom bacaan. |
+| 6 | **Bukan QR sistem.** Arahkan kamera ke barcode angka biasa, lalu ke QR dari sumber lain (mis. QR alamat situs). | Barcode angka biasanya tidak terbaca sama sekali (kamera hanya membaca QR). Kalau ada kode lain yang terbaca: pesan merah "Kode yang terbaca kamera bukan QR stiker siswa, jadi tidak dipakai. Untuk kartu RFID, tempelkan kartunya di kolom bacaan." Tidak ada UID yang tersimpan di Presensi → Kartu Presensi. |
+| 7 | **Pesan lama hilang.** Sesudah nomor 4 (pesan hijau tampil), arahkan kamera ke stiker QR siswa lain di rombel itu. | Pesan hijau (dan galat merah atau kotak tawaran) lama hilang; siswa baru tampil besar. |
+| 8 | Tekan **Matikan kamera**. | Gambar hilang, lampu kamera **padam**, tombol kembali **Nyalakan kamera**, kursor di kolom bacaan. Stiker yang dilewatkan sesudahnya tidak berpengaruh. |
+| 9 | **Kamera mati sendiri.** Nyalakan kamera, lalu (a) pindah ke tab browser lain beberapa detik dan kembali, (b) pindah ke tab **Guru dan staf**, (c) kembali ke Siswa dan ganti rombel menjadi kosong ("Pilih rombel"), (d) pindah ke halaman lain di panel lalu kembali. | Pada (a) sampai (d) lampu kamera padam dan kamera **tetap mati** sesudah kembali sampai tombolnya ditekan lagi. Pada (c) tombol kamera ikut hilang. Berganti dari rombel satu ke rombel lain (bukan kosong) tidak mematikan kamera. |
+| 10 | **Izin ditolak.** Hapus izin kamera situs, muat ulang, tekan **Nyalakan kamera**, lalu pilih **Blokir/Jangan izinkan**. | Pesan merah "Izin kamera ditolak. Izinkan kamera untuk situs ini di pengaturan browser, lalu tekan Nyalakan kamera lagi. Kolom bacaan dan pencarian tetap bisa dipakai." Tidak ada gambar, lampu kamera mati. Ketik UID di kolom bacaan, pilih siswa lewat **Pilih** atau kotak cari: semua tetap berfungsi. Tekan **Matikan kamera** menghapus pesan. Izinkan lagi di pengaturan, tekan **Nyalakan kamera**: kamera menyala. |
+| 11 | **Tanpa kamera.** Pakai komputer tanpa webcam (atau cabut webcam USB), muat ulang, tekan **Nyalakan kamera**. | Pesan merah "Kamera tidak ditemukan. Kolom bacaan dan pencarian tetap bisa dipakai." Kamera tetap mati; kolom bacaan dan kotak cari berfungsi seperti bagian tanpa kamera. |
+| 12 | **Kamera dipakai aplikasi lain.** Buka aplikasi lain yang memakai webcam (mis. Zoom atau Kamera Windows), lalu tekan **Nyalakan kamera**. | Pesan merah "Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu, lalu tekan Nyalakan kamera lagi. …". Sesudah aplikasi lain ditutup, menekan tombol lagi menyalakan kamera. |
+| 13 | **Bukan https.** Buka halaman lewat alamat `http://` biasa (bukan localhost), tekan **Nyalakan kamera**. | Pesan merah "Kamera hanya bisa dipakai di alamat https://. …". Kamera mati; kolom bacaan tetap berfungsi. |
+| 14 | **Sambungan putus.** Nyalakan kamera, putuskan internet (matikan WiFi atau mode pesawat), lalu arahkan kamera ke stiker QR siswa. | Pesan merah di bagian kamera: "Kode QR belum terkirim. Periksa sambungan internet, lalu pindai lagi." Kamera tetap menyala dan siswa belum berganti. Sambungkan lagi internet, jauhkan stiker lebih dari tiga detik, pindai ulang: siswa terpilih dan pesan merah hilang. |
+| 15 | **Pilih kamera.** Pada perangkat dengan dua kamera atau lebih, pilih kamera lain di kotak **Pilih kamera** saat kamera menyala. | Gambar berganti ke kamera yang dipilih, kamera lama padam, kursor di kolom bacaan. Pindai QR dengan kamera baru tetap bekerja. |
+| 16 | **Fokus sesudah tindakan layar.** Nyalakan kamera, lalu tekan **Pilih** pada siswa di tabel, tekan **Lanjut ke siswa berikutnya…**, dan ketik UID tidak sah (mis. `12345`) lalu Enter. | Sesudah setiap tindakan kursor ada di kolom bacaan tanpa perlu mengklik, jadi kartu RFID bisa langsung ditempel. |
 
 Catat hasil setiap nomor (lolos/gagal, dan apa yang terlihat kalau gagal)
 di laporan tugas yang mengubah halaman ini.

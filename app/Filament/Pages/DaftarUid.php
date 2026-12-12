@@ -39,8 +39,11 @@ use UnitEnum;
  * konfirmasi dengan KonfirmasiUid dari hasil sebelumnya; penolakan Service
  * (termasuk konfirmasi basi) tampil sebagai galat di kolom bacaan, pemilihan
  * tetap, dan komponen mengirim event browser fokus-bacaan supaya kolom
- * mendapat fokus kembali (pendengarnya menyusul di bagian kamera). Layar ini
- * tidak memuat aturan bisnis: semuanya lewat Service. Dipakai tanpa kamera.
+ * mendapat fokus kembali (pendengarnya skrip browser resources/views/filament/
+ * pages/daftar-uid/skrip.blade.php). Kamera (tombol di tab Siswa sesudah
+ * rombel dipilih, window.kameraQr) membaca QR stiker siswa lewat pindaiKamera;
+ * tanpa izin atau tanpa kamera layar tetap dipakai lewat cari dan kolom
+ * bacaan. Layar ini tidak memuat aturan bisnis: semuanya lewat Service.
  *
  * Terbuka bagi yang boleh membuat kartu presensi (operator, Petugas
  * Presensi, super admin lewat Gate::before); dikecualikan dari izin halaman
@@ -169,6 +172,41 @@ class DaftarUid extends Page
         } catch (ValidationException $exception) {
             $this->tampilkanGalat($exception);
         }
+    }
+
+    /**
+     * Dipanggil skrip kamera setiap kali kamera membaca sebuah kode. Hanya
+     * kode berbentuk QR sistem di tab Siswa yang dipakai: memilih siswa persis
+     * seperti QR yang ditempel di kolom bacaan (termasuk penolakan siswa
+     * rombel lain). Kode lain (barcode angka, teks bebas, atau UID) ditolak
+     * dengan galat di kolom bacaan dan tidak pernah didaftarkan sebagai UID.
+     * Stiker QR guru dan staf tidak didukung (PendaftaranUid::pilihDariQr
+     * hanya memilih siswa), jadi di tab Guru dan staf kamera ditolak.
+     */
+    public function pindaiKamera(string $kode): void
+    {
+        $this->resetErrorBag();
+        $this->tawaran = null;
+        $this->pesanBerhasil = null;
+        $kode = trim($kode);
+
+        try {
+            if ($this->kelompok() !== KelompokPresensi::Siswa) {
+                $this->addError('bacaan', 'Kamera hanya dipakai untuk memilih siswa. Di tab Guru dan staf, cari namanya lalu tempelkan kartunya.');
+            } elseif (KodeKartu::bentukQr($kode) === null) {
+                $this->addError('bacaan', 'Kode yang terbaca kamera bukan QR stiker siswa, jadi tidak dipakai. Untuk kartu RFID, tempelkan kartunya di kolom bacaan.');
+            } else {
+                $this->pilihDariQr($kode);
+
+                return;
+            }
+        } catch (ValidationException $exception) {
+            $this->tampilkanGalat($exception);
+
+            return;
+        }
+
+        $this->dispatch('fokus-bacaan');
     }
 
     /**

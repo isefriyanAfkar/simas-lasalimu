@@ -598,6 +598,159 @@ class DaftarUidPageTest extends TestCase
             ->assertDontSee('tersimpan untuk Ani');
     }
 
+    public function test_qr_dari_kamera_memilih_siswa_dan_meminta_fokus_ke_kolom_bacaan(): void
+    {
+        $budi = $this->siswa('Budi');
+        $qr = $this->service()->tambah($this->operator, ['kelompok' => 'siswa', 'pemegang_id' => $budi->id, 'jenis' => 'qr']);
+
+        $this->actingAs($this->operator);
+
+        Livewire::test(DaftarUid::class)
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pindaiKamera', $qr->kode)
+            ->assertHasNoErrors()
+            ->assertSet('pemegangId', $budi->id)
+            ->assertSet('bacaan', '')
+            ->assertDispatched('fokus-bacaan')
+            ->assertSee('Budi');
+    }
+
+    public function test_qr_dari_kamera_siswa_rombel_lain_ditolak_dan_fokus_diminta_kembali(): void
+    {
+        $rombelLain = Rombel::factory()->create(['tahun_ajaran_id' => $this->tahunAjaran->id, 'tingkat' => Tingkat::X, 'penanda' => 'B']);
+        $eka = $this->siswa('Eka', rombel: $rombelLain);
+        $qr = $this->service()->tambah($this->operator, ['kelompok' => 'siswa', 'pemegang_id' => $eka->id, 'jenis' => 'qr']);
+
+        $this->actingAs($this->operator);
+
+        Livewire::test(DaftarUid::class)
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pindaiKamera', $qr->kode)
+            ->assertSet('pemegangId', null)
+            ->assertHasErrors(['bacaan'])
+            ->assertSee('Eka bukan anggota rombel X-A.')
+            ->assertDispatched('fokus-bacaan');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function kodeKameraBukanQr(): array
+    {
+        return [
+            'angka sepuluh digit seperti UID' => ['0000000222'],
+            'barcode angka pendek' => ['8993175'],
+            'teks bebas' => ['halo dunia'],
+            'qr terlalu pendek' => ['ABC'],
+        ];
+    }
+
+    #[DataProvider('kodeKameraBukanQr')]
+    public function test_kode_kamera_yang_bukan_bentuk_qr_ditolak_dan_tidak_pernah_menjadi_uid(string $kode): void
+    {
+        $ani = $this->siswa('Ani');
+
+        $this->actingAs($this->operator);
+
+        Livewire::test(DaftarUid::class)
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pilihPemegang', $ani->id)
+            ->call('pindaiKamera', $kode)
+            ->assertHasErrors(['bacaan'])
+            ->assertSee('bukan QR stiker siswa')
+            ->assertSet('pemegangId', $ani->id)
+            ->assertDispatched('fokus-bacaan');
+
+        $this->assertSame(0, KartuPresensi::query()->count());
+    }
+
+    public function test_qr_dari_kamera_menghapus_pesan_berhasil_tawaran_dan_galat_lama(): void
+    {
+        $ani = $this->siswa('Ani', '2026000010');
+        $budi = $this->siswa('Budi', '2026000011');
+        $this->siswa('Citra', '2026000012');
+        $alumni = $this->siswa('Dewi Lestari', status: StatusSiswa::Lulus);
+        $this->kartu($alumni, '0000000333');
+        $qrBudi = $this->service()->tambah($this->operator, ['kelompok' => 'siswa', 'pemegang_id' => $budi->id, 'jenis' => 'qr']);
+
+        $this->actingAs($this->operator);
+
+        $halaman = Livewire::test(DaftarUid::class)
+            ->set('rombelId', (string) $this->rombel->id)
+            ->call('pilihPemegang', $ani->id)
+            ->set('bacaan', '5544332211')
+            ->call('kirimBacaan')
+            ->assertSee('UID 5544332211 tersimpan untuk Ani.')
+            ->call('pindaiKamera', $qrBudi->kode)
+            ->assertSet('pesanBerhasil', null)
+            ->assertSet('pemegangId', $budi->id)
+            ->assertDontSee('tersimpan untuk Ani');
+
+        $halaman
+            ->set('bacaan', '0000000333')
+            ->call('kirimBacaan')
+            ->assertSee('Pindahkan')
+            ->call('pindaiKamera', $qrBudi->kode)
+            ->assertSet('tawaran', null)
+            ->assertDontSee('Pindahkan');
+
+        $halaman
+            ->set('bacaan', '0000000999')
+            ->call('kirimBacaan')
+            ->call('pindaiKamera', 'halo dunia')
+            ->assertHasErrors(['bacaan'])
+            ->call('pindaiKamera', $qrBudi->kode)
+            ->assertHasNoErrors();
+    }
+
+    public function test_kamera_tidak_dipakai_di_tab_guru_dan_staf(): void
+    {
+        $budi = $this->siswa('Budi');
+        $qr = $this->service()->tambah($this->operator, ['kelompok' => 'siswa', 'pemegang_id' => $budi->id, 'jenis' => 'qr']);
+        $hafida = $this->ptk('Hafida');
+
+        $this->actingAs($this->operator);
+
+        Livewire::test(DaftarUid::class)
+            ->set('mode', 'ptk')
+            ->set('cari', 'Hafida')
+            ->call('pilihPemegang', $hafida->id)
+            ->call('pindaiKamera', $qr->kode)
+            ->assertHasErrors(['bacaan'])
+            ->assertSee('Kamera hanya dipakai untuk memilih siswa')
+            ->assertSet('pemegangId', $hafida->id)
+            ->assertDispatched('fokus-bacaan');
+
+        $this->assertSame(0, KartuPresensi::query()->whereNotNull('ptk_id')->count());
+    }
+
+    public function test_halaman_memuat_pembaca_qr_bersama_dan_skrip_daftar_uid(): void
+    {
+        $this->actingAs($this->operator);
+
+        $this->get(DaftarUid::getUrl())
+            ->assertOk()
+            ->assertSee('barcode-detector-3.2.5.ponyfill.iife.js', false)
+            ->assertSee('window.kameraQr = function', false)
+            ->assertSee('window.daftarUid = function', false)
+            ->assertSee('daftarUid($el.dataset)', false)
+            ->assertSee('zxing-wasm-3.1.8.reader.wasm', false);
+    }
+
+    public function test_tombol_kamera_tampil_hanya_di_tab_siswa_sesudah_rombel_dipilih(): void
+    {
+        $this->actingAs($this->operator);
+
+        Livewire::test(DaftarUid::class)
+            ->assertDontSeeHtml('x-on:click="tombolKamera()"')
+            ->set('rombelId', (string) $this->rombel->id)
+            ->assertSeeHtml('x-on:click="tombolKamera()"')
+            ->assertSeeHtml('x-ref="video"')
+            ->set('mode', 'ptk')
+            ->assertDontSeeHtml('x-on:click="tombolKamera()"')
+            ->assertDontSeeHtml('x-ref="video"');
+    }
+
     private function siswa(string $nama, ?string $nis = null, StatusSiswa $status = StatusSiswa::Aktif, ?Rombel $rombel = null, ?string $foto = null): Siswa
     {
         $siswa = Siswa::factory()->create(array_filter(['user_id' => User::factory()->create(['name' => $nama, 'foto' => $foto])->id, 'status' => $status, 'nis' => $nis], fn (mixed $nilai): bool => $nilai !== null));

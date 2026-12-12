@@ -1,5 +1,18 @@
+{{--
+    Daftar UID. Kolom bacaan (id kolom-bacaan) menerima pembaca RFID dan
+    pemindai QR USB; kamera (tab Siswa sesudah rombel dipilih) membaca QR
+    stiker siswa lewat pindaiKamera. Logika browser (kamera dan fokus) ada di
+    daftar-uid/skrip; pembaca QR dan logika kameranya bersama kios dan Isi
+    jurnal, dilayani server ini (public/vendor/kios-qr/README.md).
+--}}
 <x-filament-panels::page>
+    @include('filament.kamera-qr.skrip', ['sekaliNavigasi' => true])
+    @include('filament.pages.daftar-uid.skrip')
+
     <style>
+        .daftar-uid [x-cloak] { display: none !important; }
+        .daftar-uid .kamera-uid { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.75rem; }
+        .daftar-uid .kamera-uid video { width: 100%; max-width: 24rem; max-height: 16rem; border-radius: 0.5rem; background: black; object-fit: cover; }
         .daftar-uid .tab { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
         .daftar-uid button.pilih-mode { border: 1px solid rgb(209 213 219); border-radius: 0.375rem; padding: 0.25rem 0.9rem; }
         .daftar-uid button.pilih-mode.aktif { background: rgb(37 99 235); color: white; border-color: rgb(37 99 235); }
@@ -25,7 +38,7 @@
         .daftar-uid .hasil-cari button { display: block; width: 100%; text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid rgb(229 231 235 / 0.6); }
     </style>
 
-    <div class="daftar-uid">
+    <div class="daftar-uid" data-wasm="{{ asset('vendor/kios-qr/zxing-wasm-3.1.8.reader.wasm') }}" x-data="daftarUid($el.dataset)">
         <div class="tab">
             <button type="button" class="pilih-mode {{ $this->mode === 'siswa' ? 'aktif' : '' }}" wire:click="$set('mode', 'siswa')">Siswa</button>
             <button type="button" class="pilih-mode {{ $this->mode === 'ptk' ? 'aktif' : '' }}" wire:click="$set('mode', 'ptk')">Guru dan staf</button>
@@ -45,6 +58,24 @@
                     <button type="button" class="tombol-biasa" wire:click="lanjutKeBerikutnya">Lanjut ke siswa berikutnya yang belum punya UID</button>
                 @endif
             </div>
+
+            @if ($namaRombel !== null)
+                <div class="kamera-uid">
+                    <div class="baris-isian">
+                        <button type="button" class="tombol-biasa" x-on:click="tombolKamera()" x-text="kamera.status === 'mati' ? 'Nyalakan kamera' : 'Matikan kamera'">Nyalakan kamera</button>
+                        <select aria-label="Pilih kamera" x-show="kamera.perangkat.length > 1" x-cloak x-on:change="gantiKamera($event.target.value)">
+                            <template x-for="perangkat in kamera.perangkat" :key="perangkat.id">
+                                <option :value="perangkat.id" :selected="perangkat.id === kamera.dipilih" x-text="perangkat.label"></option>
+                            </template>
+                        </select>
+                    </div>
+                    <p class="galat" x-show="kamera.pesan" x-text="kamera.pesan" x-cloak></p>
+                    <p class="galat" x-show="pesanKirim" x-text="pesanKirim" x-cloak></p>
+                    <div wire:ignore>
+                        <video x-ref="video" x-show="kamera.status === 'menyala' || kamera.status === 'memuat'" playsinline muted x-cloak></video>
+                    </div>
+                </div>
+            @endif
         @endif
 
         @if ($this->mode === 'ptk' || $namaRombel !== null)
