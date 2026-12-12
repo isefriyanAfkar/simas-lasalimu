@@ -1,7 +1,8 @@
 # Pembaca QR kamera kios
 
 Pustaka pembaca QR untuk kamera di Kios Presensi
-(`resources/views/filament/pages/kios-presensi/kamera.blade.php`). File di
+(`resources/views/filament/kamera-qr/skrip.blade.php`, fungsi
+`window.kameraQr`). File di
 folder ini adalah salinan apa adanya dari paket npm resmi, di-commit ke git,
 dan dilayani langsung oleh server SIMAS. Tidak ada npm, build, atau CDN di
 server.
@@ -97,6 +98,6 @@ Server harus melayani file `.wasm` dengan `Content-Type: application/wasm`
    cipta libzueci (`core/src/libzueci`) dari commit yang sama. Periksa lagi
    di kedua `CMakeLists.txt` pustaka pihak ketiga apa saja yang ikut di build
    *reader* (lihat "Lisensi").
-7. Perbarui tabel di README ini, konstanta nama file di `kamera.blade.php`,
+7. Perbarui tabel di README ini, konstanta nama file di `resources/views/filament/kamera-qr/skrip.blade.php`,
    dan sha256 di `KiosPresensiPageTest`.
 8. Jalankan uji manual kamera di `docs/uji-manual-kios.md`.
