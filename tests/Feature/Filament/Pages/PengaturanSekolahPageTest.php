@@ -172,6 +172,24 @@ class PengaturanSekolahPageTest extends TestCase
         ]);
     }
 
+    public function test_form_menyimpan_pembina_kesiswaan_dari_pilihan_guru_aktif(): void
+    {
+        $this->actingAs(User::factory()->superAdmin()->create());
+        $hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create(['gelar_depan' => null, 'gelar_belakang' => null]);
+        Ptk::factory()->tendik()->for(User::factory()->state(['name' => 'Budi']))->create();
+
+        Livewire::test(KelolaPengaturanSekolah::class)
+            ->assertFormFieldExists('pembina_kesiswaan_ptk_id', fn (Select $field): bool => $field->getLabel() === 'Pembina Kesiswaan'
+                && $field->getOptions() === [$hafida->id => 'Hafida']
+                && ! $field->isRequired())
+            ->fillForm(['nama_sekolah' => 'SMA Negeri 1 Lasalimu', 'pembina_kesiswaan_ptk_id' => $hafida->id])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        app()->forgetInstance(PengaturanSekolah::class);
+        $this->assertSame($hafida->id, app(PengaturanSekolah::class)->pembina_kesiswaan_ptk_id);
+    }
+
     public function test_kepala_sekolah_tersimpan_yang_pensiun_diberi_peringatan_dan_isian_lain_tetap_tersimpan(): void
     {
         $superAdmin = User::factory()->superAdmin()->create();

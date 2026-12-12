@@ -171,7 +171,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - Foundation tidak bergantung pada domain lain. Ketergantungan BARU dari
   Foundation ke Academic, People, atau Attendance dilarang; pakai kontrak
   (interface di Foundation, diisi domain lain, diikat di
-  AppServiceProvider), seperti CalonKepalaSekolah; polanya sama dengan
+  AppServiceProvider), seperti CalonKepalaSekolah dan CalonPembinaKesiswaan; polanya sama dengan
   HariLiburPelajaran (kontrak Academic yang diisi Attendance).
   Pengecualian lama yang sudah ada, jangan ditambah:
   - Model User ke People (Ptk, Siswa, WaliMurid);
@@ -225,6 +225,13 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   kelompok dan anggotanya hanya lewat KelompokMapelPilihanService, wali
   kelas hanya lewat WaliKelasService. Berlaku untuk jurnal kelas, presensi,
   dan modul lain.
+- Siapa guru BK (penugasan mapel berlayanan BK di semester aktif) selalu
+  dibaca lewat PenugasanGuru::adalahGuruBk atau guruBkSemesterAktif. Hak
+  E-POIN (BK, Pembina Kesiswaan dari
+  PengaturanSekolah::pembina_kesiswaan_ptk_id, kepala sekolah, dan siapa
+  yang boleh melihat bab rahasia) selalu dibaca lewat
+  App\Domains\Kesiswaan\Services\PetugasKesiswaan. BK dan Pembina
+  Kesiswaan tidak memakai peran Spatie.
 - Jam pelajaran pada suatu tanggal (jam ke berapa berlangsung pukul
   berapa, dan apakah hari itu ada pelajaran) tidak pernah di-query sendiri
   dari pola_jam, slot_pola_jam, pola_jam_mingguan, periode_khusus, atau

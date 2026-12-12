@@ -20,6 +20,8 @@ use Spatie\LaravelSettings\Settings;
  * - kepala_sekolah_ptk_id: PTK aktif yang menandatangani dokumen cetak;
  *   nama bergelar dan NIP dibaca lewat Ptk. Ini sementara: kelak diganti
  *   riwayat jabatan di langkah verifikasi dokumen.
+ * - pembina_kesiswaan_ptk_id: guru aktif yang menjadi Pembina Kesiswaan di
+ *   E-POIN; hak E-POIN dibaca lewat PetugasKesiswaan. Kosong sampai diisi.
  * - tempat_tanda_tangan: kota di atas tanda tangan ("Lasalimu, 7 Desember
  *   2026").
  * - kop_instansi: baris kop di atas nama sekolah, urut dari atas
@@ -48,6 +50,8 @@ class PengaturanSekolah extends Settings
     public ?string $logo;
 
     public ?int $kepala_sekolah_ptk_id;
+
+    public ?int $pembina_kesiswaan_ptk_id;
 
     public ?string $tempat_tanda_tangan;
 

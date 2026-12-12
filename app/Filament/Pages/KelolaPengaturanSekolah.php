@@ -115,6 +115,11 @@ class KelolaPengaturanSekolah extends SettingsPage
                             ->options(fn (): array => app(PengaturanSekolahService::class)->opsiKepalaSekolah())
                             ->searchable()
                             ->helperText('Nama bergelar dan NIP diambil dari data guru dan staf.'),
+                        Select::make('pembina_kesiswaan_ptk_id')
+                            ->label('Pembina Kesiswaan')
+                            ->options(fn (): array => app(PengaturanSekolahService::class)->opsiPembinaKesiswaan())
+                            ->searchable()
+                            ->helperText('Guru aktif yang membina kesiswaan; dipakai untuk hak E-POIN. Boleh dikosongkan.'),
                         TextInput::make('tempat_tanda_tangan')
                             ->label('Tempat tanda tangan')
                             ->placeholder('Nama kota atau kecamatan')

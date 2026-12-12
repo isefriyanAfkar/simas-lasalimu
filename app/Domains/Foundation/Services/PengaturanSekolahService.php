@@ -34,6 +34,10 @@ use Spatie\LaravelSettings\Exceptions\MissingSettings;
  *   kepalaSekolahTidakAktif. PTK dibaca lewat kontrak CalonKepalaSekolah
  *   (diisi People), jadi Foundation tidak bergantung pada People. Ini
  *   sementara sampai ada riwayat jabatan di langkah verifikasi dokumen;
+ * - pembina_kesiswaan_ptk_id, kalau diisi dan diubah, harus guru berstatus
+ *   aktif (kontrak CalonPembinaKesiswaan, diisi People); boleh kosong.
+ *   Pembina tersimpan yang kemudian tidak aktif tidak menghalangi
+ *   penyimpanan isian lain;
  * - tempat_tanda_tangan paling banyak 100 huruf;
  * - kop_instansi daftar baris: spasi tepi dipangkas, baris kosong dibuang,
  *   lalu paling banyak 5 baris dan 150 huruf per baris;
@@ -67,7 +71,7 @@ class PengaturanSekolahService
      */
     private const array FIELDS = [
         'nama_sekolah', 'npsn', 'jenjang', 'alamat', 'telepon', 'email', 'logo', 'zona_waktu',
-        'kepala_sekolah_ptk_id', 'tempat_tanda_tangan', 'kop_instansi', 'logo_instansi',
+        'kepala_sekolah_ptk_id', 'pembina_kesiswaan_ptk_id', 'tempat_tanda_tangan', 'kop_instansi', 'logo_instansi',
     ];
 
     /**
@@ -77,7 +81,10 @@ class PengaturanSekolahService
      */
     private const array FOLDER_LOGO = ['logo' => self::LOGO_DIRECTORY, 'logo_instansi' => self::LOGO_INSTANSI_DIRECTORY];
 
-    public function __construct(private CalonKepalaSekolah $calonKepalaSekolah) {}
+    public function __construct(
+        private CalonKepalaSekolah $calonKepalaSekolah,
+        private CalonPembinaKesiswaan $calonPembinaKesiswaan,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -151,6 +158,28 @@ class PengaturanSekolahService
     }
 
     /**
+     * Pembina Kesiswaan yang boleh dipilih: guru berstatus aktif, urut nama,
+     * sebagai id => nama lengkap bergelar. Pembina tersimpan yang sudah
+     * tidak aktif ikut di depan dengan tanda "(tidak aktif)", supaya isian
+     * lain tetap bisa disimpan tanpa menggantinya.
+     *
+     * @return array<int, string>
+     */
+    public function opsiPembinaKesiswaan(): array
+    {
+        $pilihan = $this->calonPembinaKesiswaan->pilihan();
+        $tersimpan = $this->settings()->pembina_kesiswaan_ptk_id;
+
+        if ($tersimpan === null || array_key_exists($tersimpan, $pilihan)) {
+            return $pilihan;
+        }
+
+        $nama = $this->calonPembinaKesiswaan->namaLengkap($tersimpan);
+
+        return $nama === null ? $pilihan : [$tersimpan => "{$nama} (tidak aktif)"] + $pilihan;
+    }
+
+    /**
      * Apakah kepala sekolah tersimpan sudah tidak aktif (atau datanya
      * hilang), untuk peringatan di layar.
      */
@@ -200,7 +229,7 @@ class PengaturanSekolahService
      * sebelum diperiksa.
      *
      * @param  array<string, mixed>  $data
-     * @return array{nama_sekolah: string, npsn: ?string, jenjang: ?string, alamat: ?string, telepon: ?string, email: ?string, logo: ?string, zona_waktu: ?string, kepala_sekolah_ptk_id: ?int, tempat_tanda_tangan: ?string, kop_instansi: list<string>, logo_instansi: ?string}
+     * @return array{nama_sekolah: string, npsn: ?string, jenjang: ?string, alamat: ?string, telepon: ?string, email: ?string, logo: ?string, zona_waktu: ?string, kepala_sekolah_ptk_id: ?int, pembina_kesiswaan_ptk_id: ?int, tempat_tanda_tangan: ?string, kop_instansi: list<string>, logo_instansi: ?string}
      */
     private function validate(array $data, PengaturanSekolah $current): array
     {
@@ -213,7 +242,7 @@ class PengaturanSekolahService
             ));
         }
 
-        /** @var array{nama_sekolah: string, npsn?: ?string, jenjang?: ?string, alamat?: ?string, telepon?: ?string, email?: ?string, logo?: ?string, zona_waktu?: string, kepala_sekolah_ptk_id?: mixed, tempat_tanda_tangan?: ?string, kop_instansi?: ?list<string>, logo_instansi?: ?string} $validated */
+        /** @var array{nama_sekolah: string, npsn?: ?string, jenjang?: ?string, alamat?: ?string, telepon?: ?string, email?: ?string, logo?: ?string, zona_waktu?: string, kepala_sekolah_ptk_id?: mixed, pembina_kesiswaan_ptk_id?: mixed, tempat_tanda_tangan?: ?string, kop_instansi?: ?list<string>, logo_instansi?: ?string} $validated */
         $validated = Validator::make($data, [
             'zona_waktu' => ['sometimes', 'required', 'string', Rule::enum(ZonaWaktu::class)],
             'nama_sekolah' => ['required', 'string', 'max:255'],
@@ -233,6 +262,17 @@ class PengaturanSekolahService
 
                 if (! $angka || ! $this->calonKepalaSekolah->aktif((int) $value)) {
                     $fail('Kepala sekolah harus guru atau staf yang berstatus aktif.');
+                }
+            }],
+            'pembina_kesiswaan_ptk_id' => ['nullable', function (string $attribute, mixed $value, Closure $fail) use ($current): void {
+                $angka = is_int($value) || (is_string($value) && ctype_digit($value));
+
+                if ($angka && (int) $value === $current->pembina_kesiswaan_ptk_id) {
+                    return;
+                }
+
+                if (! $angka || ! $this->calonPembinaKesiswaan->aktif((int) $value)) {
+                    $fail('Pembina kesiswaan harus guru yang berstatus aktif.');
                 }
             }],
             'tempat_tanda_tangan' => ['nullable', 'string', 'max:100'],
@@ -261,6 +301,7 @@ class PengaturanSekolahService
             'logo' => $validated['logo'] ?? null,
             'zona_waktu' => $validated['zona_waktu'] ?? null,
             'kepala_sekolah_ptk_id' => isset($validated['kepala_sekolah_ptk_id']) ? (int) $validated['kepala_sekolah_ptk_id'] : null,
+            'pembina_kesiswaan_ptk_id' => isset($validated['pembina_kesiswaan_ptk_id']) ? (int) $validated['pembina_kesiswaan_ptk_id'] : null,
             'tempat_tanda_tangan' => $validated['tempat_tanda_tangan'] ?? null,
             'kop_instansi' => $validated['kop_instansi'] ?? [],
             'logo_instansi' => $validated['logo_instansi'] ?? null,

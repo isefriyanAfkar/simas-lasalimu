@@ -6,6 +6,7 @@ use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
+use App\Domains\People\Enums\JenisPtk;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
 use Database\Seeders\PeranDanIzinSeeder;
@@ -370,6 +371,67 @@ class PengaturanSekolahServiceTest extends TestCase
         $this->ptk('Darto', StatusPtk::Pensiun);
 
         $this->assertSame([$hafida->id => 'Dra. Hafida, S.Pd.', $sari->id => 'Sari'], $this->service()->opsiKepalaSekolah());
+    }
+
+    public function test_pembina_kesiswaan_tersimpan_dan_dicatat_dengan_nilai_lama_dan_baru(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $lama = $this->ptk('Hafida', StatusPtk::Aktif);
+        $baru = $this->ptk('Sari', StatusPtk::Aktif);
+
+        $this->assertNull($this->freshSettings()->pembina_kesiswaan_ptk_id);
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'pembina_kesiswaan_ptk_id' => $lama->id]);
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'pembina_kesiswaan_ptk_id' => (string) $baru->id]);
+
+        $this->assertSame($baru->id, $this->freshSettings()->pembina_kesiswaan_ptk_id);
+        $log = Activity::query()->where('event', 'pengaturan_sekolah_diubah')->latest('id')->firstOrFail();
+        $this->assertSame($baru->id, $log->attribute_changes['attributes']['pembina_kesiswaan_ptk_id']);
+        $this->assertSame($lama->id, $log->attribute_changes['old']['pembina_kesiswaan_ptk_id']);
+    }
+
+    public function test_pembina_kesiswaan_harus_guru_aktif(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $tendik = $this->ptk('Sari', StatusPtk::Aktif, ['jenis_ptk' => JenisPtk::Tendik]);
+        $nonaktif = $this->ptk('Darto', StatusPtk::Pensiun);
+
+        foreach ([$tendik->id, $nonaktif->id, 999999, 'abc'] as $id) {
+            try {
+                $this->service()->simpan($superAdmin, [...$this->validData(), 'pembina_kesiswaan_ptk_id' => $id]);
+                $this->fail("Pembina kesiswaan {$id} diterima.");
+            } catch (ValidationException $exception) {
+                $this->assertSame(['Pembina kesiswaan harus guru yang berstatus aktif.'], $exception->errors()['pembina_kesiswaan_ptk_id']);
+            }
+        }
+
+        $this->assertNull($this->freshSettings()->pembina_kesiswaan_ptk_id);
+    }
+
+    public function test_pembina_kesiswaan_boleh_dikosongkan_dan_yang_tersimpan_tidak_aktif_boleh_tetap(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $guru = $this->ptk('Hafida', StatusPtk::Aktif);
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'pembina_kesiswaan_ptk_id' => $guru->id]);
+        $guru->update(['status' => StatusPtk::Pensiun, 'tanggal_keluar' => '2026-11-02']);
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'telepon' => '0402999999', 'pembina_kesiswaan_ptk_id' => $guru->id]);
+        $this->assertSame($guru->id, $this->freshSettings()->pembina_kesiswaan_ptk_id);
+        $this->assertSame([$guru->id => 'Hafida (tidak aktif)'], $this->service()->opsiPembinaKesiswaan());
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'pembina_kesiswaan_ptk_id' => null]);
+        $this->assertNull($this->freshSettings()->pembina_kesiswaan_ptk_id);
+    }
+
+    public function test_pilihan_pembina_kesiswaan_hanya_guru_aktif_urut_nama_bergelar(): void
+    {
+        $sari = $this->ptk('Sari', StatusPtk::Aktif);
+        $hafida = $this->ptk('Hafida', StatusPtk::Aktif, ['gelar_depan' => 'Dra.', 'gelar_belakang' => 'S.Pd.']);
+        $this->ptk('Darto', StatusPtk::Pensiun);
+        $this->ptk('Budi', StatusPtk::Aktif, ['jenis_ptk' => JenisPtk::Tendik]);
+
+        $this->assertSame([$hafida->id => 'Dra. Hafida, S.Pd.', $sari->id => 'Sari'], $this->service()->opsiPembinaKesiswaan());
     }
 
     public function test_panel_name_is_null_before_the_settings_are_first_saved(): void

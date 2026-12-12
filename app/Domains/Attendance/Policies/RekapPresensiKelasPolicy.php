@@ -2,8 +2,6 @@
 
 namespace App\Domains\Attendance\Policies;
 
-use App\Domains\Academic\Enums\LayananMapel;
-use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Services\PenugasanGuru;
 use App\Domains\Academic\Services\RombelSiswa;
@@ -22,7 +20,7 @@ use App\Domains\People\Models\Ptk;
  * - kepala sekolah (PengaturanSekolah::kepala_sekolah_ptk_id): semua
  *   rombel, lengkap, ditambah jam tidak terisi per guru;
  * - guru BK (punya penugasan semester aktif dengan mapel berlayanan BK,
- *   lewat PenugasanGuru::penugasanSemesterAktif): semua rombel, tetapi
+ *   lewat PenugasanGuru::adalahGuruBk): semua rombel, tetapi
  *   hanya alpa dan bolos;
  * - selain itu ditolak. Hak yang dirangkap digabung: wali kelas yang juga
  *   guru BK melihat rombelnya lengkap dan rombel lain hanya alpa dan bolos.
@@ -123,9 +121,7 @@ class RekapPresensiKelasPolicy
     {
         $ptk = $this->ptk($user);
 
-        return $ptk !== null && $this->penugasanGuru->penugasanSemesterAktif($ptk)->contains(
-            fn (PenugasanMengajar $penugasan): bool => $penugasan->mataPelajaran->layanan === LayananMapel::Bk,
-        );
+        return $ptk !== null && $this->penugasanGuru->adalahGuruBk($ptk);
     }
 
     private function mewalikan(User $user, Rombel $rombel): bool

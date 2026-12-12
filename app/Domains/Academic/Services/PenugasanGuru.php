@@ -2,6 +2,7 @@
 
 namespace App\Domains\Academic\Services;
 
+use App\Domains\Academic\Enums\LayananMapel;
 use App\Domains\Academic\Models\AnggotaKelompokMapelPilihan;
 use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\PenugasanMengajar;
@@ -65,6 +66,45 @@ class PenugasanGuru
             ->orderBy('mata_pelajaran.urutan')
             ->orderBy('mata_pelajaran.nama')
             ->select('penugasan_mengajar.*')
+            ->get();
+    }
+
+    /**
+     * Apakah PTK itu guru BK: punya penugasan berjalan di semester aktif
+     * dengan mata pelajaran berlayanan BK (LayananMapel::Bk). Satu-satunya
+     * sumber "siapa guru BK". False tanpa semester aktif.
+     */
+    public function adalahGuruBk(Ptk $ptk): bool
+    {
+        return $this->penugasanSemesterAktif($ptk)->contains(
+            fn (PenugasanMengajar $penugasan): bool => $penugasan->mataPelajaran->layanan === LayananMapel::Bk,
+        );
+    }
+
+    /**
+     * Semua guru BK di semester aktif (lihat adalahGuruBk), tanpa
+     * duplikat, urut nama. Kosong tanpa semester aktif.
+     *
+     * @return EloquentCollection<int, Ptk>
+     */
+    public function guruBkSemesterAktif(): EloquentCollection
+    {
+        $semester = $this->periodeAkademik->semesterAktif();
+
+        if ($semester === null) {
+            return new EloquentCollection;
+        }
+
+        return Ptk::query()
+            ->with('user')
+            ->whereExists(PenugasanMengajar::query()
+                ->selectRaw('1')
+                ->join('mata_pelajaran', 'mata_pelajaran.id', '=', 'penugasan_mengajar.mata_pelajaran_id')
+                ->whereColumn('penugasan_mengajar.ptk_id', 'ptk.id')
+                ->where('penugasan_mengajar.semester_id', $semester->getKey())
+                ->where('mata_pelajaran.layanan', LayananMapel::Bk->value)
+                ->berjalan())
+            ->orderBy(User::query()->select('users.name')->whereColumn('users.id', 'ptk.user_id'))
             ->get();
     }
 
