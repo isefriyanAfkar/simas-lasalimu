@@ -22,9 +22,8 @@ use Spatie\Permission\PermissionRegistrar;
  * Presensi hanya memegang PETUGAS_PRESENSI_PERMISSIONS, Perangkat Presensi
  * hanya PERANGKAT_PRESENSI_PERMISSIONS (disamakan setiap kali dijalankan).
  * Operator juga mendapat semua izin Aturan Poin (tanpa Delete) dan
- * Create:CatatanPrestasi. BK hanya memegang BK_PERMISSIONS dan Pembina
- * Kesiswaan hanya PEMBINA_KESISWAAN_PERMISSIONS (disamakan setiap kali
- * dijalankan). Policy poin dibuat di langkah berikutnya.
+ * Create:CatatanPrestasi. BK dan Pembina Kesiswaan tidak memakai peran
+ * Spatie, jadi tidak ada peran maupun izin untuk mereka di sini.
  */
 class PeranDanIzinSeeder extends Seeder
 {
@@ -301,28 +300,7 @@ class PeranDanIzinSeeder extends Seeder
     ];
 
     /**
-     * Pekerjaan BK: mencatat dan membatalkan pelanggaran, serta mencatat
-     * tindak lanjut tahap tata tertib.
-     *
-     * @var list<string>
-     */
-    public const array BK_PERMISSIONS = [
-        'Create:CatatanPoin',
-        'Batal:CatatanPoin',
-        'Catat:TindakLanjutPoin',
-    ];
-
-    /**
-     * Pembina Kesiswaan hanya mencatat pelanggaran.
-     *
-     * @var list<string>
-     */
-    public const array PEMBINA_KESISWAAN_PERMISSIONS = [
-        'Create:CatatanPoin',
-    ];
-
-    /**
-     * Mencatat prestasi dipegang operator, bukan BK.
+     * Mencatat prestasi dipegang operator.
      *
      * @var list<string>
      */
@@ -377,15 +355,13 @@ class PeranDanIzinSeeder extends Seeder
             Role::findOrCreate($peran->value, 'web');
         }
 
-        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::POLA_JAM_PERMISSIONS, ...self::PERIODE_KHUSUS_PERMISSIONS, ...self::ROSTER_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS, ...self::PETUGAS_PRESENSI_PERMISSIONS, 'BukaKunci:PertemuanKelas', ...self::ATURAN_POIN_PERMISSIONS, ...self::BK_PERMISSIONS, ...self::PRESTASI_PERMISSIONS] as $permission) {
+        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::POLA_JAM_PERMISSIONS, ...self::PERIODE_KHUSUS_PERMISSIONS, ...self::ROSTER_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS, ...self::PETUGAS_PRESENSI_PERMISSIONS, 'BukaKunci:PertemuanKelas', ...self::ATURAN_POIN_PERMISSIONS, ...self::PRESTASI_PERMISSIONS] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }
 
         Role::findByName(Peran::Operator->value, 'web')->givePermissionTo(self::OPERATOR_PERMISSIONS);
         Role::findByName(Peran::PetugasPresensi->value, 'web')->syncPermissions(self::PETUGAS_PRESENSI_PERMISSIONS);
         Role::findByName(Peran::PerangkatPresensi->value, 'web')->syncPermissions(self::PERANGKAT_PRESENSI_PERMISSIONS);
-        Role::findByName(Peran::Bk->value, 'web')->syncPermissions(self::BK_PERMISSIONS);
-        Role::findByName(Peran::PembinaKesiswaan->value, 'web')->syncPermissions(self::PEMBINA_KESISWAAN_PERMISSIONS);
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
     }

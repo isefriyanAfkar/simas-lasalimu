@@ -308,10 +308,6 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   - Kalau paratest akhir putaran gagal: cari commit penyebabnya dengan
     menjalankan HANYA test yang gagal per commit (git bisect), bukan
     paratest penuh berulang.
-- Utang teknis yang dicatat (jangan ditambah tanpa persetujuan):
-  - Ada dua sumber "siapa BK". RekapPresensiKelasPolicy::guruBk memakai
-    penugasan semester aktif dengan mapel berlayanan BK, sedangkan E-POIN
-    memakai peran Spatie `bk`. Keduanya bisa berbeda untuk orang yang sama.
 - Skema hanya diubah lewat migration baru. Dilarang tanpa persetujuan:
   migrate:fresh, migrate:reset, db:wipe, menghapus kolom atau tabel, mengubah .env.
 - Satu tugas, satu commit. Berhenti dan laporkan setelah setiap tugas.

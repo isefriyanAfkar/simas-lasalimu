@@ -5,13 +5,10 @@ namespace App\Domains\Foundation\Enums;
 /**
  * Jenis peran:
  * - peran panel (super_admin, operator, petugas_presensi,
- *   perangkat_presensi, bk, pembina_kesiswaan) membuka panel admin dan
- *   diatur di Kelola Pengguna, paling banyak satu per akun. petugas_presensi
- *   diberikan ke akun guru sendiri (di samping peran guru-nya) dan hanya
- *   membuka layar presensi; perangkat_presensi adalah akun laptop gerbang
- *   dan hanya membuka kios; bk dan pembina_kesiswaan juga diberikan ke akun
- *   guru dan hanya membuka layar poin kesiswaan, dan hanya super_admin yang
- *   boleh memberikannya karena sebagian poin bersifat rahasia.
+ *   perangkat_presensi) membuka panel admin dan diatur di Kelola Pengguna,
+ *   paling banyak satu per akun. petugas_presensi diberikan ke akun guru
+ *   sendiri (di samping peran guru-nya) dan hanya membuka layar presensi;
+ *   perangkat_presensi adalah akun laptop gerbang dan hanya membuka kios.
  *   Akun guru dan staf boleh memegang peran panel apa pun kecuali
  *   perangkat_presensi;
  * - peran staf (guru, tendik) mengikuti data guru dan staf (PTK), tidak
@@ -32,8 +29,6 @@ enum Peran: string
     case Operator = 'operator';
     case PetugasPresensi = 'petugas_presensi';
     case PerangkatPresensi = 'perangkat_presensi';
-    case Bk = 'bk';
-    case PembinaKesiswaan = 'pembina_kesiswaan';
     case Guru = 'guru';
     case Tendik = 'tendik';
     case Siswa = 'siswa';
@@ -46,8 +41,6 @@ enum Peran: string
             self::Operator => 'Operator',
             self::PetugasPresensi => 'Petugas Presensi',
             self::PerangkatPresensi => 'Perangkat Presensi',
-            self::Bk => 'BK',
-            self::PembinaKesiswaan => 'Pembina Kesiswaan',
             self::Guru => 'Guru',
             self::Tendik => 'Tendik',
             self::Siswa => 'Siswa',
@@ -61,7 +54,7 @@ enum Peran: string
     public function aksesPanel(): bool
     {
         return match ($this) {
-            self::SuperAdmin, self::Operator, self::PetugasPresensi, self::PerangkatPresensi, self::Bk, self::PembinaKesiswaan => true,
+            self::SuperAdmin, self::Operator, self::PetugasPresensi, self::PerangkatPresensi => true,
             self::Guru, self::Tendik, self::Siswa, self::Wali => false,
         };
     }
