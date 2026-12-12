@@ -40,6 +40,7 @@ class PemeriksaKartu
             kodeTampil: $kartu->kodeLog(),
             namaPemilik: $orang === null ? null : $this->keteranganPemegang->nama($orang),
             pathFoto: $orang?->user->foto,
+            userId: $orang?->user_id,
             keteranganPemilik: $orang === null ? null : $this->keteranganPemegang->keterangan($orang),
             statusPemilik: $orang === null ? null : $this->statusLabel($orang),
             alasanNonaktif: $kartu->alasan_nonaktif,

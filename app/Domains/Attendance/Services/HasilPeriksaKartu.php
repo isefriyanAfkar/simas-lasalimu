@@ -12,7 +12,8 @@ use Carbon\CarbonInterface;
  * membawa bacaan asli dan alasannya; tidakTerdaftar hanya kode yang dibaca
  * (bentuk normal); aktif membawa jenis, kode yang boleh tampil (UID utuh,
  * kode QR tersamar), nama, path foto, keterangan (rombel atau guru/staf),
- * dan status orangnya; nonaktif membawa yang sama untuk pemilik terakhir,
+ * dan status orangnya, serta id akun pemilik (userId) untuk tautan foto
+ * bertanda tangan presensi.foto; nonaktif membawa yang sama untuk pemilik terakhir,
  * ditambah alasan dan waktu dinonaktifkan. Kartu yang dikenali tidak
  * membawa bacaan yang dipindai, supaya kode QR utuh tidak ikut terbawa.
  */
@@ -27,6 +28,7 @@ final readonly class HasilPeriksaKartu
         public ?string $kodeTampil = null,
         public ?string $namaPemilik = null,
         public ?string $pathFoto = null,
+        public ?int $userId = null,
         public ?string $keteranganPemilik = null,
         public ?string $statusPemilik = null,
         public ?AlasanNonaktifKartu $alasanNonaktif = null,

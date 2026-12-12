@@ -59,6 +59,18 @@ class PemeriksaKartuTest extends TestCase
         $this->assertSame([null, null, null], [$hasil->alasanTidakSah, $hasil->alasanNonaktif, $hasil->dinonaktifkanPada]);
     }
 
+    public function test_kartu_aktif_membawa_id_akun_pemilik_untuk_tautan_foto_siswa_maupun_guru(): void
+    {
+        $siswa = $this->siswa('Budi Santoso', 'foto/pengguna/budi.jpg');
+        KartuPresensi::factory()->create(['kode' => '0012345678', 'siswa_id' => $siswa->id]);
+        $ptk = Ptk::factory()->create(['user_id' => User::factory()->create(['name' => 'Hafida'])->id]);
+        KartuPresensi::factory()->create(['kode' => '0087654321', 'siswa_id' => null, 'ptk_id' => $ptk->id]);
+
+        $this->assertSame($siswa->user_id, $this->pemeriksa()->periksa('0012345678')->userId);
+        $this->assertSame($ptk->user_id, $this->pemeriksa()->periksa('0087654321')->userId);
+        $this->assertNull($this->pemeriksa()->periksa('0099999999')->userId);
+    }
+
     public function test_siswa_tanpa_foto_dan_tanpa_rombel_dilaporkan_apa_adanya(): void
     {
         $siswa = Siswa::factory()->create(['user_id' => User::factory()->create(['name' => 'Citra Lestari'])->id]);

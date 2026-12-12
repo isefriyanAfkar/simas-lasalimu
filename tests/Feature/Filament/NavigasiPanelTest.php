@@ -66,7 +66,7 @@ class NavigasiPanelTest extends TestCase
             'Kurikulum' => ['Mata Pelajaran', 'Rombel', 'Penugasan Mengajar', 'Kelompok Mapel Pilihan', 'Rekap Beban Mengajar'],
             'Jadwal' => ['Pola Jam', 'Jadwal Jam Pelajaran', 'Periode Khusus', 'Roster Pelajaran', 'Susun Roster', 'Lihat Jadwal'],
             'Data Induk' => ['Guru dan Staf', 'Status Kepegawaian', 'Siswa', 'Wali Murid', 'Tahun Ajaran'],
-            'Presensi' => ['Kios Presensi', 'Presensi Harian', 'Guru Pengganti', 'Jurnal Mengajar', 'Laporan Harian', 'Rekap Presensi', 'Kartu Presensi', 'Daftar UID', 'Hari Libur', 'Pengecualian Jam', 'Hari Wajib PTK', 'Pengaturan Presensi'],
+            'Presensi' => ['Kios Presensi', 'Presensi Harian', 'Guru Pengganti', 'Jurnal Mengajar', 'Laporan Harian', 'Rekap Presensi', 'Kartu Presensi', 'Daftar UID', 'Periksa Kartu', 'Hari Libur', 'Pengecualian Jam', 'Hari Wajib PTK', 'Pengaturan Presensi'],
             'Pengaturan' => ['Pengaturan Sekolah', 'Kelola Pengguna', 'Peran', 'Log Aktivitas', 'Kesehatan Server'],
         ], array_merge(array_fill_keys(self::GRUP, []), $menu));
     }
