@@ -17,6 +17,7 @@ use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
+use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -219,13 +220,19 @@ class PenutupanPresensiService
      *   jumlah_alpa penutupan dikurangi, PresensiDihapus dipancarkan, dan
      *   dicatat di log ("presensi", alpa_otomatis_dihapus) atas $penyebab.
      *   Alpa manual, koreksi, atau yang dipindai tidak disentuh;
-     * - tidak diskors (skorsing dibatalkan): kalau siswa itu diharapkan hari
-     *   itu (aktif, punya rombel di tahun ajaran aktif, sudah masuk) dan
-     *   belum punya catatan, alpa otomatis dibuat lagi seperti penutupan,
-     *   jumlah_alpa ditambah, PresensiTercatat dipancarkan, dan dicatat di
-     *   log (alpa_otomatis_dipulihkan).
+     * - tidak diskors (skorsing dibatalkan): kalau siswa itu belum punya
+     *   catatan hari itu dan sudah masuk sekolah (tanggal_masuk kosong atau
+     *   tidak lewat hari itu), alpa otomatis dibuat lagi seperti penutupan
+     *   dengan $rombelId, yaitu rombel yang tersimpan pada skorsing (rombel
+     *   saat dijatuhkan), bukan penempatan terkini. Siswa yang sesudahnya
+     *   pindah rombel atau berstatus keluar tetap dipulihkan, karena alpa
+     *   yang dihapus saat skorsing dicatat dulu memang miliknya di rombel
+     *   itu. jumlah_alpa ditambah, PresensiTercatat dipancarkan, dan dicatat
+     *   di log (alpa_otomatis_dipulihkan).
+     *
+     * @param  int  $rombelId  rombel yang tersimpan pada skorsing
      */
-    public function sesuaikanSkorsing(Model $penyebab, int $siswaId, string $dari, string $sampai): void
+    public function sesuaikanSkorsing(Model $penyebab, int $siswaId, string $dari, string $sampai, int $rombelId): void
     {
         $batas = min($sampai, $this->waktuSekolah->hariIni());
 
@@ -233,7 +240,7 @@ class PenutupanPresensiService
             return;
         }
 
-        DB::transaction(function () use ($penyebab, $siswaId, $dari, $batas): void {
+        DB::transaction(function () use ($penyebab, $siswaId, $dari, $batas, $rombelId): void {
             $tertutup = PenutupanPresensi::query()
                 ->where('kelompok', KelompokPresensi::Siswa->value)
                 ->where('hari_sekolah', true)
@@ -246,7 +253,7 @@ class PenutupanPresensiService
                 if ($this->skorsingPresensi->diskorsPada($siswaId, $hari->tanggal->toDateString())) {
                     $this->hapusAlpaKarenaSkorsing($penyebab, $hari, $siswaId);
                 } else {
-                    $this->pulihkanAlpaKarenaPembatalan($penyebab, $hari, $siswaId);
+                    $this->pulihkanAlpaKarenaPembatalan($penyebab, $hari, $siswaId, $rombelId);
                 }
             }
         });
@@ -279,7 +286,7 @@ class PenutupanPresensiService
             ->log(AksiPresensi::AlpaOtomatisDihapus->label());
     }
 
-    private function pulihkanAlpaKarenaPembatalan(Model $penyebab, PenutupanPresensi $hari, int $siswaId): void
+    private function pulihkanAlpaKarenaPembatalan(Model $penyebab, PenutupanPresensi $hari, int $siswaId, int $rombelId): void
     {
         $tanggal = $hari->tanggal->toDateString();
 
@@ -287,9 +294,9 @@ class PenutupanPresensiService
             return;
         }
 
-        $rombelId = $this->diharapkan(KelompokPresensi::Siswa, $tanggal, $siswaId)[$siswaId] ?? null;
+        $tanggalMasuk = Siswa::query()->whereKey($siswaId)->value('tanggal_masuk');
 
-        if ($rombelId === null) {
+        if ($tanggalMasuk !== null && substr((string) $tanggalMasuk, 0, 10) > $tanggal) {
             return;
         }
 

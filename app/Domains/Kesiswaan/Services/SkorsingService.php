@@ -8,6 +8,7 @@ use App\Domains\Attendance\Services\PenutupanJurnalService;
 use App\Domains\Attendance\Services\PenutupanPresensiService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
+use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Events\SkorsingBerubah;
 use App\Domains\Kesiswaan\Models\SkorsingSiswa;
@@ -31,11 +32,16 @@ use Illuminate\Validation\ValidationException;
  * tindak lanjut, lalu memeriksa tumpang tindih dengan lockForUpdate. Dua
  * skorsing bersamaan untuk siswa yang sama jadi berurutan.
  *
- * Aturan: kedua tanggal berada di tahun ajaran yang sama (dibaca lewat
- * PeriodeAkademik::semesterPada; tanggal lampau dan masa depan boleh);
- * rombel yang disalin adalah rombel siswa di tahun ajaran itu; dasar
+ * Aturan: catat dan batal hanya untuk tahun ajaran AKTIF (dibaca lewat
+ * PeriodeAkademik::tahunAjaranAktif; tanpa tahun ajaran aktif ditolak).
+ * Kedua tanggal harus berada di dalam rentang tahun ajaran aktif itu, bukan
+ * di dalam semester, jadi skorsing boleh melintasi jeda antarsemester dan
+ * ujungnya boleh jatuh di jeda; tanggal lampau dan masa depan di tahun
+ * ajaran itu boleh. Rombel yang disalin adalah rombel siswa di tahun ajaran
+ * itu dan dipakai lagi saat pembatalan memulihkan alpa gerbang; dasar
  * tindak lanjut, kalau diisi, harus tahap 80 milik siswa yang sama di
- * tahun ajaran yang sama; skorsing aktif (belum dibatalkan) siswa yang
+ * tahun ajaran yang sama dan belum gugur; alasan batal paling banyak 500
+ * karakter; skorsing aktif (belum dibatalkan) siswa yang
  * sama tidak boleh beririsan, tetapi berdampingan (selesai H, mulai H+1)
  * boleh.
  *
@@ -47,6 +53,8 @@ use Illuminate\Validation\ValidationException;
 class SkorsingService
 {
     public const string LOG_NAME = PoinService::LOG_NAME;
+
+    public const int BATAS_ALASAN_BATAL = 500;
 
     public function __construct(
         private PoinService $poinService,
@@ -80,10 +88,14 @@ class SkorsingService
             throw ValidationException::withMessages(['tanggal_selesai' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.']);
         }
 
-        $tahunAjaranId = $this->tahunAjaranId($mulai, 'tanggal_mulai');
+        $tahunAjaran = $this->periodeAkademik->tahunAjaranAktif()
+            ?? throw ValidationException::withMessages(['tanggal_mulai' => 'Skorsing hanya bisa dicatat untuk tahun ajaran aktif, dan sekarang tidak ada tahun ajaran aktif.']);
+        $tahunAjaranId = (int) $tahunAjaran->getKey();
 
-        if ($this->tahunAjaranId($selesai, 'tanggal_selesai') !== $tahunAjaranId) {
-            throw ValidationException::withMessages(['tanggal_selesai' => 'Tanggal mulai dan tanggal selesai harus berada di tahun ajaran yang sama.']);
+        foreach (['tanggal_mulai' => $mulai, 'tanggal_selesai' => $selesai] as $field => $tanggal) {
+            if ($tanggal < $tahunAjaran->tanggal_mulai->toDateString() || $tanggal > $tahunAjaran->tanggal_selesai->toDateString()) {
+                throw ValidationException::withMessages([$field => 'Skorsing hanya bisa dicatat untuk tahun ajaran aktif ('.$tahunAjaran->nama.'); tanggal ini di luar tahun ajaran itu.']);
+            }
         }
 
         $dasarId = $this->idOpsional($data['tindak_lanjut_poin_id'] ?? null);
@@ -149,9 +161,20 @@ class SkorsingService
             throw ValidationException::withMessages(['alasan' => 'Alasan pembatalan wajib diisi.']);
         }
 
+        if (mb_strlen($teksAlasan) > self::BATAS_ALASAN_BATAL) {
+            throw ValidationException::withMessages(['alasan' => 'Alasan pembatalan terlalu panjang (paling banyak '.self::BATAS_ALASAN_BATAL.' karakter).']);
+        }
+
         $id = $skorsing instanceof SkorsingSiswa ? (int) $skorsing->getKey() : $skorsing;
 
         $awal = SkorsingSiswa::query()->findOrFail($id);
+
+        $tahunAjaranAktifId = $this->periodeAkademik->tahunAjaranAktif()?->getKey();
+
+        if ($tahunAjaranAktifId === null || (int) $awal->tahun_ajaran_id !== (int) $tahunAjaranAktifId) {
+            throw ValidationException::withMessages(['alasan' => 'Skorsing hanya bisa dibatalkan untuk tahun ajaran aktif; skorsing ini milik tahun ajaran lain atau sekarang tidak ada tahun ajaran aktif.']);
+        }
+
         $mulai = $awal->tanggal_mulai->toDateString();
         $selesai = $awal->tanggal_selesai->toDateString();
 
@@ -206,7 +229,7 @@ class SkorsingService
      */
     private function sesuaikanPresensi(SkorsingSiswa $penyebab, int $siswaId, string $mulai, string $selesai): void
     {
-        $this->penutupanPresensi->sesuaikanSkorsing($penyebab, $siswaId, $mulai, $selesai);
+        $this->penutupanPresensi->sesuaikanSkorsing($penyebab, $siswaId, $mulai, $selesai, (int) $penyebab->rombel_id);
         $this->penutupanJurnal->sesuaikanSkorsing($penyebab, $siswaId, $mulai, $selesai);
     }
 
@@ -245,17 +268,6 @@ class SkorsingService
         }
 
         throw ValidationException::withMessages([$field => 'Tanggal wajib diisi dengan tanggal yang valid.']);
-    }
-
-    /**
-     * @throws ValidationException
-     */
-    private function tahunAjaranId(string $tanggal, string $field): int
-    {
-        $semester = $this->periodeAkademik->semesterPada($tanggal)
-            ?? throw ValidationException::withMessages([$field => 'Tanggal ini tidak berada di semester mana pun.']);
-
-        return (int) $semester->tahun_ajaran_id;
     }
 
     /**
@@ -306,6 +318,10 @@ class SkorsingService
             || $dasar->tahap !== TahapPoin::Tahap80
             || $dasar->tahun_ajaran_id !== $tahunAjaranId) {
             throw ValidationException::withMessages(['tindak_lanjut_poin_id' => 'Dasar skorsing harus tindak lanjut tahap 80 milik siswa ini di tahun ajaran yang sama.']);
+        }
+
+        if ($dasar->status === StatusTindakLanjut::Gugur) {
+            throw ValidationException::withMessages(['tindak_lanjut_poin_id' => 'Tindak lanjut tahap 80 ini sudah gugur dan tidak bisa menjadi dasar skorsing.']);
         }
     }
 

@@ -194,10 +194,117 @@ class SkorsingServiceTest extends TestCase
         $this->assertCatatDitolak('tanggal_selesai', $this->isian(['tanggal_mulai' => '2027-06-21', 'tanggal_selesai' => '2027-07-14']));
     }
 
-    public function test_a_date_outside_any_semester_is_rejected(): void
+    public function test_the_next_year_does_not_become_acceptable_by_ending_inside_it(): void
+    {
+        $this->tahunAjaranBerikutnya();
+
+        $this->assertCatatDitolak('tanggal_selesai', $this->isian(['tanggal_mulai' => '2026-12-01', 'tanggal_selesai' => '2027-07-20']));
+    }
+
+    public function test_a_date_outside_the_active_school_year_is_rejected(): void
     {
         $this->assertCatatDitolak('tanggal_mulai', $this->isian(['tanggal_mulai' => '2026-07-01', 'tanggal_selesai' => '2026-07-14']));
-        $this->assertCatatDitolak('tanggal_selesai', $this->isian(['tanggal_mulai' => '2026-12-30', 'tanggal_selesai' => '2027-01-02']));
+        $this->assertCatatDitolak('tanggal_selesai', $this->isian(['tanggal_mulai' => '2027-06-24', 'tanggal_selesai' => '2027-06-28']));
+    }
+
+    public function test_a_range_whose_ends_fall_in_the_break_between_semesters_is_accepted(): void
+    {
+        $this->penjatuh()->catat($this->bk, $this->isian(['tanggal_mulai' => '2026-12-30', 'tanggal_selesai' => '2027-01-02']));
+        $this->penjatuh()->catat($this->bk, $this->isian(['tanggal_mulai' => '2027-01-03', 'tanggal_selesai' => '2027-01-03']));
+
+        $this->assertSame([$this->tahunAjaran->id], SkorsingSiswa::query()->pluck('tahun_ajaran_id')->unique()->values()->all());
+        $this->assertSame(2, SkorsingSiswa::query()->count());
+    }
+
+    public function test_a_past_school_year_is_rejected_for_recording(): void
+    {
+        $lampau = TahunAjaran::factory()->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27', 'status_aktif' => false]);
+        Semester::factory()->for($lampau)->create(['tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2025-12-31']);
+        PenempatanRombel::factory()->for($this->siswa)->for(Rombel::factory()->for($lampau)->create())->create();
+
+        $this->assertCatatDitolak('tanggal_mulai', $this->isian(['tanggal_mulai' => '2025-09-01', 'tanggal_selesai' => '2025-09-05']));
+        $this->assertCatatDitolak('tanggal_mulai', $this->isian(['tanggal_mulai' => '2025-12-01', 'tanggal_selesai' => '2026-07-14']));
+    }
+
+    public function test_a_future_school_year_is_rejected_for_recording(): void
+    {
+        $depan = $this->tahunAjaranBerikutnya();
+        PenempatanRombel::factory()->for($this->siswa)->for(Rombel::factory()->for($depan)->create())->create();
+
+        $this->assertCatatDitolak('tanggal_mulai', $this->isian(['tanggal_mulai' => '2027-08-02', 'tanggal_selesai' => '2027-08-06']));
+    }
+
+    public function test_recording_without_an_active_school_year_is_rejected(): void
+    {
+        TahunAjaran::query()->update(['status_aktif' => false]);
+
+        $this->assertCatatDitolak('tanggal_mulai', $this->isian());
+    }
+
+    public function test_cancelling_a_suspension_of_a_non_active_school_year_is_rejected(): void
+    {
+        $lampau = TahunAjaran::factory()->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27', 'status_aktif' => false]);
+        $rombelLampau = Rombel::factory()->for($lampau)->create();
+        $skorsing = SkorsingSiswa::factory()->create(['siswa_id' => $this->siswa->id, 'rombel_id' => $rombelLampau->id, 'tanggal_mulai' => '2025-09-01', 'tanggal_selesai' => '2025-09-05']);
+
+        try {
+            $this->penjatuh()->batal($this->bk, $skorsing, 'Salah catat');
+            $this->fail('Pembatalan di tahun ajaran non-aktif seharusnya ditolak.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('alasan', $e->errors());
+        }
+
+        $this->assertNull($skorsing->fresh()->dibatalkan_pada);
+        $this->assertSame([], $this->kejadian);
+    }
+
+    public function test_cancelling_without_an_active_school_year_is_rejected(): void
+    {
+        $skorsing = $this->penjatuh()->catat($this->bk, $this->isian());
+        TahunAjaran::query()->update(['status_aktif' => false]);
+
+        $this->expectException(ValidationException::class);
+
+        try {
+            $this->penjatuh()->batal($this->bk, $skorsing, 'Salah catat');
+        } finally {
+            $this->assertNull($skorsing->fresh()->dibatalkan_pada);
+        }
+    }
+
+    public function test_a_cancel_reason_of_500_characters_is_accepted_and_501_is_rejected(): void
+    {
+        $panjang = $this->penjatuh()->catat($this->bk, $this->isian());
+
+        try {
+            $this->penjatuh()->batal($this->bk, $panjang, str_repeat('a', 501));
+            $this->fail('Alasan 501 karakter seharusnya ditolak.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('alasan', $e->errors());
+        }
+
+        $this->assertNull($panjang->fresh()->dibatalkan_pada);
+
+        $this->penjatuh()->batal($this->bk, $panjang, str_repeat('b', 500));
+
+        $this->assertSame(str_repeat('b', 500), $panjang->fresh()->alasan_batal);
+    }
+
+    public function test_a_basis_that_has_lapsed_is_rejected_but_waiting_and_done_are_accepted(): void
+    {
+        $gugur = $this->tindakLanjut($this->siswa, TahapPoin::Tahap80);
+        $gugur->update(['status' => StatusTindakLanjut::Gugur]);
+
+        $this->assertCatatDitolak('tindak_lanjut_poin_id', $this->isian(['tindak_lanjut_poin_id' => $gugur->id]));
+
+        $gugur->update(['status' => StatusTindakLanjut::Selesai]);
+        $selesai = $this->penjatuh()->catat($this->bk, $this->isian(['tindak_lanjut_poin_id' => $gugur->id]));
+        $this->assertSame($gugur->id, $selesai->tindak_lanjut_poin_id);
+        $this->penjatuh()->batal($this->bk, $selesai, 'Uji ulang');
+
+        $gugur->update(['status' => StatusTindakLanjut::Menunggu]);
+        $menunggu = $this->penjatuh()->catat($this->bk, $this->isian(['tindak_lanjut_poin_id' => $gugur->id]));
+        $this->assertSame($gugur->id, $menunggu->tindak_lanjut_poin_id);
     }
 
     public function test_past_and_future_ranges_in_the_same_year_are_accepted(): void

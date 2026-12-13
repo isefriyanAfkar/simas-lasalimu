@@ -4,6 +4,7 @@ namespace Tests\Feature\Domains\Attendance\Services;
 
 use App\Domains\Academic\Enums\LayananMapel;
 use App\Domains\Academic\Models\MataPelajaran;
+use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Attendance\Enums\JenisKejadianPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Events\KehadiranKelasBerubah;
@@ -208,12 +209,38 @@ class SkorsingHariTertutupTest extends TestCase
         $this->assertSame(5, Activity::query()->where('log_name', 'presensi')->where('event', 'alpa_otomatis_dipulihkan')->count());
     }
 
-    public function test_siswa_yang_tidak_diharapkan_tidak_diberi_alpa_saat_batal(): void
+    public function test_siswa_berstatus_keluar_tetap_dipulihkan_alpanya_dengan_rombel_skorsing(): void
     {
         $this->tutupHari();
-        $this->fira->update(['status' => 'keluar']);
         $skorsing = $this->catat($this->fira, '2026-12-08', '2026-12-08');
+        $this->fira->update(['status' => 'keluar']);
         $this->assertNull($this->gerbang($this->fira, '2026-12-08'));
+
+        app(SkorsingService::class)->batal($this->bk, $skorsing, 'Salah catat');
+
+        $this->assertSame('alpa otomatis', $this->gerbang($this->fira, '2026-12-08'));
+        $this->assertSame($this->xa->id, PresensiHarian::query()->where('siswa_id', $this->fira->id)->where('tanggal', '2026-12-08')->value('rombel_id'));
+    }
+
+    public function test_siswa_yang_pindah_rombel_dipulihkan_alpanya_dengan_rombel_skorsing(): void
+    {
+        PresensiHarian::query()->where('siswa_id', $this->citra->id)->delete();
+        $this->tutupHari();
+        $skorsing = $this->catat($this->citra, '2026-12-07', '2026-12-08');
+        $this->assertSame([], $this->alpaCitra());
+        PenempatanRombel::query()->where('siswa_id', $this->citra->id)->update(['rombel_id' => $this->xb->id]);
+
+        app(SkorsingService::class)->batal($this->bk, $skorsing, 'Salah catat');
+
+        $this->assertSame(['2026-12-07', '2026-12-08'], $this->alpaCitra());
+        $this->assertSame([$this->xa->id], PresensiHarian::query()->where('siswa_id', $this->citra->id)->pluck('rombel_id')->unique()->values()->all());
+    }
+
+    public function test_siswa_yang_baru_masuk_sesudah_hari_itu_tidak_dipulihkan_alpanya(): void
+    {
+        $this->tutupHari();
+        $skorsing = $this->catat($this->fira, '2026-12-08', '2026-12-08');
+        $this->fira->update(['tanggal_masuk' => '2026-12-10']);
 
         app(SkorsingService::class)->batal($this->bk, $skorsing, 'Salah catat');
 

@@ -192,6 +192,22 @@ class SkorsingRekapGerbangTest extends TestCase
         );
     }
 
+    public function test_hari_jeda_antarsemester_hanya_dihitung_kolom_skorsing_kalau_bukan_hari_libur(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-01-10 10:00:00', 'Asia/Makassar'));
+        $this->diskorsi('Budi', '2026-12-30', '2027-01-05');
+        $perOrang = fn (): array => array_map(
+            fn (array $baris): array => [explode(' (', $baris['nama'])[0], $baris['skorsing']],
+            app(PresensiGerbang::class)->rekapPerOrang(KelompokPresensi::Siswa, '2026-12-28', '2027-01-10', $this->xa->id),
+        );
+
+        $this->assertSame([['Budi', 5]], $perOrang());
+
+        HariLibur::factory()->create(['tanggal_mulai' => '2026-12-31', 'tanggal_selesai' => '2027-01-03']);
+
+        $this->assertSame([['Budi', 3]], $perOrang());
+    }
+
     private function diskorsi(string $nama, string $mulai, string $selesai, bool $dibatalkan = false): SkorsingSiswa
     {
         $pabrik = $dibatalkan ? SkorsingSiswa::factory()->dibatalkan() : SkorsingSiswa::factory();

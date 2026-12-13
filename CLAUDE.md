@@ -309,11 +309,15 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   dan PilihanAturanPoin::pelanggaranUntuk tidak menampilkannya.
 - Skorsing (tabel skorsing_siswa) hanya ditulis lewat
   App\Domains\Kesiswaan\Services\SkorsingService: hanya BK, hanya catat dan
-  batal (tanpa ubah; koreksi rentang = batal lalu catat ulang), rentang
-  tanggal_mulai sampai tanggal_selesai inklusif di satu tahun ajaran,
-  tanggal lampau dan masa depan boleh, tidak beririsan dengan skorsing
-  aktif lain siswa yang sama, dasar opsional tindak lanjut tahap 80, di
-  bawah kunci PoinService::kunciRingkasan. Attendance membaca skorsing
+  batal (tanpa ubah; koreksi rentang = batal lalu catat ulang), hanya
+  untuk tahun ajaran aktif (catat maupun batal), rentang tanggal_mulai
+  sampai tanggal_selesai inklusif di dalam tahun ajaran aktif (boleh
+  melintasi jeda antarsemester), tanggal lampau dan masa depan di tahun
+  ajaran itu boleh, tidak beririsan dengan skorsing aktif lain siswa yang
+  sama, dasar opsional tindak lanjut tahap 80 yang belum gugur, alasan
+  batal paling banyak 500 karakter, di bawah kunci
+  PoinService::kunciRingkasan. Saat batal, alpa gerbang yang dipulihkan
+  memakai rombel yang tersimpan di skorsing. Attendance membaca skorsing
   hanya lewat kontrak SkorsingPresensi (interface di Attendance, diisi
   Kesiswaan), tidak pernah dari tabelnya. Pada hari skorsing: penutupan
   gerbang tidak membuat alpa dan tidak ada status baru di presensi_harian;
