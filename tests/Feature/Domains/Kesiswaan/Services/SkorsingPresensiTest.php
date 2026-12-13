@@ -77,22 +77,29 @@ class SkorsingPresensiTest extends TestCase
     {
         $a = Siswa::factory()->create();
         $b = Siswa::factory()->create();
-        SkorsingSiswa::factory()->create(['siswa_id' => $a->id, 'tanggal_mulai' => '2026-11-23', 'tanggal_selesai' => '2026-11-27']);
-        SkorsingSiswa::factory()->create(['siswa_id' => $a->id, 'tanggal_mulai' => '2026-12-14', 'tanggal_selesai' => '2026-12-15']);
-        SkorsingSiswa::factory()->create(['siswa_id' => $b->id, 'tanggal_mulai' => '2026-11-30', 'tanggal_selesai' => '2026-12-04']);
+        $pertama = SkorsingSiswa::factory()->create(['siswa_id' => $a->id, 'tanggal_mulai' => '2026-11-23', 'tanggal_selesai' => '2026-11-27']);
+        $kedua = SkorsingSiswa::factory()->create(['siswa_id' => $a->id, 'tanggal_mulai' => '2026-12-14', 'tanggal_selesai' => '2026-12-15']);
+        $ketiga = SkorsingSiswa::factory()->create(['siswa_id' => $b->id, 'tanggal_mulai' => '2026-11-30', 'tanggal_selesai' => '2026-12-04']);
 
         $this->assertSame(
-            [['siswa_id' => $a->id, 'mulai' => '2026-11-23', 'selesai' => '2026-11-27']],
+            [['siswa_id' => $a->id, 'rombel_id' => $pertama->rombel_id, 'mulai' => '2026-11-23', 'selesai' => '2026-11-27']],
             $this->kontrak()->rentang([$a->id, $b->id], '2026-11-27', '2026-11-29'),
         );
         $this->assertSame([], $this->kontrak()->rentang([$a->id], '2026-11-28', '2026-12-13'));
         $this->assertSame([], $this->kontrak()->rentang([], '2026-11-01', '2026-12-31'));
         $this->assertSame(
             [
-                ['siswa_id' => $a->id, 'mulai' => '2026-11-23', 'selesai' => '2026-11-27'],
-                ['siswa_id' => $a->id, 'mulai' => '2026-12-14', 'selesai' => '2026-12-15'],
+                ['siswa_id' => $a->id, 'rombel_id' => $pertama->rombel_id, 'mulai' => '2026-11-23', 'selesai' => '2026-11-27'],
+                ['siswa_id' => $a->id, 'rombel_id' => $kedua->rombel_id, 'mulai' => '2026-12-14', 'selesai' => '2026-12-15'],
             ],
             $this->kontrak()->rentang([$a->id], '2026-11-01', '2026-12-31'),
+        );
+        $this->assertSame(
+            [
+                ['siswa_id' => $a->id, 'rombel_id' => $pertama->rombel_id, 'mulai' => '2026-11-23', 'selesai' => '2026-11-27'],
+                ['siswa_id' => $b->id, 'rombel_id' => $ketiga->rombel_id, 'mulai' => '2026-11-30', 'selesai' => '2026-12-04'],
+            ],
+            $this->kontrak()->rentang(null, '2026-11-01', '2026-12-04'),
         );
     }
 

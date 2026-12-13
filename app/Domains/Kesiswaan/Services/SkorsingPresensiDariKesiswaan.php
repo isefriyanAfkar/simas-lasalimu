@@ -39,7 +39,7 @@ class SkorsingPresensiDariKesiswaan implements SkorsingPresensi
         return $kueri->sharedLock()->pluck('siswa_id')->map(fn (mixed $id): int => (int) $id)->unique()->sort()->values()->all();
     }
 
-    public function rentang(array $siswaId, string $dari, string $sampai): array
+    public function rentang(?array $siswaId, string $dari, string $sampai): array
     {
         if ($siswaId === []) {
             return [];
@@ -47,7 +47,7 @@ class SkorsingPresensiDariKesiswaan implements SkorsingPresensi
 
         return SkorsingSiswa::query()
             ->whereNull('dibatalkan_pada')
-            ->whereIn('siswa_id', $siswaId)
+            ->when($siswaId !== null, fn (Builder $query): Builder => $query->whereIn('siswa_id', $siswaId))
             ->whereDate('tanggal_mulai', '<=', $sampai)
             ->whereDate('tanggal_selesai', '>=', $dari)
             ->orderBy('siswa_id')
@@ -55,6 +55,7 @@ class SkorsingPresensiDariKesiswaan implements SkorsingPresensi
             ->get()
             ->map(fn (SkorsingSiswa $skorsing): array => [
                 'siswa_id' => (int) $skorsing->siswa_id,
+                'rombel_id' => (int) $skorsing->rombel_id,
                 'mulai' => $skorsing->tanggal_mulai->format('Y-m-d'),
                 'selesai' => $skorsing->tanggal_selesai->format('Y-m-d'),
             ])

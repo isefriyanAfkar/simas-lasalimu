@@ -39,8 +39,13 @@ interface SkorsingPresensi
      * $sampai (Y-m-d, inklusif), terurut menurut siswa lalu tanggal mulai.
      * Dibaca tanpa kunci.
      *
-     * @param  list<int>  $siswaId
-     * @return list<array{siswa_id: int, mulai: string, selesai: string}>
+     * $siswaId null berarti semua siswa; daftar kosong berarti tidak ada.
+     * Setiap elemen memuat rombel_id, yaitu rombel siswa saat skorsing
+     * dijatuhkan (tersimpan di skorsing), yang dipakai rekap untuk
+     * mengelompokkan per rombel tanpa menghitung ulang masa lalu.
+     *
+     * @param  list<int>|null  $siswaId
+     * @return list<array{siswa_id: int, rombel_id: int, mulai: string, selesai: string}>
      */
-    public function rentang(array $siswaId, string $dari, string $sampai): array;
+    public function rentang(?array $siswaId, string $dari, string $sampai): array;
 }

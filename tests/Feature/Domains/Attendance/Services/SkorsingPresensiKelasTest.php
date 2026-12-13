@@ -169,6 +169,25 @@ class SkorsingPresensiKelasTest extends TestCase
         $this->assertSame(['Andi skorsing skorsing', 'Budi alpa penutupan', 'Citra hadir guru'], $this->kehadiranJam(1));
     }
 
+    /**
+     * Cakupan (S3, sudah hijau sejak S2): skorsing yang dicatat Senin 7
+     * Desember untuk Senin 14 Desember berlaku saat hari itu tiba, juga di
+     * penutupan jurnal; Budi yang tidak hadir tanpa gerbang tetap alpa.
+     */
+    public function test_skorsing_tanggal_depan_berlaku_di_penutupan_jurnal_saat_hari_itu_tiba(): void
+    {
+        PresensiHarian::query()->delete();
+        SkorsingSiswa::factory()->create(['siswa_id' => $this->andi->id, 'rombel_id' => $this->xa->id, 'tanggal_mulai' => '2026-12-14', 'tanggal_selesai' => '2026-12-15']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-14 07:10:00', 'Asia/Jakarta'));
+        $this->isi($this->hafida, [$this->andi->id => 'tidak_hadir', $this->budi->id => 'tidak_hadir']);
+
+        $hasil = $this->tutup('2026-12-15 00:10:00');
+
+        $hariItu = array_values(array_filter($hasil, fn (array $hari): bool => $hari['tanggal'] === '2026-12-14'));
+        $this->assertSame([[1, 0]], array_map(fn (array $hari): array => [$hari['alpa'], $hari['bolos']], $hariItu));
+        $this->assertSame(['Andi skorsing skorsing', 'Budi alpa penutupan', 'Citra hadir guru'], $this->kehadiranJam(1));
+    }
+
     public function test_gerbang_yang_dikoreksi_tidak_menyentuh_baris_skorsing_maupun_siswa_yang_diskors(): void
     {
         PresensiHarian::query()->where('siswa_id', $this->budi->id)->delete();

@@ -34,6 +34,7 @@
                     <th class="angka">Sakit</th>
                     <th class="angka">Alpa</th>
                     <th class="angka">Bolos</th>
+                    <th class="angka">Skorsing</th>
                     <th class="angka">% hadir</th>
                 </tr>
             </thead>
@@ -49,10 +50,11 @@
                         <td class="angka">{{ $baris['sakit'] }}</td>
                         <td class="angka">{{ $baris['alpa'] }}</td>
                         <td class="angka">{{ $baris['bolos'] }}</td>
+                        <td class="angka">{{ $baris['skorsing'] }}</td>
                         <td class="angka">{{ number_format($baris['persen_hadir'], 1, ',', '.') }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="10">Belum ada catatan pada rentang ini.</td></tr>
+                    <tr><td colspan="11">Belum ada catatan pada rentang ini.</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -94,6 +96,7 @@
                     <th class="angka">Sakit</th>
                     <th class="angka">Alpa</th>
                     <th class="angka">Bolos</th>
+                    <th class="angka">Skorsing</th>
                     <th class="angka">% hadir</th>
                 </tr>
             </thead>
@@ -109,10 +112,11 @@
                         <td class="angka">{{ $baris['sakit'] }}</td>
                         <td class="angka">{{ $baris['alpa'] }}</td>
                         <td class="angka">{{ $baris['bolos'] }}</td>
+                        <td class="angka">{{ $baris['skorsing'] }}</td>
                         <td class="angka">{{ number_format($baris['persen_hadir'], 1, ',', '.') }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="10">Belum ada catatan pada rentang ini.</td></tr>
+                    <tr><td colspan="11">Belum ada catatan pada rentang ini.</td></tr>
                 @endforelse
             </tbody>
         </table>

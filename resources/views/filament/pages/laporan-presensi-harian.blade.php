@@ -25,6 +25,7 @@
                     <th class="angka">Sakit</th>
                     <th class="angka">Alpa</th>
                     <th class="angka">Bolos</th>
+                    <th class="angka">Skorsing</th>
                     <th class="angka">Belum tercatat</th>
                 </tr>
             </thead>
@@ -40,10 +41,11 @@
                         <td class="angka">{{ $baris['sakit'] }}</td>
                         <td class="angka">{{ $baris['alpa'] }}</td>
                         <td class="angka">{{ $baris['bolos'] }}</td>
+                        <td class="angka">{{ $baris['skorsing'] }}</td>
                         <td class="angka">{{ $baris['belum'] }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="10">Belum ada rombel di tahun ajaran aktif.</td></tr>
+                    <tr><td colspan="11">Belum ada rombel di tahun ajaran aktif.</td></tr>
                 @endforelse
             </tbody>
         </table>

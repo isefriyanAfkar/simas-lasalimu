@@ -64,8 +64,8 @@ class PresensiGerbangTest extends TestCase
         $laporan = app(PresensiGerbang::class)->harianPerRombel('2026-12-01');
 
         $this->assertSame([
-            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'siswa' => 3, 'hadir' => 2, 'terlambat' => 1, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'belum' => 1],
-            ['rombel_id' => $this->xb->id, 'rombel' => 'X-B', 'siswa' => 1, 'hadir' => 0, 'terlambat' => 0, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 1, 'alpa' => 0, 'bolos' => 0, 'belum' => 0],
+            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'siswa' => 3, 'hadir' => 2, 'terlambat' => 1, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'skorsing' => 0, 'belum' => 1],
+            ['rombel_id' => $this->xb->id, 'rombel' => 'X-B', 'siswa' => 1, 'hadir' => 0, 'terlambat' => 0, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 1, 'alpa' => 0, 'bolos' => 0, 'skorsing' => 0, 'belum' => 0],
         ], $laporan);
     }
 
@@ -90,7 +90,7 @@ class PresensiGerbangTest extends TestCase
         $laporan = app(PresensiGerbang::class)->harianPerRombel('2026-11-30');
 
         $this->assertSame([
-            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'siswa' => 2, 'hadir' => 1, 'terlambat' => 1, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 1, 'bolos' => 0, 'belum' => 0],
+            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'siswa' => 2, 'hadir' => 1, 'terlambat' => 1, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 1, 'bolos' => 0, 'skorsing' => 0, 'belum' => 0],
         ], $laporan);
     }
 
@@ -126,8 +126,8 @@ class PresensiGerbangTest extends TestCase
         $laporan = app(PresensiGerbang::class)->rekapPerOrang(KelompokPresensi::Siswa, '2026-12-01', '2026-12-04', $this->xa->id);
 
         $this->assertSame([
-            ['id' => $this->siswa['Ani']->id, 'nama' => "Ani (NIS {$this->siswa['Ani']->nis})", 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 1, 'persen_hadir' => 50.0],
-            ['id' => $this->siswa['Budi']->id, 'nama' => "Budi (NIS {$this->siswa['Budi']->nis})", 'hadir' => 2, 'terlambat' => 2, 'menit_terlambat' => 15, 'dinas_luar' => 0, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 1, 'alpa' => 1, 'bolos' => 0, 'persen_hadir' => 50.0],
+            ['id' => $this->siswa['Ani']->id, 'nama' => "Ani (NIS {$this->siswa['Ani']->nis})", 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 1, 'skorsing' => 0, 'persen_hadir' => 50.0],
+            ['id' => $this->siswa['Budi']->id, 'nama' => "Budi (NIS {$this->siswa['Budi']->nis})", 'hadir' => 2, 'terlambat' => 2, 'menit_terlambat' => 15, 'dinas_luar' => 0, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 1, 'alpa' => 1, 'bolos' => 0, 'skorsing' => 0, 'persen_hadir' => 50.0],
         ], $laporan);
     }
 
@@ -141,8 +141,8 @@ class PresensiGerbangTest extends TestCase
         $laporan = app(PresensiGerbang::class)->rekapPerRombel('2026-12-01', '2026-12-31');
 
         $this->assertSame([
-            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'persen_hadir' => 100.0],
-            ['rombel_id' => $this->xb->id, 'rombel' => 'X-B', 'hadir' => 0, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 0, 'izin' => 1, 'sakit' => 0, 'alpa' => 1, 'bolos' => 0, 'persen_hadir' => 0.0],
+            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'skorsing' => 0, 'persen_hadir' => 100.0],
+            ['rombel_id' => $this->xb->id, 'rombel' => 'X-B', 'hadir' => 0, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 0, 'izin' => 1, 'sakit' => 0, 'alpa' => 1, 'bolos' => 0, 'skorsing' => 0, 'persen_hadir' => 0.0],
         ], $laporan);
     }
 
@@ -183,7 +183,7 @@ class PresensiGerbangTest extends TestCase
         }
 
         $this->assertSame([
-            ['id' => $hafida->id, 'nama' => 'Hafida', 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 1, 'dispensasi' => 0, 'izin' => 1, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'persen_hadir' => 66.7],
+            ['id' => $hafida->id, 'nama' => 'Hafida', 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 1, 'dispensasi' => 0, 'izin' => 1, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'skorsing' => 0, 'persen_hadir' => 66.7],
         ], app(PresensiGerbang::class)->rekapPerOrang(KelompokPresensi::Ptk, '2026-12-01', '2026-12-31', null));
     }
 
@@ -196,15 +196,15 @@ class PresensiGerbangTest extends TestCase
         $laporan = app(PresensiGerbang::class);
 
         $this->assertSame(
-            ['id' => $this->siswa['Budi']->id, 'nama' => "Budi (NIS {$this->siswa['Budi']->nis})", 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 1, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'persen_hadir' => 100.0],
+            ['id' => $this->siswa['Budi']->id, 'nama' => "Budi (NIS {$this->siswa['Budi']->nis})", 'hadir' => 1, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 1, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'skorsing' => 0, 'persen_hadir' => 100.0],
             $laporan->rekapPerOrang(KelompokPresensi::Siswa, '2026-12-01', '2026-12-31', $this->xa->id)[1],
         );
         $this->assertSame(
-            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'hadir' => 2, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 1, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'persen_hadir' => 100.0],
+            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'hadir' => 2, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 1, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'skorsing' => 0, 'persen_hadir' => 100.0],
             $laporan->rekapPerRombel('2026-12-01', '2026-12-31')[0],
         );
         $this->assertSame(
-            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'siswa' => 3, 'hadir' => 1, 'terlambat' => 0, 'dispensasi' => 1, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'belum' => 1],
+            ['rombel_id' => $this->xa->id, 'rombel' => 'X-A', 'siswa' => 3, 'hadir' => 1, 'terlambat' => 0, 'dispensasi' => 1, 'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'skorsing' => 0, 'belum' => 1],
             $laporan->harianPerRombel('2026-12-01')[0],
         );
     }
@@ -249,7 +249,7 @@ class PresensiGerbangTest extends TestCase
         Ptk::factory()->count(5)->create();
 
         $this->assertSame($sedikit, $this->hitungKueri());
-        $this->assertSame(['harian' => 5, 'ptk' => 2, 'orang' => 3, 'rombel' => 2], $sedikit);
+        $this->assertSame(['harian' => 6, 'ptk' => 2, 'orang' => 4, 'rombel' => 3], $sedikit);
     }
 
     /**

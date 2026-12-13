@@ -13,6 +13,7 @@ use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Domains\Attendance\Services\PenutupanJurnalService;
 use App\Domains\Attendance\Services\RekapPresensiKelas;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
+use App\Domains\Kesiswaan\Models\SkorsingSiswa;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
@@ -197,6 +198,20 @@ class RekapPresensiKelasTest extends TestCase
             [$this->andi->id, 1, 1, 1, 2],
             [$this->budi->id, 1, 0, 0, 0],
         ], array_map(fn (array $baris): array => [$baris['siswa_id'], $baris['sakit'], $baris['izin'], $baris['alpa'], $baris['bolos'] ?? null], $this->rekap()->gerbangSemester($this->xa)));
+    }
+
+    public function test_kehadiran_gerbang_semester_memuat_hari_skorsing_dan_mengeluarkan_catatannya(): void
+    {
+        SkorsingSiswa::factory()->create(['siswa_id' => $this->andi->id, 'rombel_id' => $this->xa->id, 'tanggal_mulai' => '2026-11-02', 'tanggal_selesai' => '2026-11-03']);
+
+        foreach ([['2026-11-02', StatusPresensi::Sakit], ['2026-11-04', StatusPresensi::Alpa]] as [$tanggal, $status]) {
+            PresensiHarian::factory()->create(['siswa_id' => $this->andi->id, 'tanggal' => $tanggal, 'status' => $status, 'rombel_id' => $this->xa->id]);
+        }
+
+        $this->assertSame(
+            [[$this->andi->id, 0, 1, 2]],
+            array_map(fn (array $baris): array => [$baris['siswa_id'], $baris['sakit'], $baris['alpa'], $baris['skorsing']], $this->rekap()->gerbangSemester($this->xa)),
+        );
     }
 
     private function pukul(string $jam): void

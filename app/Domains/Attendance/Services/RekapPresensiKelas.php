@@ -216,10 +216,11 @@ class RekapPresensiKelas
      * Kehadiran harian gerbang per siswa rombel itu selama semester aktif
      * sampai hari ini: sakit, izin, alpa, dan bolos (masuk lalu pergi),
      * untuk rapor; wali kelas yang memutuskan bagaimana bolos dihitung di
-     * rapor. Kosong tanpa semester aktif. Siswa tanpa catatan gerbang sama
-     * sekali tidak muncul.
+     * rapor, serta hari skorsingnya (kolom skorsing; hari itu tidak ikut
+     * kolom lain). Kosong tanpa semester aktif. Siswa tanpa catatan gerbang
+     * dan tanpa hari skorsing tidak muncul.
      *
-     * @return list<array{siswa_id: int, nama: string, sakit: int, izin: int, alpa: int, bolos: int}>
+     * @return list<array{siswa_id: int, nama: string, sakit: int, izin: int, alpa: int, bolos: int, skorsing: int}>
      */
     public function gerbangSemester(Rombel $rombel): array
     {
@@ -243,6 +244,7 @@ class RekapPresensiKelas
             'izin' => $baris['izin'],
             'alpa' => $baris['alpa'],
             'bolos' => $baris['bolos'],
+            'skorsing' => $baris['skorsing'],
         ], $this->presensiGerbang->rekapPerOrang(KelompokPresensi::Siswa, $dari, $sampai, (int) $rombel->getKey()));
     }
 

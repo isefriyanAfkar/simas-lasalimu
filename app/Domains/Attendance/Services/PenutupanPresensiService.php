@@ -44,6 +44,15 @@ use Spatie\Activitylog\Models\Activity;
  *   their tanggal_masuk; active staff whose own days include that day
  *   (HariWajibPtkService). The insert ignores rows that exist meanwhile
  *   (a manual entry at the same moment), so it never overwrites one
+ * - siswa yang diskors pada tanggal itu (kontrak SkorsingPresensi) tidak
+ *   diharapkan: tidak dibuatkan alpa, dan tidak ada status baru yang
+ *   disimpan untuk skorsing; kelompok PTK tidak berubah. Urutannya
+ *   penting: baris penutupan disisipkan lebih dulu, lalu skorsing dibaca
+ *   dengan kunci bersama (bacaan terkunci kontrak) di transaksi yang sama.
+ *   Inilah dasar anti-balapan: skorsing yang ditulis bersamaan sudah
+ *   terkomit sebelumnya (dan terbaca di sini) atau menunggu transaksi ini
+ *   lalu menyesuaikan sendiri hari yang sudah ditutup (sisi
+ *   SkorsingService menyusul)
  * - a hadir record without a leaving time gets the note "Tidak scan
  *   pulang."; its status stays hadir. Bolos is never set here
  * - every new absence is announced with PresensiTercatat (alpa) after the
@@ -65,6 +74,7 @@ class PenutupanPresensiService
         private RombelSiswa $rombelSiswa,
         private PeriodeAkademik $periodeAkademik,
         private HariWajibPtkService $hariWajibPtk,
+        private SkorsingPresensi $skorsingPresensi,
     ) {}
 
     /**
@@ -282,6 +292,11 @@ class PenutupanPresensiService
     {
         $kolom = $kelompok === KelompokPresensi::Siswa ? 'siswa_id' : 'ptk_id';
         $diharapkan = $this->diharapkan($kelompok, $tanggal);
+
+        if ($kelompok === KelompokPresensi::Siswa && $diharapkan !== []) {
+            $diskors = $this->skorsingPresensi->siswaDiskorsPada($tanggal, array_keys($diharapkan));
+            $diharapkan = array_diff_key($diharapkan, array_flip($diskors));
+        }
 
         if ($diharapkan === []) {
             return 0;

@@ -11,6 +11,7 @@ use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Kesiswaan\Models\SkorsingSiswa;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Pages\LaporanPresensiHarian;
@@ -117,6 +118,25 @@ class LaporanPresensiPageTest extends TestCase
             ->set('kelompok', 'ptk')
             ->assertSeeHtml('<th class="angka">Dinas Luar (DL)</th>')
             ->assertSee('Hafida');
+    }
+
+    public function test_laporan_dan_rekap_menampilkan_kolom_skorsing_dengan_jumlahnya(): void
+    {
+        $budi = Siswa::query()->sole();
+        SkorsingSiswa::factory()->create(['siswa_id' => $budi->id, 'rombel_id' => Rombel::query()->value('id'), 'tanggal_mulai' => '2026-11-30', 'tanggal_selesai' => '2026-11-30']);
+        PenutupanPresensi::query()->create(['tanggal' => '2026-11-30', 'kelompok' => 'siswa', 'hari_sekolah' => true, 'jumlah_alpa' => 0, 'jumlah_tanpa_pulang' => 0, 'ditutup_pada' => '2026-11-30 17:01:00']);
+        $this->actingAs($this->petugas);
+
+        Livewire::test(LaporanPresensiHarian::class)
+            ->set('tanggal', '2026-11-30')
+            ->assertSeeHtml('<th class="angka">Skorsing</th>')
+            ->assertViewHas('perRombel', fn (array $baris): bool => $baris[0]['skorsing'] === 1 && $baris[0]['siswa'] === 1);
+
+        Livewire::test(RekapPresensi::class)
+            ->call('pilihRentang', 'tahun_ajaran')
+            ->assertSeeHtml('<th class="angka">Skorsing</th>')
+            ->assertViewHas('perRombel', fn (array $baris): bool => $baris[0]['skorsing'] === 1)
+            ->assertViewHas('perOrang', fn (array $baris): bool => $baris[0]['skorsing'] === 1);
     }
 
     /**
