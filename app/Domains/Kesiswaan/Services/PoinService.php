@@ -41,13 +41,18 @@ use Illuminate\Validation\ValidationException;
  * mengubah catatan lama maupun hasil hitung ulang berikutnya; ringkasan
  * hanya berubah pada penulisan berikutnya untuk siswa itu.
  *
- * Hak akses umum (siapa yang boleh mencatat atau membatalkan: guru BK atau
- * Pembina Kesiswaan) BUKAN urusan Service ini; itu Policy di layar. Pelaku
- * selalu User. Satu hak diperiksa di Service: hak mencatat butir rahasia.
- * Pencatat yang tidak boleh melihat rahasia (PoinSiswa::bolehMelihatRahasia:
- * Pembina dan siapa pun selain guru BK dan kepala sekolah) ditolak dengan
- * ValidationException pada aturan_poin_id kalau aturannya berkategori
- * rahasia, jadi penolakan tidak bergantung pada form.
+ * Hak yang ditegakkan di Service, jadi tidak bergantung pada layar (pelaku
+ * selalu User):
+ * - Mencatat butir rahasia: pencatat yang tidak boleh melihat rahasia
+ *   (PoinSiswa::bolehMelihatRahasia: Pembina dan siapa pun selain guru BK dan
+ *   kepala sekolah) ditolak dengan ValidationException pada aturan_poin_id.
+ * - Membatalkan saldo awal: wajib izin Create:SaldoAwalPoin.
+ * - Membatalkan pelanggaran lain: wajib guru BK (PetugasKesiswaan::akunAdalahBk).
+ * - Membatalkan prestasi: tanpa pemeriksaan hak di sini; hak mencatat dan
+ *   membatalkannya dijaga layar.
+ * Pemeriksaan pembatalan dilakukan pada catatan yang dibaca ulang di bawah
+ * kunci, dan menolak dengan ValidationException pada alasan. Hak lain
+ * (siapa yang boleh mencatat pelanggaran biasa) tetap Policy di layar.
  *
  * Kerahasiaan log aktivitas: super admin bisa membaca log, sedangkan bab
  * rahasia hanya untuk BK dan kepala sekolah. Karena itu log untuk catatan
@@ -71,6 +76,7 @@ class PoinService
         private WaktuSekolah $waktuSekolah,
         private TahapanPoin $tahapanPoin,
         private PoinSiswa $poinSiswa,
+        private PetugasKesiswaan $petugasKesiswaan,
     ) {}
 
     /**
@@ -153,7 +159,8 @@ class PoinService
      * ditolak karena poin otomatis mengikuti koreksi presensi; catatan yang
      * sudah dibatalkan ditolak. Total dihitung ulang di bawah kunci yang
      * sama. Catatan dibaca ulang di bawah kunci, jadi dua pembatalan
-     * bersamaan tidak bisa lolos keduanya.
+     * bersamaan tidak bisa lolos keduanya. Hak pelaku diperiksa pada catatan
+     * terbaca ulang itu (lihat docblock kelas).
      *
      * @throws ValidationException
      */
@@ -178,13 +185,30 @@ class PoinService
                 throw ValidationException::withMessages(['alasan' => 'Catatan ini sudah dibatalkan.']);
             }
 
+            $saldoAwal = $terkini->aturan->kode === AturanPoin::KODE_SALDO_AWAL;
+
+            if ($saldoAwal && ! $pelaku->can('Create:SaldoAwalPoin')) {
+                throw ValidationException::withMessages(['alasan' => 'Anda tidak punya izin membatalkan saldo awal poin.']);
+            }
+
+            if (! $saldoAwal && $terkini->jenis === JenisPoin::Pelanggaran && ! $this->petugasKesiswaan->akunAdalahBk($pelaku)) {
+                throw ValidationException::withMessages(['alasan' => 'Hanya guru BK yang boleh membatalkan catatan pelanggaran.']);
+            }
+
             $terkini->update([
                 'dibatalkan_pada' => $this->waktuSekolah->sekarang(),
                 'dibatalkan_oleh' => $pelaku->getKey(),
                 'alasan_batal' => $teksAlasan,
             ]);
             $this->perbaruiRingkasan($terkini->siswa_id, $terkini->tahun_ajaran_id);
-            $this->catatLog($pelaku, $terkini, $terkini->aturan, 'catatan_dibatalkan', 'Catatan poin dibatalkan', $teksAlasan);
+            $this->catatLog(
+                $pelaku,
+                $terkini,
+                $terkini->aturan,
+                $saldoAwal ? 'saldo_awal_dibatalkan' : 'catatan_dibatalkan',
+                $saldoAwal ? 'Saldo awal poin dibatalkan' : 'Catatan poin dibatalkan',
+                $teksAlasan,
+            );
 
             return $terkini;
         });

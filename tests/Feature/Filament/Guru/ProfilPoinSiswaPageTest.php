@@ -149,9 +149,9 @@ class ProfilPoinSiswaPageTest extends TestCase
         $this->actingAs($wali)->get('/guru/profil-poin-siswa?siswa='.$this->siswa->id)->assertOk()->assertSee('Terlambat apel');
     }
 
-    public function test_a_nonexistent_student_in_the_query_string_is_not_found(): void
+    public function test_a_nonexistent_student_in_the_query_string_is_forbidden_like_a_student_without_access(): void
     {
-        $this->actingAs($this->bk)->get('/guru/profil-poin-siswa?siswa=999999')->assertNotFound();
+        $this->actingAs($this->bk)->get('/guru/profil-poin-siswa?siswa=999999')->assertForbidden();
     }
 
     public function test_bk_and_the_pembina_may_open_any_student(): void

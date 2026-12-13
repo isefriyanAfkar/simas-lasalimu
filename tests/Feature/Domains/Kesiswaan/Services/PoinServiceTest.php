@@ -251,6 +251,8 @@ class PoinServiceTest extends TestCase
 
     public function test_the_stage_follows_the_violation_total_and_falls_back_when_a_record_is_cancelled(): void
     {
+        $this->pelaku = $this->akunGuruBk();
+
         $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.A.1'), '2026-11-20', null);
         $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.A.2'), '2026-11-21', null);
         $this->assertNull($this->ringkasan()->tahap);
@@ -278,7 +280,7 @@ class PoinServiceTest extends TestCase
     public function test_cancelling_records_who_when_and_why_lowers_the_total_and_is_logged_with_the_reason(): void
     {
         $catatan = $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.A.1'), '2026-11-20', 'Rahasia ruang kelas');
-        $pembatal = User::factory()->create();
+        $pembatal = $this->akunGuruBk();
 
         $hasil = $this->service()->batal($pembatal, $catatan, '  Salah orang  ');
 
@@ -340,6 +342,7 @@ class PoinServiceTest extends TestCase
 
     public function test_a_record_cannot_be_cancelled_twice(): void
     {
+        $this->pelaku = $this->akunGuruBk();
         $catatan = $this->service()->catatPelanggaran($this->pelaku, $this->siswa, $this->aturan('I.A.1'), '2026-11-20', null);
         $this->service()->batal($this->pelaku, $catatan, 'Salah orang');
 
@@ -391,7 +394,7 @@ class PoinServiceTest extends TestCase
 
         $this->assertDitolak('poin', fn () => $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 10, 'Dobel'));
 
-        $this->service()->batal($this->pelaku, $pertama, 'Salah angka');
+        $this->service()->batal(User::factory()->operator()->create(), $pertama, 'Salah angka');
         $kedua = $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 35, 'Angka yang benar');
 
         $this->assertSame(35, $kedua->fresh()->poin);

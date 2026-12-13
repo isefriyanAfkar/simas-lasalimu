@@ -26,7 +26,7 @@ use Livewire\Attributes\Url;
  *
  * Siswa terpilih dibaca dari properti siswaId (juga dari query string
  * ?siswa=). Properti itu bisa dimanipulasi, jadi setiap render menilai ulang
- * PoinSiswa::bolehMelihat dan menolak dengan 403; id yang tidak ada 404.
+ * PoinSiswa::bolehMelihat dan menolak dengan 403; id yang tidak ada juga 403.
  * Halaman guru tidak memakai izin Shield.
  */
 class ProfilPoinSiswa extends Page
@@ -108,8 +108,8 @@ class ProfilPoinSiswa extends Page
     }
 
     /**
-     * Siswa yang dipilih, atau null kalau belum ada. Id yang tidak ada
-     * dijawab 404 dan siswa yang tidak boleh dilihat penonton 403.
+     * Siswa yang dipilih, atau null kalau belum ada. Id yang tidak ada dan
+     * siswa yang tidak boleh dilihat penonton sama-sama dijawab 403.
      */
     private function siswaTerpilih(): ?Siswa
     {
@@ -119,8 +119,7 @@ class ProfilPoinSiswa extends Page
 
         $siswa = is_numeric($this->siswaId) ? Siswa::query()->with('user')->find((int) $this->siswaId) : null;
 
-        abort_if($siswa === null, 404);
-        abort_unless(app(PoinSiswa::class)->bolehMelihat(self::pelaku(), $siswa), 403);
+        abort_unless($siswa !== null && app(PoinSiswa::class)->bolehMelihat(self::pelaku(), $siswa), 403);
 
         return $siswa;
     }

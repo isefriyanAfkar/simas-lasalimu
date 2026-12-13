@@ -35,6 +35,8 @@ class TahapanPoinTest extends TestCase
         parent::setUp();
 
         $this->siapkanPoin();
+        // Pembatalan pelanggaran hanya boleh oleh guru BK.
+        $this->pelaku = $this->akunGuruBk();
     }
 
     public function test_reaching_the_first_threshold_creates_one_waiting_follow_up(): void

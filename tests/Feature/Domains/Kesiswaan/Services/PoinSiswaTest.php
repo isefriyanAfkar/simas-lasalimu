@@ -380,7 +380,7 @@ class PoinSiswaTest extends TestCase
         $bk = $this->akunGuruBk();
         $biasa = CatatanPoin::query()->where('rahasia', false)->get();
         $this->assertCount(1, $biasa);
-        $this->service()->batal($this->pelaku, $biasa[0], 'Salah catat');
+        $this->service()->batal($bk, $biasa[0], 'Salah catat');
 
         $catatan = $this->pembaca()->catatan($bk, $this->siswa);
 
@@ -492,7 +492,7 @@ class PoinSiswaTest extends TestCase
         $saldo = $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 15, 'Dari aplikasi lama');
         $this->assertNotNull($this->pembaca()->saldoAwalAktif($operator, $this->siswa));
 
-        $this->service()->batal($this->pelaku, $saldo, 'Salah');
+        $this->service()->batal($operator, $saldo, 'Salah');
         $this->assertNull($this->pembaca()->saldoAwalAktif($operator, $this->siswa));
 
         $lain = $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 9, 'Lagi');

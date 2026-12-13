@@ -147,7 +147,8 @@ CLAUDE.md.
   `$navigationGroup` dan `$navigationSort` kelipatan 10 di dalam grupnya.
   Grup dan urutannya mengikuti urutan kerja, didaftarkan di
   `app/Providers/Filament/AdminPanelProvider.php`: Kurikulum, Jadwal, Data
-  Induk, Presensi, Pengaturan. Dasbor tetap paling atas tanpa grup. Kalau
+  Induk, Presensi, Kesiswaan, Pengaturan. Dasbor tetap paling atas tanpa
+  grup. Panel guru tidak memakai grup menu. Kalau
   layar baru tidak cocok ke grup mana pun, usulkan grupnya di rencana,
   jangan menebak. `tests/Feature/Filament/NavigasiPanelTest.php` memeriksa
   grup dan urutan setiap layar, jadi layar baru ikut ditambahkan di sana.

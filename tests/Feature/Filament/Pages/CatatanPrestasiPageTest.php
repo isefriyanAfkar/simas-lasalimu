@@ -320,7 +320,7 @@ class CatatanPrestasiPageTest extends TestCase
 
         $this->halaman()->callAction('batalkanSaldoAwal', ['siswa_id' => $this->siswa->id, 'alasan' => 'Salah angka']);
 
-        $log = Activity::query()->where('event', 'catatan_dibatalkan')->sole();
+        $log = Activity::query()->where('event', 'saldo_awal_dibatalkan')->sole();
         $this->assertSame($this->operator->id, $log->causer_id);
         $this->assertSame($this->siswa->id, $log->subject_id);
         $this->assertSame($this->siswa->getMorphClass(), $log->subject_type);
@@ -352,6 +352,6 @@ class CatatanPrestasiPageTest extends TestCase
             ->callAction('batalkanSaldoAwal', ['siswa_id' => $this->siswa->id, 'alasan' => 'Lagi'])
             ->assertHasFormErrors(['siswa_id']);
 
-        $this->assertSame(1, Activity::query()->where('event', 'catatan_dibatalkan')->count());
+        $this->assertSame(1, Activity::query()->where('event', 'saldo_awal_dibatalkan')->count());
     }
 }
