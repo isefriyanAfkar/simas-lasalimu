@@ -401,6 +401,23 @@ Skrip ini menjalankan berurutan: pemeriksaan prasyarat (sebelum `down`),
 tata tertib, 8 prestasi, dan saldo awal, aman diulang, dan tidak menimpa bobot
 yang diubah operator), `optimize:clear`, `optimize`, `up`.
 
+- **Skrip menjalankan ulang dirinya bila isinya berubah.** `git pull` bisa
+  mengubah `scripts/perbarui.sh` sendiri, padahal proses yang sedang berjalan
+  masih memakai isi lama. Karena itu skrip mencatat sidik isinya di awal;
+  kalau sesudah `git pull` sidiknya berubah, skrip mencetak pesan lalu
+  menjalankan ulang versi baru dengan pilihan dan variabel yang sama
+  (`PHP_BIN`, `COMPOSER_PHAR`, `BACKUP_DIR`, `DUMP_BIN`). Lari kedua ini
+  tidak masuk mode pemeliharaan, tidak backup, dan tidak `git pull` lagi; ia
+  langsung mulai dari `composer install`, dan kalau gagal pesannya tetap
+  menyebut file backup dari lari pertama. Pada `--dry-run` tidak ada pull dan
+  tidak ada jalan ulang; skrip hanya mencetak bahwa ia akan dijalankan ulang
+  bila isinya berubah.
+  - **Peralihan.** Perubahan `scripts/perbarui.sh` yang datang ketika server
+    masih memakai versi skrip **sebelum** perbaikan ini (termasuk pembaruan
+    yang membawa perbaikan ini sendiri) tidak ikut terpakai dalam lari itu.
+    Sesudahnya jalankan `bash scripts/perbarui.sh` sekali lagi dengan
+    perintah yang sama, atau jalankan seeder atau langkah baru itu secara
+    manual.
 - Skrip menolak jalan kalau folder saat ini tidak berisi file `artisan`,
   `DUMP_BIN` diatur tetapi tidak bisa dijalankan, atau `BACKUP_DIR` berada
   di dalam folder aplikasi atau `public_html`. Pemeriksaan ini dijalankan

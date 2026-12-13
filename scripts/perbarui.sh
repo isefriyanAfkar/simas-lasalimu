@@ -30,6 +30,18 @@
 # "Dump completed". Sesudah backup berhasil, backup buatan skrip ini
 # (simas-*.sql.gz) yang lebih dari 14 hari dihapus, hanya di BACKUP_DIR.
 #
+# Jalan ulang: git pull bisa mengubah skrip ini sendiri, sedangkan proses bash
+# yang sedang berjalan tetap memakai isi lamanya. Karena itu isi
+# scripts/perbarui.sh (cksum) dicatat di awal; sesudah "Ambil kode terbaru",
+# kalau isinya berubah, skrip versi baru dijalankan ulang dengan exec, dengan
+# argumen yang sama, SIMAS_PERBARUI_LANJUT=1, dan letak backup (lewat
+# SIMAS_PERBARUI_BACKUP) supaya pesan gagal tetap menyebutnya. PHP_BIN,
+# COMPOSER_PHAR, BACKUP_DIR, dan DUMP_BIN ikut terbawa. Dalam mode lanjutan
+# skrip tidak lagi masuk mode pemeliharaan, tidak backup, tidak git pull, dan
+# tidak pernah exec lagi; ia langsung mulai dari "Pasang dependensi". Pada
+# --dry-run tidak ada pull dan tidak ada exec; skrip hanya mencetak bahwa ia
+# akan dijalankan ulang bila isinya berubah.
+#
 # Kalau satu langkah gagal, skrip berhenti dan situs dibiarkan dalam mode
 # pemeliharaan, supaya pengunjung tidak melihat aplikasi yang setengah
 # diperbarui. Skrip mencetak langkah yang gagal, letak file backup, dan
@@ -47,6 +59,23 @@ BACKUP_HARI=14
 BACKUP_FILE=""
 OPSI_DB=""
 DRY_RUN=0
+SKRIP="scripts/perbarui.sh"
+ARGUMEN=("$@")
+LANJUT="${SIMAS_PERBARUI_LANJUT:-}"
+
+# Sidik isi skrip (cksum ada di Linux biasa dan Git Bash), dicatat sebelum
+# apa pun dijalankan.
+sidik_skrip() {
+    if [ -f "$SKRIP" ]; then
+        cksum < "$SKRIP"
+    fi
+}
+
+SIDIK_AWAL="$(sidik_skrip)"
+
+if [ "$LANJUT" = "1" ]; then
+    BACKUP_FILE="${SIMAS_PERBARUI_BACKUP:-}"
+fi
 
 for argument in "$@"; do
     case "$argument" in
@@ -249,18 +278,53 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "(dry-run: perintah hanya dicetak, tidak dijalankan)"
 fi
 
-run "Mode pemeliharaan" "$PHP_BIN" artisan down
-MAINTENANCE_ON=1
+# Sesudah git pull: kalau isi scripts/perbarui.sh berubah, proses bash ini
+# masih memakai isi lama, jadi skrip versi baru dijalankan ulang lewat exec
+# (satu kali; mode lanjutan tidak pernah exec lagi).
+jalan_ulang_bila_berubah() {
+    local sidik_baru
 
-echo "==> Backup database"
-echo "    dump database dari .env ke $BACKUP_DIR/simas-<tanggal>-<jam>-UTC.sql.gz (kredensial tidak dicetak)"
-echo "    hapus simas-*.sql.gz lebih dari $BACKUP_HARI hari di folder itu"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "    Kalau git pull mengubah $SKRIP, skrip akan dijalankan ulang dengan versi barunya."
+        return 0
+    fi
 
-if [ "$DRY_RUN" -eq 0 ]; then
-    backup_database || fail "Backup database"
+    sidik_baru="$(sidik_skrip)"
+
+    if [ -n "$SIDIK_AWAL" ] && [ "$sidik_baru" != "$SIDIK_AWAL" ]; then
+        echo "==> $SKRIP berubah oleh git pull: menjalankan ulang dengan versi baru"
+        echo "    (mode pemeliharaan, backup, dan git pull tidak diulang)"
+
+        exec env \
+            SIMAS_PERBARUI_LANJUT=1 \
+            SIMAS_PERBARUI_BACKUP="$BACKUP_FILE" \
+            PHP_BIN="$PHP_BIN" \
+            COMPOSER_PHAR="$COMPOSER_PHAR" \
+            BACKUP_DIR="$BACKUP_DIR" \
+            DUMP_BIN="$DUMP_BIN" \
+            bash "$SKRIP" ${ARGUMEN[@]+"${ARGUMEN[@]}"}
+    fi
+}
+
+if [ "$LANJUT" = "1" ]; then
+    echo "==> Melanjutkan dengan $SKRIP versi baru (mode pemeliharaan, backup, dan git pull sudah dikerjakan)"
+    MAINTENANCE_ON=1
+else
+    run "Mode pemeliharaan" "$PHP_BIN" artisan down
+    MAINTENANCE_ON=1
+
+    echo "==> Backup database"
+    echo "    dump database dari .env ke $BACKUP_DIR/simas-<tanggal>-<jam>-UTC.sql.gz (kredensial tidak dicetak)"
+    echo "    hapus simas-*.sql.gz lebih dari $BACKUP_HARI hari di folder itu"
+
+    if [ "$DRY_RUN" -eq 0 ]; then
+        backup_database || fail "Backup database"
+    fi
+
+    run "Ambil kode terbaru" git pull --ff-only
+    jalan_ulang_bila_berubah
 fi
 
-run "Ambil kode terbaru" git pull --ff-only
 run "Pasang dependensi" "${COMPOSER[@]}" install --no-dev --optimize-autoloader --no-interaction
 run "Migrasi database" "$PHP_BIN" artisan migrate --force
 run "Seeder peran dan izin" "$PHP_BIN" artisan db:seed --class=PeranDanIzinSeeder --force
