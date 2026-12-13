@@ -23,6 +23,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Database\DatabaseTerkomit;
 use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
@@ -112,14 +113,14 @@ class SkorsingBersamaanTest extends TestCase
     public function test_penutupan_gerbang_menunggu_skorsing_lalu_tidak_membuat_alpa_untuk_yang_diskors(): void
     {
         $this->siapkanGerbang();
-        $galat = null;
-        $this->sekaliSaja(SkorsingSiswa::class, function () use (&$galat): void {
-            $galat = $this->tangkapGalat(fn () => $this->sebagaiSesiKedua(fn () => app(PenutupanPresensiService::class)->jalankan()));
+        Log::spy();
+        $this->sekaliSaja(SkorsingSiswa::class, function (): void {
+            $this->sebagaiSesiKedua(fn () => app(PenutupanPresensiService::class)->jalankan());
         });
 
         $this->catatAndi('2026-12-07', '2026-12-07');
 
-        $this->assertTimeoutTanpaDeadlock($galat);
+        $this->assertTimeoutTanpaDeadlock($this->galatDariLog());
         $this->assertSame(0, PenutupanPresensi::query()->where('kelompok', 'siswa')->count());
 
         $hasil = $this->sebagaiSesiKedua(fn () => app(PenutupanPresensiService::class)->jalankan());
@@ -377,6 +378,23 @@ class SkorsingBersamaanTest extends TestCase
         }
 
         return null;
+    }
+
+    /**
+     * Galat pertama yang dilaporkan PenutupanPresensiService::jalankan lewat
+     * Log::error (satu per pasangan yang gagal); Log::spy() harus sudah
+     * dipasang.
+     */
+    private function galatDariLog(): ?QueryException
+    {
+        $galat = null;
+        Log::shouldHaveReceived('error')->atLeast()->once()->withArgs(function (string $pesan, array $konteks) use (&$galat): bool {
+            $galat ??= $konteks['exception'] ?? null;
+
+            return true;
+        });
+
+        return $galat instanceof QueryException ? $galat : null;
     }
 
     private function assertTimeoutTanpaDeadlock(?QueryException $galat): void

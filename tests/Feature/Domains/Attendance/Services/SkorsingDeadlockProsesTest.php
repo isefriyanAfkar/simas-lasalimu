@@ -15,8 +15,8 @@ use App\Domains\Kesiswaan\Services\SkorsingService;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
 use Closure;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Tests\Feature\Database\DatabaseTerkomit;
 use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
@@ -87,7 +87,10 @@ class SkorsingDeadlockProsesTest extends TestCase
      * next-key-nya mencakup celah (Andi, D). Penutupan lalu menyisipkan alpa
      * Andi pada D dan menunggu celah itu, sementara skorsing menunggu kunci
      * bersama penutupan di skorsing_siswa: siklus, jadi MariaDB menggagalkan
-     * salah satunya (1213).
+     * salah satunya (1213). Korban yang teramati adalah penutupan; transaksi
+     * pasangan itu diulang otomatis (attempts 3), jadi jalankan() tidak
+     * melempar, tidak mencatat Log::error, dan hari D tetap tertutup di lari
+     * yang sama.
      */
     public function test_penutupan_gerbang_hari_d_dan_skorsing_d_plus_1_sampai_3_untuk_siswa_yang_sama_deadlock(): void
     {
@@ -104,28 +107,21 @@ class SkorsingDeadlockProsesTest extends TestCase
             ]);
             $this->assertTrue($this->tungguSinyal($anak), 'Anak skorsing tidak sampai mengunci presensi.');
         });
-        $galat = null;
+        Log::spy();
         $deadlockSebelum = $this->jumlahDeadlock();
 
-        try {
-            app(PenutupanPresensiService::class)->jalankan();
-        } catch (QueryException $e) {
-            $galat = $e;
-        }
+        $hasil = app(PenutupanPresensiService::class)->jalankan();
 
         $hasilAnak = $this->selesaikan($anak);
 
         $this->assertGreaterThanOrEqual(1, $this->jumlahDeadlock() - $deadlockSebelum, 'MariaDB harus mencatat paling sedikit satu deadlock (penghitung global, proses lain boleh ikut menaikkan).');
-        $this->assertNotNull($galat, 'Korban deadlock yang teramati adalah penutupan gerbang.');
-        $this->assertSame(1213, $galat->errorInfo[1] ?? null);
-        $this->assertStringContainsString('Deadlock found', $galat->getMessage());
+        Log::shouldNotHaveReceived('error');
         $this->assertTrue($hasilAnak['ok'], 'Skorsing, pihak yang selamat, selesai dan commit.');
         $this->assertSame(1, SkorsingSiswa::query()->count());
-        $this->assertSame(0, PenutupanPresensi::query()->where('kelompok', 'siswa')->count(), 'Penutupan yang digagalkan ikut rollback, termasuk barisnya.');
-        $this->assertSame(0, PresensiHarian::query()->count());
 
-        $lari = array_values(array_filter(app(PenutupanPresensiService::class)->jalankan(), fn (array $hari): bool => $hari['kelompok'] === 'siswa'));
+        $lari = array_values(array_filter($hasil, fn (array $hari): bool => $hari['kelompok'] === 'siswa'));
 
+        $this->assertCount(1, $lari, 'Penutupan korban deadlock diulang dan berhasil dalam lari yang sama.');
         $this->assertSame('2026-12-07', $lari[0]['tanggal']);
         $this->assertSame(1, PenutupanPresensi::query()->where('kelompok', 'siswa')->where('tanggal', '2026-12-07')->count());
         $this->assertSame(1, PresensiHarian::query()->where('siswa_id', $this->andi->id)->where('tanggal', '2026-12-07')->count());

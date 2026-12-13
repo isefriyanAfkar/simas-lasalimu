@@ -22,7 +22,9 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Spatie\Activitylog\Models\Activity;
+use Throwable;
 
 /**
  * Closing attendance days (simas:tutup-presensi, every 15 minutes). The only
@@ -69,6 +71,8 @@ class PenutupanPresensiService
 {
     public const string CATATAN_TANPA_PULANG = 'Tidak scan pulang.';
 
+    private const int ATTEMPTS = 3;
+
     public function __construct(
         private WaktuSekolah $waktuSekolah,
         private JadwalPresensi $jadwalPresensi,
@@ -80,6 +84,12 @@ class PenutupanPresensiService
 
     /**
      * Close every due day; returns what was closed, oldest first.
+     *
+     * Satu pasangan (tanggal, kelompok) per transaksi, diulang sampai
+     * ATTEMPTS kali saat deadlock atau galat konkurensi lain. Pasangan yang
+     * tetap gagal dicatat dengan Log::error, tidak dikembalikan sebagai
+     * ditutup (barisnya ikut di-rollback), dan dicoba lagi di jalan
+     * berikutnya; pasangan lain dan hari sesudahnya tetap ditutup.
      *
      * @return list<array{tanggal: string, kelompok: string, hari_sekolah: bool, alpa: int, tanpa_pulang: int}>
      */
@@ -114,7 +124,13 @@ class PenutupanPresensiService
                     continue;
                 }
 
-                $tertutup = $this->tutup($kelompok, $hari);
+                try {
+                    $tertutup = $this->tutup($kelompok, $hari);
+                } catch (Throwable $galat) {
+                    Log::error("Penutupan presensi {$hari} {$kelompok->value} gagal.", ['exception' => $galat]);
+
+                    continue;
+                }
 
                 if ($tertutup !== null) {
                     $hasil[] = $tertutup;
@@ -434,7 +450,7 @@ class PenutupanPresensiService
             }
 
             return ['tanggal' => $tanggal, 'kelompok' => $kelompok->value, 'hari_sekolah' => $hariSekolah, 'alpa' => $alpa, 'tanpa_pulang' => $tanpaPulang];
-        });
+        }, self::ATTEMPTS);
     }
 
     private function catatAlpa(KelompokPresensi $kelompok, string $tanggal): int
