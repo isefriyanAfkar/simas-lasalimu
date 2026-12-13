@@ -10,6 +10,7 @@ use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Kesiswaan\Enums\JenisPoin;
+use App\Domains\Kesiswaan\Enums\PemicuPoin;
 use App\Domains\Kesiswaan\Enums\SumberPoin;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Models\AturanPoin;
@@ -22,9 +23,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Satu-satunya penulis catatan_poin manual dan ringkasan_poin (kelak
- * ditambah Service poin otomatis dan tindak lanjut, yang memakai kunci dan
- * titik hitung ulang yang sama).
+ * Satu-satunya penulis catatan_poin (manual dan otomatis) dan ringkasan_poin.
+ * Catatan otomatis ditulis lewat sinkronOtomatis, hanya atas permintaan
+ * PoinOtomatisService yang memutuskan pemicu apa yang seharusnya ada; kunci
+ * dan titik hitung ulangnya sama dengan penulisan manual.
  *
  * Kunci: setiap penulisan berjalan dalam DB::transaction dan lebih dulu
  * mengunci baris ringkasan_poin siswa untuk tahun ajaran itu (dibuat dulu
@@ -68,6 +70,11 @@ class PoinService
      * Nama log aktivitas poin kesiswaan.
      */
     public const string LOG_NAME = 'kesiswaan';
+
+    /**
+     * Alasan batal catatan otomatis yang tidak lagi sesuai presensi gerbang.
+     */
+    public const string ALASAN_KOREKSI_PRESENSI = 'koreksi presensi';
 
     public function __construct(
         private PilihanAturanPoin $pilihanAturanPoin,
@@ -211,6 +218,109 @@ class PoinService
             );
 
             return $terkini;
+        });
+    }
+
+    /**
+     * Apakah siswa itu punya catatan otomatis yang masih aktif pada tanggal
+     * itu. Baca polos tanpa kunci, hanya untuk PoinOtomatisService
+     * memutuskan perlu tidaknya mengunci ringkasan.
+     */
+    public function adaCatatanOtomatisAktif(int $siswaId, string $tanggal): bool
+    {
+        return CatatanPoin::query()
+            ->where('siswa_id', $siswaId)
+            ->where('tanggal', $tanggal)
+            ->where('sumber', SumberPoin::Otomatis->value)
+            ->whereNull('dibatalkan_pada')
+            ->exists();
+    }
+
+    /**
+     * Menyamakan catatan otomatis aktif seorang siswa pada satu tanggal
+     * dengan pemicu yang SEHARUSNYA ada (keputusan PoinOtomatisService),
+     * dalam satu transaksi dan satu kunci ringkasan:
+     * - catatan aktif yang pemicunya masih ada dibiarkan apa adanya (poin
+     *   salinan lama tetap walau bobot aturan sudah berubah);
+     * - catatan aktif yang pemicunya tidak ada lagi dibatalkan dengan
+     *   alasan "koreksi presensi" tanpa pelaku (dibatalkan_oleh null);
+     * - pemicu yang belum punya catatan aktif dibuat dari aturan aktif yang
+     *   terikat pada pemicu itu (poin dan kerahasiaan disalin), dengan
+     *   rombel saat kejadian; pemicu tanpa aturan aktif atau tanpa rombel
+     *   dilewati.
+     * Ringkasan dan tindak lanjut tahap dihitung ulang hanya kalau ada yang
+     * berubah, jadi pemanggilan berulang tanpa perubahan tidak menulis
+     * apa pun. Catatan manual tidak pernah disentuh.
+     *
+     * @param  list<PemicuPoin>  $seharusnya
+     */
+    public function sinkronOtomatis(int $siswaId, string $tanggal, Semester $semester, ?int $rombelId, array $seharusnya): void
+    {
+        DB::transaction(function () use ($siswaId, $tanggal, $semester, $rombelId, $seharusnya): void {
+            $tahunAjaranId = (int) $semester->tahun_ajaran_id;
+            $this->kunciRingkasan($siswaId, $tahunAjaranId);
+
+            $aktif = CatatanPoin::query()
+                ->with(['aturan', 'siswa'])
+                ->where('siswa_id', $siswaId)
+                ->where('tanggal', $tanggal)
+                ->where('sumber', SumberPoin::Otomatis->value)
+                ->whereNull('dibatalkan_pada')
+                ->lockForUpdate()
+                ->get();
+            $berubah = false;
+
+            foreach ($aktif as $catatan) {
+                if ($catatan->pemicu !== null && in_array($catatan->pemicu, $seharusnya, true)) {
+                    continue;
+                }
+
+                $catatan->update([
+                    'dibatalkan_pada' => $this->waktuSekolah->sekarang(),
+                    'dibatalkan_oleh' => null,
+                    'alasan_batal' => self::ALASAN_KOREKSI_PRESENSI,
+                ]);
+                $this->catatLog(null, $catatan, $catatan->aturan, 'poin_otomatis_dibatalkan', 'Catatan poin otomatis dibatalkan', self::ALASAN_KOREKSI_PRESENSI);
+                $berubah = true;
+            }
+
+            foreach ($seharusnya as $pemicu) {
+                if ($aktif->contains(fn (CatatanPoin $catatan): bool => $catatan->pemicu === $pemicu)) {
+                    continue;
+                }
+
+                $aturan = AturanPoin::query()
+                    ->with('kategori')
+                    ->where('pemicu_otomatis', $pemicu->value)
+                    ->whereNull('dinonaktifkan_pada')
+                    ->first();
+
+                if ($aturan === null || $rombelId === null) {
+                    continue;
+                }
+
+                $catatan = CatatanPoin::query()->create([
+                    'jenis' => $aturan->kategori->jenis,
+                    'siswa_id' => $siswaId,
+                    'tahun_ajaran_id' => $tahunAjaranId,
+                    'semester_id' => $semester->getKey(),
+                    'rombel_id' => $rombelId,
+                    'aturan_poin_id' => $aturan->getKey(),
+                    'tanggal' => $tanggal,
+                    'poin' => $aturan->poin,
+                    'rahasia' => $aturan->kategori->rahasia,
+                    'sumber' => SumberPoin::Otomatis,
+                    'pemicu' => $pemicu,
+                    'keterangan' => null,
+                    'dicatat_oleh' => null,
+                ]);
+                $this->catatLog(null, $catatan, $aturan, 'poin_otomatis_dicatat', 'Catatan poin otomatis dicatat', null);
+                $berubah = true;
+            }
+
+            if ($berubah) {
+                $this->perbaruiRingkasan($siswaId, $tahunAjaranId);
+            }
         });
     }
 
@@ -392,16 +502,20 @@ class PoinService
      * meninggalkan fakta adanya catatan rahasia: properti ['rahasia' =>
      * true], subjek siswa, pencatat, dan waktu, dengan event dan deskripsi
      * generik (tanpa poin, aturan, id catatan, tahun ajaran, jenis, maupun
-     * alasan).
+     * alasan). Catatan otomatis dicatat tanpa pelaku ($pelaku null, sistem)
+     * dan propertinya memuat pemicu dan tanggal.
      */
-    private function catatLog(User $pelaku, CatatanPoin $catatan, AturanPoin $aturan, string $event, string $deskripsi, ?string $alasanBatal): void
+    private function catatLog(?User $pelaku, CatatanPoin $catatan, AturanPoin $aturan, string $event, string $deskripsi, ?string $alasanBatal): void
     {
         if ($catatan->rahasia) {
-            $dibatalkan = $event === 'catatan_dibatalkan';
+            $dibatalkan = in_array($event, ['catatan_dibatalkan', 'poin_otomatis_dibatalkan'], true);
+            $log = activity(self::LOG_NAME);
 
-            activity(self::LOG_NAME)
-                ->causedBy($pelaku)
-                ->performedOn($catatan->siswa)
+            if ($pelaku !== null) {
+                $log->causedBy($pelaku);
+            }
+
+            $log->performedOn($catatan->siswa)
                 ->event($dibatalkan ? 'catatan_rahasia_dibatalkan' : 'catatan_rahasia_dicatat')
                 ->withProperties(['rahasia' => true])
                 ->log($dibatalkan ? 'Catatan poin rahasia dibatalkan' : 'Catatan poin rahasia dicatat');
@@ -418,13 +532,22 @@ class PoinService
             'kode' => $aturan->kode,
         ];
 
+        if ($catatan->pemicu !== null) {
+            $properti['pemicu'] = $catatan->pemicu->value;
+            $properti['tanggal'] = $catatan->tanggal->toDateString();
+        }
+
         if ($alasanBatal !== null) {
             $properti['alasan_batal'] = $alasanBatal;
         }
 
-        activity(self::LOG_NAME)
-            ->causedBy($pelaku)
-            ->performedOn($catatan->siswa)
+        $log = activity(self::LOG_NAME);
+
+        if ($pelaku !== null) {
+            $log->causedBy($pelaku);
+        }
+
+        $log->performedOn($catatan->siswa)
             ->event($event)
             ->withProperties($properti)
             ->log($deskripsi);

@@ -201,11 +201,13 @@ class PresensiGerbang
 
     /**
      * Status gerbang siswa-siswa ini pada satu tanggal, dalam satu query,
-     * untuk penanda di presensi kelas. Siswa tanpa catatan tidak muncul.
-     * Baca polos, tanpa kunci.
+     * untuk penanda di presensi kelas dan poin otomatis. Siswa tanpa catatan
+     * tidak muncul. Baca polos, tanpa kunci. Selain status dan jam masuk,
+     * tiap catatan memuat menit_terlambat dan rombel_id (rombel siswa pada
+     * hari itu, tersimpan di catatan).
      *
      * @param  list<int>  $siswaId
-     * @return array<int, array{status: StatusPresensi, jam_masuk: string|null}> siswa_id => status dan jam masuk
+     * @return array<int, array{status: StatusPresensi, jam_masuk: string|null, menit_terlambat: int|null, rombel_id: int|null}> siswa_id => status, jam masuk, menit terlambat, dan rombel
      */
     public function statusSiswaPada(string $tanggal, array $siswaId): array
     {
@@ -216,8 +218,13 @@ class PresensiGerbang
         return PresensiHarian::query()
             ->where('tanggal', $tanggal)
             ->whereIn('siswa_id', $siswaId)
-            ->get(['siswa_id', 'status', 'jam_masuk'])
-            ->mapWithKeys(fn (PresensiHarian $catatan): array => [(int) $catatan->siswa_id => ['status' => $catatan->status, 'jam_masuk' => $catatan->jam_masuk]])
+            ->get(['siswa_id', 'status', 'jam_masuk', 'menit_terlambat', 'rombel_id'])
+            ->mapWithKeys(fn (PresensiHarian $catatan): array => [(int) $catatan->siswa_id => [
+                'status' => $catatan->status,
+                'jam_masuk' => $catatan->jam_masuk,
+                'menit_terlambat' => $catatan->menit_terlambat,
+                'rombel_id' => $catatan->rombel_id,
+            ]])
             ->all();
     }
 

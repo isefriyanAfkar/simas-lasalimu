@@ -29,6 +29,21 @@ class PeriodeAkademik
             ->first();
     }
 
+    /**
+     * Semester yang rentangnya memuat $tanggal (Y-m-d, kedua ujung termasuk),
+     * aktif atau tidak, atau null kalau tanggal itu di luar semester mana
+     * pun. Dipakai untuk kejadian masa lalu yang harus dicatat pada
+     * semesternya sendiri, bukan semester aktif sekarang.
+     */
+    public function semesterPada(string $tanggal): ?Semester
+    {
+        return Semester::query()
+            ->whereDate('tanggal_mulai', '<=', $tanggal)
+            ->whereDate('tanggal_selesai', '>=', $tanggal)
+            ->orderBy('tanggal_mulai')
+            ->first();
+    }
+
     public function semesterAktif(): ?Semester
     {
         return Semester::query()->with('tahunAjaran')->where('status_aktif', true)->first();

@@ -233,9 +233,17 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   App\Domains\Kesiswaan\Services\PetugasKesiswaan. BK dan Pembina
   Kesiswaan tidak memakai peran Spatie.
 - Catatan poin dan ringkasan poin hanya ditulis lewat
-  App\Domains\Kesiswaan\Services\PoinService (dan kelak Service poin otomatis
-  serta tindak lanjut), di bawah kunci baris ringkasan_poin per siswa per
-  tahun ajaran. Poin dan kerahasiaan disalin ke setiap catatan. Log aktivitas
+  App\Domains\Kesiswaan\Services\PoinService, di bawah kunci baris
+  ringkasan_poin per siswa per tahun ajaran. Catatan otomatis (alpa,
+  terlambat, kelak bolos) hanya lewat
+  App\Domains\Kesiswaan\Services\PoinOtomatisService::hitungUlang, yang
+  memutuskan dari presensi gerbang (dibaca lewat PresensiGerbang) pemicu apa
+  yang seharusnya ada dan menyerahkan penulisannya ke
+  PoinService::sinkronOtomatis: yang masih benar dibiarkan, yang tidak lagi
+  benar dibatalkan dengan alasan "koreksi presensi" (dibatalkan_oleh null),
+  yang belum ada dibuat, dengan rombel saat kejadian dari catatan presensi.
+  PoinService::batal tetap menolak catatan otomatis. Poin dan kerahasiaan
+  disalin ke setiap catatan. Log aktivitas
   untuk catatan rahasia hanya memuat fakta adanya catatan rahasia, siswa,
   pencatat, dan waktu (properti hanya ['rahasia' => true], deskripsi
   generik); tanpa poin, aturan, kode, uraian, keterangan, alasan, id
