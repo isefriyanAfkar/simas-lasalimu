@@ -51,7 +51,7 @@
                         <td class="angka">{{ $baris['alpa'] }}</td>
                         <td class="angka">{{ $baris['bolos'] }}</td>
                         <td class="angka">{{ $baris['skorsing'] }}</td>
-                        <td class="angka">{{ number_format($baris['persen_hadir'], 1, ',', '.') }}</td>
+                        <td class="angka">{{ $baris['persen_hadir'] === null ? '—' : number_format($baris['persen_hadir'], 1, ',', '.') }}</td>
                     </tr>
                 @empty
                     <tr><td colspan="11">Belum ada catatan pada rentang ini.</td></tr>
@@ -113,7 +113,7 @@
                         <td class="angka">{{ $baris['alpa'] }}</td>
                         <td class="angka">{{ $baris['bolos'] }}</td>
                         <td class="angka">{{ $baris['skorsing'] }}</td>
-                        <td class="angka">{{ number_format($baris['persen_hadir'], 1, ',', '.') }}</td>
+                        <td class="angka">{{ $baris['persen_hadir'] === null ? '—' : number_format($baris['persen_hadir'], 1, ',', '.') }}</td>
                     </tr>
                 @empty
                     <tr><td colspan="11">Belum ada catatan pada rentang ini.</td></tr>

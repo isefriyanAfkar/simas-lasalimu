@@ -699,11 +699,14 @@ class JurnalMengajarService
                 throw ValidationException::withMessages(['kehadiran' => 'Ada siswa yang bukan peserta pertemuan ini. Muat ulang halaman, lalu simpan lagi.']);
             }
 
+            // Kiriman skorsing untuk siswa yang tidak (lagi) diskors, misalnya
+            // karena BK membatalkan skorsing saat form terbuka, diabaikan:
+            // status siswa itu dari peserta, siswa lain tersimpan apa adanya.
             foreach ($peserta as $satu) {
                 $id = (int) $satu->siswa->getKey();
 
                 if (($valid['kehadiran'][$id] ?? null) === StatusKehadiranKelas::Skorsing->value && $satu->penanda !== PenandaKehadiran::Skorsing) {
-                    throw ValidationException::withMessages(['kehadiran.'.$id => 'Siswa ini tidak sedang diskors.']);
+                    unset($valid['kehadiran'][$id]);
                 }
             }
         }

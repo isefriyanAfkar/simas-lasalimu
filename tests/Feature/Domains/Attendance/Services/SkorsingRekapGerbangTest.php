@@ -155,9 +155,41 @@ class SkorsingRekapGerbangTest extends TestCase
         $rekap = app(PresensiGerbang::class)->rekapPerOrang(KelompokPresensi::Siswa, '2026-11-30', '2026-12-04', null);
 
         $this->assertSame(
-            [['Budi (NIS '.$this->siswa['Budi']->nis.')', 0, 2, 0.0]],
+            [['Budi (NIS '.$this->siswa['Budi']->nis.')', 0, 2, null]],
             array_map(fn (array $baris): array => [$baris['nama'], $baris['hadir'], $baris['skorsing'], $baris['persen_hadir']], $rekap),
         );
+    }
+
+    /**
+     * Penyebut 0 (semua hari siswa itu skorsing) bukan 0,0 persen: persen
+     * hadirnya tidak ada (null), baik untuk baris tambahan tanpa catatan
+     * maupun untuk catatan yang seluruhnya jatuh di hari skorsing; siswa
+     * biasa tetap angka.
+     */
+    public function test_persen_hadir_null_bila_penyebut_nol_dan_angka_untuk_siswa_biasa(): void
+    {
+        $this->diskorsi('Budi', '2026-11-30', '2026-12-01');
+        $this->diskorsi('Citra', '2026-11-30', '2026-12-01');
+        $this->rekap('Citra', '2026-11-30', StatusPresensi::Hadir);
+        $this->rekap('Ani', '2026-11-30', StatusPresensi::Hadir);
+
+        $perOrang = app(PresensiGerbang::class)->rekapPerOrang(KelompokPresensi::Siswa, '2026-11-30', '2026-12-01', $this->xa->id);
+        $perRombel = app(PresensiGerbang::class)->rekapPerRombel('2026-11-30', '2026-12-01');
+
+        $this->assertSame(
+            [['Ani', 100.0], ['Budi', null], ['Citra', null]],
+            array_map(fn (array $baris): array => [explode(' (', $baris['nama'])[0], $baris['persen_hadir']], $perOrang),
+        );
+        $this->assertSame([['X-A', 100.0]], array_map(fn (array $baris): array => [$baris['rombel'], $baris['persen_hadir']], $perRombel));
+    }
+
+    public function test_persen_hadir_rombel_null_bila_semua_siswanya_diskors_sepanjang_rentang(): void
+    {
+        $this->diskorsi('Dodi', '2026-11-30', '2026-12-01', rombel: $this->xb);
+
+        $perRombel = app(PresensiGerbang::class)->rekapPerRombel('2026-11-30', '2026-12-01');
+
+        $this->assertSame([['X-B', 2, null]], array_map(fn (array $baris): array => [$baris['rombel'], $baris['skorsing'], $baris['persen_hadir']], $perRombel));
     }
 
     public function test_hari_sesudah_hari_ini_tidak_dihitung_dan_skorsing_dibatalkan_tidak_dihitung(): void
@@ -208,11 +240,11 @@ class SkorsingRekapGerbangTest extends TestCase
         $this->assertSame([['Budi', 3]], $perOrang());
     }
 
-    private function diskorsi(string $nama, string $mulai, string $selesai, bool $dibatalkan = false): SkorsingSiswa
+    private function diskorsi(string $nama, string $mulai, string $selesai, bool $dibatalkan = false, ?Rombel $rombel = null): SkorsingSiswa
     {
         $pabrik = $dibatalkan ? SkorsingSiswa::factory()->dibatalkan() : SkorsingSiswa::factory();
 
-        return $pabrik->create(['siswa_id' => $this->siswa[$nama]->id, 'rombel_id' => $this->xa->id, 'tanggal_mulai' => $mulai, 'tanggal_selesai' => $selesai]);
+        return $pabrik->create(['siswa_id' => $this->siswa[$nama]->id, 'rombel_id' => ($rombel ?? $this->xa)->id, 'tanggal_mulai' => $mulai, 'tanggal_selesai' => $selesai]);
     }
 
     private function rekap(string $nama, string $tanggal, StatusPresensi $status): void

@@ -139,6 +139,25 @@ class LaporanPresensiPageTest extends TestCase
             ->assertViewHas('perOrang', fn (array $baris): bool => $baris[0]['skorsing'] === 1);
     }
 
+    public function test_rekap_menampilkan_strip_untuk_persen_hadir_tanpa_penyebut_dan_angka_untuk_siswa_biasa(): void
+    {
+        $rombel = Rombel::query()->sole();
+        $budi = Siswa::query()->sole();
+        $ani = Siswa::factory()->for(User::factory()->state(['name' => 'Ani']))->create();
+        PenempatanRombel::factory()->for($ani)->for($rombel)->create();
+        PresensiHarian::factory()->create(['siswa_id' => $ani->id, 'tanggal' => '2026-11-30', 'rombel_id' => $rombel->id, 'menit_terlambat' => 0]);
+        SkorsingSiswa::factory()->create(['siswa_id' => $budi->id, 'rombel_id' => $rombel->id, 'tanggal_mulai' => '2026-11-30', 'tanggal_selesai' => '2026-11-30']);
+        PenutupanPresensi::query()->create(['tanggal' => '2026-11-30', 'kelompok' => 'siswa', 'hari_sekolah' => true, 'jumlah_alpa' => 0, 'jumlah_tanpa_pulang' => 0, 'ditutup_pada' => '2026-11-30 17:01:00']);
+        $this->actingAs($this->petugas);
+
+        Livewire::test(RekapPresensi::class)
+            ->call('pilihRentang', 'tahun_ajaran')
+            ->assertViewHas('perOrang', fn (array $baris): bool => $baris[0]['persen_hadir'] === 100.0 && $baris[1]['persen_hadir'] === null)
+            ->assertSeeHtml('<td class="angka">100,0</td>')
+            ->assertSeeHtml('<td class="angka">—</td>')
+            ->assertDontSeeHtml('<td class="angka">0,0</td>');
+    }
+
     /**
      * Hari ini (2026-12-01) belum ditutup: catatan Budi hari ini (terlambat
      * 7 menit) tidak dihitung, catatan 30 November yang sudah ditutup

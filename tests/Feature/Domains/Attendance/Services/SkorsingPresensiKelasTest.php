@@ -20,7 +20,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
 use Tests\TestCase;
@@ -114,18 +113,47 @@ class SkorsingPresensiKelasTest extends TestCase
         $this->assertSame('Andi skorsing skorsing', $this->kehadiranJam(1)[0]);
     }
 
-    public function test_kiriman_skorsing_untuk_siswa_yang_tidak_diskors_ditolak(): void
+    /**
+     * Pengganti test S2 "kiriman skorsing untuk siswa yang tidak diskors
+     * ditolak": form yang dibuka sebelum BK membatalkan skorsing tidak boleh
+     * gagal menyimpan. Kiriman itu diabaikan (dianggap tidak ada kiriman),
+     * jadi Budi memakai status awalnya dan siswa lain tersimpan apa adanya.
+     */
+    public function test_kiriman_skorsing_untuk_siswa_yang_tidak_diskors_diabaikan_dan_siswa_lain_tersimpan(): void
     {
         $this->diskorsi($this->andi);
 
-        try {
-            $this->isi($this->hafida, [$this->budi->id => 'skorsing']);
-            $this->fail('Seharusnya ditolak.');
-        } catch (ValidationException $galat) {
-            $this->assertSame(['kehadiran.'.$this->budi->id => ['Siswa ini tidak sedang diskors.']], $galat->errors());
-        }
+        $this->isi($this->hafida, [$this->budi->id => 'skorsing', $this->citra->id => 'tidak_hadir']);
 
-        $this->assertSame(0, PertemuanKelas::query()->count());
+        $this->assertSame(1, PertemuanKelas::query()->count());
+        $this->assertSame(
+            ['Andi skorsing skorsing', 'Budi hadir guru', 'Citra tidak_hadir guru'],
+            $this->kehadiranJam(1),
+        );
+    }
+
+    public function test_kiriman_skorsing_yang_diabaikan_memakai_baris_tersimpan_bukan_skorsing(): void
+    {
+        $this->isi($this->hafida, [$this->budi->id => 'sakit']);
+
+        $this->isi($this->hafida, [$this->budi->id => 'skorsing', $this->citra->id => 'izin']);
+
+        $this->assertSame(
+            ['Andi hadir guru', 'Budi sakit guru', 'Citra izin guru'],
+            $this->kehadiranJam(1),
+        );
+    }
+
+    public function test_kiriman_skorsing_untuk_siswa_yang_skorsingnya_baru_dibatalkan_memakai_status_peserta(): void
+    {
+        $skorsing = $this->diskorsi($this->andi);
+        $this->isi($this->hafida);
+        $this->assertSame('Andi skorsing skorsing', $this->kehadiranJam(1)[0]);
+        $skorsing->update(['dibatalkan_pada' => now(), 'dibatalkan_oleh' => $this->operator->id, 'alasan_batal' => 'Salah catat']);
+
+        $this->isi($this->hafida, [$this->andi->id => 'skorsing', $this->budi->id => 'izin']);
+
+        $this->assertSame(['Andi hadir guru', 'Budi izin guru', 'Citra hadir guru'], $this->kehadiranJam(1));
     }
 
     public function test_kiriman_skorsing_untuk_siswa_yang_diskors_diterima(): void

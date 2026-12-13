@@ -27,7 +27,9 @@ use Illuminate\Support\Collection;
  * day), so a student who moved keeps their past days in the old rombel.
  * Terlambat menghitung hari hadir yang punya menit terlambat. persen_hadir
  * adalah catatan yang dihitung hadir (StatusPresensi::dihitungHadir: hadir,
- * dinas luar, dispensasi) dibagi semua catatan, satu desimal.
+ * dinas luar, dispensasi) dibagi semua catatan, satu desimal; null (tampil
+ * "—") bila tidak ada hari yang dihitung, misalnya siswa yang semua harinya
+ * skorsing.
  *
  * Skorsing (kontrak SkorsingPresensi) dibaca tanpa kunci dan tidak pernah
  * disimpan sebagai status di presensi_harian. Catatan seorang siswa pada
@@ -192,7 +194,7 @@ class PresensiGerbang
      * name, ditambah siswa yang punya hari skorsing di rentang itu
      * (kolom skorsing; untuk PTK selalu 0).
      *
-     * @return list<array{id: int, nama: string, hadir: int, terlambat: int, menit_terlambat: int, dinas_luar: int, dispensasi: int, izin: int, sakit: int, alpa: int, bolos: int, skorsing: int, persen_hadir: float}>
+     * @return list<array{id: int, nama: string, hadir: int, terlambat: int, menit_terlambat: int, dinas_luar: int, dispensasi: int, izin: int, sakit: int, alpa: int, bolos: int, skorsing: int, persen_hadir: float|null}>
      */
     public function rekapPerOrang(KelompokPresensi $kelompok, string $dari, string $sampai, ?int $rombelId): array
     {
@@ -222,7 +224,7 @@ class PresensiGerbang
      * included), in the rombel display order, termasuk hari skorsing
      * siswanya (kolom skorsing).
      *
-     * @return list<array{rombel_id: int, rombel: string, hadir: int, terlambat: int, menit_terlambat: int, dinas_luar: int, dispensasi: int, izin: int, sakit: int, alpa: int, bolos: int, skorsing: int, persen_hadir: float}>
+     * @return list<array{rombel_id: int, rombel: string, hadir: int, terlambat: int, menit_terlambat: int, dinas_luar: int, dispensasi: int, izin: int, sakit: int, alpa: int, bolos: int, skorsing: int, persen_hadir: float|null}>
      */
     public function rekapPerRombel(string $dari, string $sampai): array
     {
@@ -343,7 +345,7 @@ class PresensiGerbang
      * @param  Builder<PresensiHarian>  $query
      * @param  list<array{siswa_id: int, mulai: string, selesai: string}>  $pengecualian
      * @param  array<int, int>  $skorsing
-     * @return Collection<int, array{hadir: int, terlambat: int, menit_terlambat: int, dinas_luar: int, dispensasi: int, izin: int, sakit: int, alpa: int, bolos: int, skorsing: int, persen_hadir: float}>
+     * @return Collection<int, array{hadir: int, terlambat: int, menit_terlambat: int, dinas_luar: int, dispensasi: int, izin: int, sakit: int, alpa: int, bolos: int, skorsing: int, persen_hadir: float|null}>
      */
     private function jumlah(Builder $query, string $kolom, array $pengecualian = [], array $skorsing = []): Collection
     {
@@ -376,14 +378,14 @@ class PresensiGerbang
                 'alpa' => (int) $baris->alpa,
                 'bolos' => (int) $baris->bolos,
                 'skorsing' => (int) ($skorsing[(int) $baris->{$kolom}] ?? 0),
-                'persen_hadir' => round((int) $baris->dihitung_hadir / max(1, (int) $baris->total) * 100, 1),
+                'persen_hadir' => (int) $baris->total === 0 ? null : round((int) $baris->dihitung_hadir / (int) $baris->total * 100, 1),
             ]]);
 
         foreach ($skorsing as $id => $hari) {
             if ($hari > 0 && ! $jumlah->has($id)) {
                 $jumlah[$id] = [
                     'hadir' => 0, 'terlambat' => 0, 'menit_terlambat' => 0, 'dinas_luar' => 0, 'dispensasi' => 0,
-                    'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'skorsing' => $hari, 'persen_hadir' => 0.0,
+                    'izin' => 0, 'sakit' => 0, 'alpa' => 0, 'bolos' => 0, 'skorsing' => $hari, 'persen_hadir' => null,
                 ];
             }
         }

@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Filament\Guru;
 
+use App\Domains\Academic\Enums\LayananMapel;
+use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Enums\SumberPresensi;
@@ -10,7 +12,9 @@ use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\JurnalMengajarService;
+use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Models\SkorsingSiswa;
+use App\Domains\Kesiswaan\Services\SkorsingService;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Guru\Pages\HariIni;
 use App\Filament\Guru\Pages\IsiJurnal;
@@ -144,6 +148,56 @@ class IsiJurnalPageTest extends TestCase
         $andi = KehadiranKelas::query()->where('siswa_id', $this->andi->id)->sole();
         $this->assertSame(['skorsing', 'skorsing'], [$andi->status->value, $andi->asal_status->value]);
         $this->halaman()->assertSet('kehadiran.'.$this->andi->id, 'skorsing');
+    }
+
+    /**
+     * Form dibuka saat Andi diskors, lalu BK membatalkan skorsingnya sebelum
+     * guru menyimpan: simpan tetap berhasil, pilihan guru untuk Budi
+     * tersimpan, dan Andi (yang kirimannya "skorsing" diabaikan) memakai
+     * status awal dari gerbang, yaitu hadir.
+     */
+    public function test_skorsing_dibatalkan_saat_form_terbuka_simpan_berhasil_dan_siswa_lain_tersimpan(): void
+    {
+        $skorsing = $this->diskorsi($this->andi);
+        $halaman = $this->halaman()
+            ->assertSet('kehadiran.'.$this->andi->id, 'skorsing')
+            ->set('materi', 'Persamaan kuadrat')
+            ->set('kehadiran.'.$this->budi->id, 'sakit')
+            ->upload('foto', [$this->fotoContoh()]);
+
+        app(SkorsingService::class)->batal($this->akunGuruBk(), $skorsing, 'Salah catat');
+
+        $halaman->call('simpan')
+            ->assertHasNoErrors()
+            ->assertNotified('Jurnal tersimpan.')
+            ->assertRedirect(HariIni::getUrl());
+
+        $baris = KehadiranKelas::query()->orderBy('siswa_id')->get()->keyBy('siswa_id');
+        $this->assertSame(['hadir', 'guru'], [$baris[$this->andi->id]->status->value, $baris[$this->andi->id]->asal_status->value]);
+        $this->assertSame('sakit', $baris[$this->budi->id]->status->value);
+    }
+
+    /**
+     * Sama, tetapi jurnal jam itu sudah tersimpan lebih dulu saat Andi masih
+     * diskors (barisnya skorsing); sesudah dibatalkan, simpan dari form lama
+     * tetap berhasil dan Andi kembali ke status awal (hadir).
+     */
+    public function test_skorsing_dibatalkan_saat_form_terbuka_pada_jurnal_yang_sudah_ada(): void
+    {
+        $skorsing = $this->diskorsi($this->andi);
+        $this->halaman()->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()])->call('simpan')->assertHasNoErrors();
+        $this->assertSame('skorsing', KehadiranKelas::query()->where('siswa_id', $this->andi->id)->sole()->status->value);
+        $halaman = $this->halaman()
+            ->assertSet('kehadiran.'.$this->andi->id, 'skorsing')
+            ->set('kehadiran.'.$this->budi->id, 'izin');
+
+        app(SkorsingService::class)->batal($this->akunGuruBk(), $skorsing, 'Salah catat');
+
+        $halaman->call('simpan')->assertHasNoErrors()->assertNotified('Jurnal tersimpan.');
+
+        $baris = KehadiranKelas::query()->get()->keyBy('siswa_id');
+        $this->assertSame('hadir', $baris[$this->andi->id]->status->value);
+        $this->assertSame('izin', $baris[$this->budi->id]->status->value);
     }
 
     public function test_kartu_siswa_diskors_tidak_menandainya_hadir(): void
@@ -435,9 +489,21 @@ class IsiJurnalPageTest extends TestCase
         return preg_match('#/jurnal/foto/\d+\?[^"]+#', $html, $cocok) === 1 ? $cocok[0] : null;
     }
 
-    private function diskorsi(Siswa $siswa): void
+    private function diskorsi(Siswa $siswa): SkorsingSiswa
     {
-        SkorsingSiswa::factory()->create(['siswa_id' => $siswa->id, 'rombel_id' => $this->xa->id, 'tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-08']);
+        return SkorsingSiswa::factory()->create(['siswa_id' => $siswa->id, 'rombel_id' => $this->xa->id, 'tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-08']);
+    }
+
+    /**
+     * Akun guru BK: guru dengan penugasan mapel berlayanan BK di semester aktif.
+     */
+    private function akunGuruBk(): User
+    {
+        $guru = $this->guruContoh('Bu Beka');
+        $mapel = MataPelajaran::factory()->create(['kode' => 'BKL', 'nama' => 'Layanan BK', 'layanan' => LayananMapel::Bk]);
+        $this->penugasanContoh($this->xb, $mapel, $guru);
+
+        return $guru->user;
     }
 
     private function halaman(): Testable
