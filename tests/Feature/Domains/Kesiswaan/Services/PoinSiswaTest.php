@@ -12,9 +12,11 @@ use App\Domains\Kesiswaan\Enums\JenisPoin;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
+use App\Domains\Kesiswaan\Models\SkorsingSiswa;
 use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Domains\Kesiswaan\Services\PetugasKesiswaan;
 use App\Domains\Kesiswaan\Services\PoinSiswa;
+use App\Domains\Kesiswaan\Services\SkorsingService;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Domains\People\Models\WaliMurid;
@@ -558,6 +560,7 @@ class PoinSiswaTest extends TestCase
         $diizinkan = [
             'app/Domains/Kesiswaan/Models/',
             'app/Domains/Kesiswaan/Services/SkorsingService.php',
+            'app/Domains/Kesiswaan/Services/PoinSiswa.php',
             'app/Domains/Kesiswaan/Services/SkorsingPresensiDariKesiswaan.php',
             'app/Domains/Academic/Services/TahunAjaranService.php',
             'app/Domains/Academic/Services/RombelService.php',
@@ -585,6 +588,174 @@ class PoinSiswaTest extends TestCase
         }
 
         $this->assertSame([], $pelanggar, 'Skorsing ditulis lewat SkorsingService.');
+    }
+
+    /**
+     * Fixture skorsing: dasar tahap 80 dibuat langsung (Service poin hanya
+     * membuatnya dari total), skorsing aktif 23-27 November dan skorsing
+     * dibatalkan 2-4 November, keduanya lewat SkorsingService oleh BK.
+     *
+     * @return array{aktif: SkorsingSiswa, batal: SkorsingSiswa, dasar: TindakLanjutPoin}
+     */
+    private function siapkanSkorsing(): array
+    {
+        $bk = $this->akunGuruBk();
+        $dasar = TindakLanjutPoin::query()->create([
+            'siswa_id' => $this->siswa->id,
+            'tahun_ajaran_id' => $this->tahunAjaran->id,
+            'tahap' => TahapPoin::Tahap80->value,
+            'total_saat_tercapai' => 85,
+            'tercapai_pada' => '2026-11-21',
+            'status' => StatusTindakLanjut::Menunggu,
+        ]);
+        $service = app(SkorsingService::class);
+        $batal = $service->catat($bk, ['siswa_id' => $this->siswa->id, 'tanggal_mulai' => '2026-11-02', 'tanggal_selesai' => '2026-11-04', 'catatan' => 'Catatan salah']);
+        $service->batal($bk, $batal, 'Alasan batal rahasia');
+        $aktif = $service->catat($bk, ['siswa_id' => $this->siswa->id, 'tanggal_mulai' => '2026-11-23', 'tanggal_selesai' => '2026-11-27', 'tindak_lanjut_poin_id' => $dasar->id, 'catatan' => 'Catatan bebas BK']);
+
+        return ['aktif' => $aktif, 'batal' => $batal->fresh(), 'dasar' => $dasar];
+    }
+
+    public function test_the_bk_teacher_and_the_principal_see_skorsing_with_basis_note_and_cancel_reason(): void
+    {
+        $fixture = $this->siapkanSkorsing();
+        $kepala = $this->akunGuru();
+        $this->aturPengaturan(kepala: $kepala->ptk);
+
+        foreach ([$this->akunGuruBk(), $kepala] as $penonton) {
+            $daftar = $this->pembaca()->skorsing($this->siswa, $penonton);
+
+            $this->assertSame([$fixture['aktif']->id, $fixture['batal']->id], $daftar->pluck('id')->all());
+            $aktif = $daftar[0];
+            $this->assertSame('2026-11-23', $aktif->tanggal_mulai->toDateString());
+            $this->assertSame('2026-11-27', $aktif->tanggal_selesai->toDateString());
+            $this->assertSame($this->rombel->nama, $aktif->rombel->nama);
+            $this->assertNull($aktif->dibatalkan_pada);
+            $this->assertSame('Catatan bebas BK', $aktif->catatan);
+            $this->assertSame(TahapPoin::Tahap80, $aktif->tindakLanjut?->tahap);
+            $this->assertNotNull($daftar[1]->dibatalkan_pada);
+            $this->assertSame('Alasan batal rahasia', $daftar[1]->alasan_batal);
+        }
+    }
+
+    public function test_a_homeroom_teacher_sees_the_skorsing_facts_and_dates_without_free_text(): void
+    {
+        $fixture = $this->siapkanSkorsing();
+        $wali = $this->akunWaliKelas($this->rombel);
+
+        $daftar = $this->pembaca()->skorsing($this->siswa, $wali);
+
+        $this->assertSame([$fixture['aktif']->id, $fixture['batal']->id], $daftar->pluck('id')->all());
+        $this->assertSame('2026-11-23', $daftar[0]->tanggal_mulai->toDateString());
+        $this->assertSame('2026-11-27', $daftar[0]->tanggal_selesai->toDateString());
+        $this->assertSame($this->rombel->nama, $daftar[0]->rombel->nama);
+        $this->assertNotNull($daftar[1]->dibatalkan_pada);
+        foreach ($daftar as $baris) {
+            $this->assertArrayNotHasKey('catatan', $baris->getAttributes());
+            $this->assertArrayNotHasKey('alasan_batal', $baris->getAttributes());
+            $this->assertArrayNotHasKey('tindak_lanjut_poin_id', $baris->getAttributes());
+            $this->assertArrayNotHasKey('dicatat_oleh', $baris->getAttributes());
+            $this->assertArrayNotHasKey('dibatalkan_oleh', $baris->getAttributes());
+        }
+    }
+
+    public function test_the_pembina_sees_the_skorsing_without_free_text(): void
+    {
+        $this->siapkanSkorsing();
+        $pembina = $this->akunGuru();
+        $this->aturPengaturan(pembina: $pembina->ptk);
+
+        $daftar = $this->pembaca()->skorsing($this->siswa, $pembina);
+
+        $this->assertCount(2, $daftar);
+        $this->assertArrayNotHasKey('catatan', $daftar[0]->getAttributes());
+        $this->assertArrayNotHasKey('alasan_batal', $daftar[1]->getAttributes());
+    }
+
+    public function test_a_homeroom_teacher_of_another_rombel_gets_no_skorsing(): void
+    {
+        $this->siapkanSkorsing();
+        $wali = $this->akunWaliKelas(Rombel::factory()->for($this->tahunAjaran)->create());
+
+        $this->assertCount(0, $this->pembaca()->skorsing($this->siswa, $wali));
+    }
+
+    public function test_an_ordinary_teacher_operator_and_super_admin_get_no_skorsing(): void
+    {
+        $this->siapkanSkorsing();
+
+        foreach ([$this->akunGuru(), User::factory()->operator()->create(), User::factory()->superAdmin()->create()] as $penonton) {
+            $this->assertCount(0, $this->pembaca()->skorsing($this->siswa, $penonton));
+        }
+    }
+
+    public function test_skorsing_can_be_asked_for_one_school_year_and_a_homeroom_teacher_only_gets_the_active_one(): void
+    {
+        $fixture = $this->siapkanSkorsing();
+        $tahunLain = TahunAjaran::factory()->create(['status_aktif' => false]);
+        $wali = $this->akunWaliKelas($this->rombel);
+
+        $this->assertCount(2, $this->pembaca()->skorsing($this->siswa, $wali, $this->tahunAjaran->id));
+        $this->assertCount(0, $this->pembaca()->skorsing($this->siswa, $wali, $tahunLain->id));
+        $this->assertCount(0, $this->pembaca()->skorsing($this->siswa, $this->akunGuruBk(), $tahunLain->id));
+        $this->assertSame($fixture['aktif']->id, $this->pembaca()->skorsing($this->siswa, $this->akunGuruBk(), $this->tahunAjaran->id)[0]->id);
+    }
+
+    public function test_the_skorsing_query_is_only_for_bk_and_the_principal(): void
+    {
+        $fixture = $this->siapkanSkorsing();
+        $kepala = $this->akunGuru();
+        $this->aturPengaturan(kepala: $kepala->ptk);
+
+        foreach ([$this->akunGuruBk(), $kepala] as $penonton) {
+            $this->assertEqualsCanonicalizing([$fixture['aktif']->id, $fixture['batal']->id], $this->pembaca()->querySkorsing($penonton)->pluck('id')->all());
+        }
+
+        $pembina = $this->akunGuru();
+        $this->aturPengaturan(pembina: $pembina->ptk);
+        foreach ([$pembina, $this->akunWaliKelas($this->rombel), $this->akunGuru(), User::factory()->operator()->create(), User::factory()->superAdmin()->create()] as $penonton) {
+            $this->assertCount(0, $this->pembaca()->querySkorsing($penonton)->get());
+        }
+    }
+
+    public function test_the_skorsing_query_covers_the_active_year_only(): void
+    {
+        $this->siapkanSkorsing();
+        $tahunLain = TahunAjaran::factory()->create(['status_aktif' => false]);
+        SkorsingSiswa::query()->update(['tahun_ajaran_id' => $tahunLain->id]);
+
+        $this->assertCount(0, $this->pembaca()->querySkorsing($this->akunGuruBk())->get());
+    }
+
+    public function test_the_skorsing_basis_choices_are_tier_80_of_the_student_for_bk_only(): void
+    {
+        $fixture = $this->siapkanSkorsing();
+        TindakLanjutPoin::query()->create([
+            'siswa_id' => $this->siswa->id,
+            'tahun_ajaran_id' => $this->tahunAjaran->id,
+            'tahap' => TahapPoin::Tahap70->value,
+            'total_saat_tercapai' => 72,
+            'tercapai_pada' => '2026-11-10',
+            'status' => StatusTindakLanjut::Menunggu,
+        ]);
+        $siswaLain = $this->siswaBaru();
+        TindakLanjutPoin::query()->create([
+            'siswa_id' => $siswaLain->id,
+            'tahun_ajaran_id' => $this->tahunAjaran->id,
+            'tahap' => TahapPoin::Tahap80->value,
+            'total_saat_tercapai' => 81,
+            'tercapai_pada' => '2026-11-12',
+            'status' => StatusTindakLanjut::Menunggu,
+        ]);
+        $kepala = $this->akunGuru();
+        $this->aturPengaturan(kepala: $kepala->ptk);
+
+        $pilihan = $this->pembaca()->pilihanDasarSkorsing($this->siswa->id, $this->akunGuruBk());
+
+        $this->assertSame([$fixture['dasar']->id], array_keys($pilihan));
+        $this->assertStringContainsString('Tahap 80 poin', $pilihan[$fixture['dasar']->id]);
+        $this->assertSame([], $this->pembaca()->pilihanDasarSkorsing($this->siswa->id, $this->akunGuru()));
+        $this->assertSame([], $this->pembaca()->pilihanDasarSkorsing($this->siswa->id, User::factory()->operator()->create()));
     }
 
     private function pembaca(): PoinSiswa

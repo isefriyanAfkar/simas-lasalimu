@@ -19,8 +19,8 @@ use Livewire\Attributes\Url;
  * Profil Poin Siswa di panel guru (/guru/profil-poin-siswa), hanya
  * membaca, untuk guru BK, kepala sekolah, Pembina Kesiswaan, dan wali kelas
  * (PoinSiswa::bolehMembukaProfil). Semua data dibaca lewat PoinSiswa
- * (ringkasan, catatan, tindak lanjut), yang menyaring baris rahasia dan
- * kolom teks bebas BK menurut penonton. Pilihan siswa dari
+ * (ringkasan, catatan, tindak lanjut, skorsing), yang menyaring baris rahasia
+ * dan kolom teks bebas BK menurut penonton. Pilihan siswa dari
  * PilihanSiswaPoin dengan batas penonton (wali kelas hanya siswa
  * rombelnya).
  *
@@ -103,6 +103,7 @@ class ProfilPoinSiswa extends Page
             'ringkasan' => $pembaca->ringkasan($pengguna, $siswa),
             'catatan' => $pembaca->catatan($pengguna, $siswa),
             'tindakLanjut' => $pembaca->tindakLanjut($pengguna, $siswa),
+            'skorsing' => $pembaca->skorsing($siswa, $pengguna),
             'bolehRahasia' => $pembaca->bolehMelihatRahasia($pengguna),
         ];
     }

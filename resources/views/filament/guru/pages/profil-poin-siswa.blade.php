@@ -1,8 +1,8 @@
 {{--
     Profil poin siswa (panel guru), dirancang untuk layar HP: pilihan siswa
-    di atas, lalu ringkasan, catatan, dan tindak lanjut tahun ajaran aktif.
-    Semua data sudah disaring PoinSiswa menurut penonton; kolom teks bebas
-    tindak lanjut hanya ditampilkan kalau $bolehRahasia.
+    di atas, lalu ringkasan, catatan, tindak lanjut, dan skorsing tahun ajaran
+    aktif. Semua data sudah disaring PoinSiswa menurut penonton; kolom teks
+    bebas tindak lanjut dan skorsing hanya ditampilkan kalau $bolehRahasia.
 --}}
 <x-filament-panels::page>
     <style>
@@ -100,6 +100,39 @@
                                             <td>{{ $baris->catatan ?? '—' }}</td>
                                             <td>{{ $baris->nomor_surat ?? '—' }}</td>
                                             <td>{{ $baris->alasan_gugur ?? '—' }}</td>
+                                        @endif
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </div>
+
+            <div class="kartu">
+                <div class="judul-bagian">Skorsing</div>
+                @if ($skorsing->isEmpty())
+                    <div class="kosong">Belum ada skorsing di tahun ajaran aktif.</div>
+                @else
+                    <div class="gulir">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Mulai</th><th>Selesai</th><th>Rombel</th><th>Status</th>
+                                    @if ($bolehRahasia)<th>Dasar skorsing</th><th>Catatan</th><th>Alasan batal</th>@endif
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($skorsing as $baris)
+                                    <tr @class(['dibatalkan' => $baris->dibatalkan()])>
+                                        <td>{{ $baris->tanggal_mulai->translatedFormat('d M Y') }}</td>
+                                        <td>{{ $baris->tanggal_selesai->translatedFormat('d M Y') }}</td>
+                                        <td>{{ $baris->rombel->nama }}</td>
+                                        <td>{{ $baris->dibatalkan() ? 'Dibatalkan' : 'Berlaku' }}</td>
+                                        @if ($bolehRahasia)
+                                            <td>{{ $baris->tindakLanjut?->tahap->label() ?? '—' }}</td>
+                                            <td>{{ $baris->catatan ?? '—' }}</td>
+                                            <td>{{ $baris->alasan_batal ?? '—' }}</td>
                                         @endif
                                     </tr>
                                 @endforeach

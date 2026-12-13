@@ -14,6 +14,7 @@ use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Models\AturanPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\Kesiswaan\Models\RingkasanPoin;
+use App\Domains\Kesiswaan\Models\SkorsingSiswa;
 use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Domains\People\Models\Siswa;
 use Illuminate\Database\Eloquent\Builder;
@@ -334,6 +335,96 @@ class PoinSiswa
         }
 
         return $query->where('tindak_lanjut_poin.tahun_ajaran_id', $tahunAjaranId);
+    }
+
+    /**
+     * Skorsing siswa di tahun ajaran itu (default aktif), yang berlaku dan
+     * yang dibatalkan (tandai lewat dibatalkan()), terbaru dulu, dengan
+     * rombel saat dijatuhkan dimuat.
+     *
+     * Fakta skorsing (tanggal, rombel, status batal) bukan rahasia dan
+     * mengikuti bolehMelihat: BK, kepala sekolah, Pembina, dan wali kelas
+     * (hanya rombelnya dan tahun ajaran aktif). Super admin dan operator
+     * tidak melihat apa pun tentang skorsing karena perannya (kecuali PTK-nya
+     * BK atau kepala sekolah). Dasar tindak lanjut, catatan, dan alasan batal
+     * adalah teks bebas BK: hanya dimuat untuk penonton yang boleh melihat
+     * rahasia (select kolom, bukan disembunyikan sesudah dimuat). Kosong
+     * kalau penonton tidak berhak.
+     *
+     * @return Collection<int, SkorsingSiswa>
+     */
+    public function skorsing(Siswa $siswa, User $penonton, ?int $tahunAjaranId = null): Collection
+    {
+        $tahunAjaran = $tahunAjaranId === null ? null : TahunAjaran::query()->find($tahunAjaranId);
+        $idTahunAjaran = $tahunAjaranId ?? $this->tahunAjaranId(null);
+        $melihatRahasia = $this->bolehMelihatRahasia($penonton);
+
+        if ($idTahunAjaran === null || ($tahunAjaranId !== null && $tahunAjaran === null)) {
+            return new Collection;
+        }
+
+        if (! $melihatRahasia && ($penonton->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value]) || ! $this->bolehMelihat($penonton, $siswa, $tahunAjaran))) {
+            return new Collection;
+        }
+
+        return SkorsingSiswa::query()
+            ->with($melihatRahasia ? ['rombel', 'tindakLanjut'] : ['rombel'])
+            ->when(! $melihatRahasia, fn (Builder $query): Builder => $query->select(['id', 'siswa_id', 'tahun_ajaran_id', 'rombel_id', 'tanggal_mulai', 'tanggal_selesai', 'dibatalkan_pada']))
+            ->where('siswa_id', $siswa->getKey())
+            ->where('tahun_ajaran_id', $idTahunAjaran)
+            ->orderByDesc('tanggal_mulai')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    /**
+     * Query skorsing tahun ajaran aktif lintas siswa (yang berlaku dan yang
+     * dibatalkan, belum diurutkan) untuk daftar kerja BK, semua kolom
+     * dimuat. Hanya penonton yang boleh melihat rahasia (BK dan kepala
+     * sekolah) mendapat baris; penonton lain, atau tanpa tahun ajaran
+     * aktif, tidak mendapat baris (whereRaw 0 = 1) karena catatan dan alasan
+     * batal adalah teks bebas BK.
+     *
+     * @return Builder<SkorsingSiswa>
+     */
+    public function querySkorsing(User $penonton): Builder
+    {
+        $tahunAjaranId = $this->tahunAjaranId(null);
+        $query = SkorsingSiswa::query();
+
+        if ($tahunAjaranId === null || ! $this->bolehMelihatRahasia($penonton)) {
+            return $query->whereRaw('0 = 1');
+        }
+
+        return $query->where('skorsing_siswa.tahun_ajaran_id', $tahunAjaranId);
+    }
+
+    /**
+     * Pilihan dasar skorsing untuk form catat BK: tindak lanjut tahap 80
+     * siswa itu di tahun ajaran aktif yang belum gugur, terbaru dulu, sebagai
+     * id => label. Hanya untuk penonton yang boleh melihat rahasia; yang lain
+     * mendapat daftar kosong.
+     *
+     * @return array<int, string>
+     */
+    public function pilihanDasarSkorsing(int $siswaId, User $penonton): array
+    {
+        $tahunAjaranId = $this->tahunAjaranId(null);
+
+        if ($tahunAjaranId === null || ! $this->bolehMelihatRahasia($penonton)) {
+            return [];
+        }
+
+        return TindakLanjutPoin::query()
+            ->where('siswa_id', $siswaId)
+            ->where('tahun_ajaran_id', $tahunAjaranId)
+            ->where('tahap', TahapPoin::Tahap80->value)
+            ->where('status', '!=', StatusTindakLanjut::Gugur->value)
+            ->orderByDesc('tercapai_pada')
+            ->orderByDesc('id')
+            ->get()
+            ->mapWithKeys(fn (TindakLanjutPoin $tugas): array => [(int) $tugas->getKey() => "{$tugas->tahap->label()}, tercapai {$tugas->tercapai_pada->translatedFormat('d M Y')} ({$tugas->status->label()})"])
+            ->all();
     }
 
     private function tahunAjaranId(?TahunAjaran $tahunAjaran): ?int
