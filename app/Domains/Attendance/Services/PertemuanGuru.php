@@ -55,7 +55,8 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
  *   semua blok tanggal itu), dan peserta() membaca peserta sebuah blok.
  *
  * Satu-satunya pembaca jurnal mengajar dan presensi kelas untuk guru.
- * Hanya membaca, tanpa kunci.
+ * Hanya membaca, tanpa kunci, kecuali peserta() yang membaca skorsing
+ * lewat kontrak SkorsingPresensi dengan kunci bersama.
  */
 class PertemuanGuru
 {
@@ -74,6 +75,7 @@ class PertemuanGuru
         private PresensiGerbang $presensiGerbang,
         private PengenalKartu $pengenalKartu,
         private JadwalPresensi $jadwalPresensi,
+        private SkorsingPresensi $skorsingPresensi,
     ) {}
 
     public function hariIni(Ptk $ptk): HariMengajar
@@ -591,7 +593,11 @@ class PertemuanGuru
      * Penanda dibaca dari presensi gerbang pada tanggal blok
      * (PresensiGerbang::statusSiswaPada): sakit, izin, atau dispensasi; belum masuk
      * gerbang kalau tidak ada catatan atau catatannya alpa; tanpa penanda
-     * kalau hadir atau bolos (sudah sempat masuk).
+     * kalau hadir atau bolos (sudah sempat masuk). Siswa yang diskors pada
+     * tanggal blok (SkorsingPresensi, dibaca dengan kunci bersama) selalu
+     * bertanda skorsing dengan status skorsing, apa pun catatan gerbangnya;
+     * baris tersimpan berstatus skorsing yang skorsingnya sudah dibatalkan
+     * kembali ke status awal dari gerbang.
      *
      * Kehadiran yang tersimpan dibaca dari relasi kehadiran jurnalnya kalau
      * sudah dimuat (JurnalMengajarService memuatnya dengan kunci), kalau
@@ -605,16 +611,24 @@ class PertemuanGuru
         $tersimpan->loadMissing(['siswa.user', 'rombel']);
         $sudahAda = $tersimpan->pluck('siswa_id')->map(fn (mixed $id): int => (int) $id)->all();
         $baru = array_values(array_filter($this->anggota($blok), fn (array $satu): bool => ! in_array((int) $satu[0]->getKey(), $sudahAda, true)));
-        $gerbang = $this->presensiGerbang->statusSiswaPada($blok->tanggal, [...$sudahAda, ...array_map(fn (array $satu): int => (int) $satu[0]->getKey(), $baru)]);
+        $semuaId = [...$sudahAda, ...array_map(fn (array $satu): int => (int) $satu[0]->getKey(), $baru)];
+        $gerbang = $this->presensiGerbang->statusSiswaPada($blok->tanggal, $semuaId);
+        $diskors = $this->skorsingPresensi->siswaDiskorsPada($blok->tanggal, $semuaId);
         $adaGerbang = $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $blok->tanggal)->hariSekolah();
         $peserta = [];
 
         foreach ($tersimpan as $baris) {
-            $peserta[] = new PesertaPertemuan($baris->siswa, $baris->rombel, $baris->status, $this->penanda($gerbang[$baris->siswa_id] ?? null, $adaGerbang));
+            $penanda = in_array((int) $baris->siswa_id, $diskors, true) ? PenandaKehadiran::Skorsing : $this->penanda($gerbang[$baris->siswa_id] ?? null, $adaGerbang);
+            $status = match (true) {
+                $penanda === PenandaKehadiran::Skorsing => StatusKehadiranKelas::Skorsing,
+                $baris->status === StatusKehadiranKelas::Skorsing => $penanda?->statusAwal() ?? StatusKehadiranKelas::Hadir,
+                default => $baris->status,
+            };
+            $peserta[] = new PesertaPertemuan($baris->siswa, $baris->rombel, $status, $penanda);
         }
 
         foreach ($baru as [$siswa, $rombel]) {
-            $penanda = $this->penanda($gerbang[(int) $siswa->getKey()] ?? null, $adaGerbang);
+            $penanda = in_array((int) $siswa->getKey(), $diskors, true) ? PenandaKehadiran::Skorsing : $this->penanda($gerbang[(int) $siswa->getKey()] ?? null, $adaGerbang);
             $peserta[] = new PesertaPertemuan($siswa, $rombel, $penanda?->statusAwal() ?? StatusKehadiranKelas::Hadir, $penanda);
         }
 

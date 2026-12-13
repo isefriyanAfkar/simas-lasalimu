@@ -10,6 +10,8 @@ use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\JurnalMengajarService;
+use App\Domains\Kesiswaan\Models\SkorsingSiswa;
+use App\Domains\People\Models\Siswa;
 use App\Filament\Guru\Pages\HariIni;
 use App\Filament\Guru\Pages\IsiJurnal;
 use Carbon\CarbonImmutable;
@@ -111,6 +113,49 @@ class IsiJurnalPageTest extends TestCase
             ->assertSet('kehadiran.'.$this->budi->id, 'tidak_hadir')
             ->assertNotSet('kehadiran.'.$this->eka->id, 'hadir')
             ->assertNotified('Kartu Eka bukan untuk peserta pertemuan ini.');
+    }
+
+    public function test_siswa_diskors_tampil_skorsing_tanpa_pilihan_dan_tidak_dihitung_di_ringkasan(): void
+    {
+        $this->diskorsi($this->andi);
+
+        $this->halaman()
+            ->assertSet('kehadiran.'.$this->andi->id, 'skorsing')
+            ->assertSeeInOrder(['Andi', 'Sedang diskors', 'Skorsing'])
+            ->assertDontSeeHtml('data-siswa="'.$this->andi->id.'"')
+            ->assertDontSeeHtml('wire:model="kehadiran.'.$this->andi->id.'"')
+            ->assertSeeHtml('data-siswa="'.$this->budi->id.'"')
+            ->assertSee('2 hadir · 0 tidak · 1 skorsing')
+            ->set('kehadiran.'.$this->budi->id, 'tidak_hadir')
+            ->assertSee('1 hadir · 1 tidak · 1 skorsing');
+    }
+
+    public function test_jurnal_dengan_siswa_diskors_tersimpan_dan_siswa_itu_tetap_skorsing(): void
+    {
+        $this->diskorsi($this->andi);
+
+        $this->halaman()
+            ->set('materi', 'Persamaan kuadrat')
+            ->upload('foto', [$this->fotoContoh()])
+            ->call('simpan')
+            ->assertHasNoErrors()
+            ->assertRedirect(HariIni::getUrl());
+
+        $andi = KehadiranKelas::query()->where('siswa_id', $this->andi->id)->sole();
+        $this->assertSame(['skorsing', 'skorsing'], [$andi->status->value, $andi->asal_status->value]);
+        $this->halaman()->assertSet('kehadiran.'.$this->andi->id, 'skorsing');
+    }
+
+    public function test_kartu_siswa_diskors_tidak_menandainya_hadir(): void
+    {
+        $this->diskorsi($this->andi);
+        KartuPresensi::factory()->create(['siswa_id' => $this->andi->id, 'kode' => '1000000009']);
+
+        $this->halaman()
+            ->call('pindaiKartu', '1000000009')
+            ->assertReturned(null)
+            ->assertSet('kehadiran.'.$this->andi->id, 'skorsing')
+            ->assertNotified('Andi sedang diskors, tidak ditandai hadir.');
     }
 
     public function test_galat_field_tampil_di_isiannya(): void
@@ -388,6 +433,11 @@ class IsiJurnalPageTest extends TestCase
     private function tautanFoto(string $html): ?string
     {
         return preg_match('#/jurnal/foto/\d+\?[^"]+#', $html, $cocok) === 1 ? $cocok[0] : null;
+    }
+
+    private function diskorsi(Siswa $siswa): void
+    {
+        SkorsingSiswa::factory()->create(['siswa_id' => $siswa->id, 'rombel_id' => $this->xa->id, 'tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-08']);
     }
 
     private function halaman(): Testable

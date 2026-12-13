@@ -65,8 +65,8 @@ class RekapPresensiKelasTest extends TestCase
 
         $this->assertSame(['Budi', 1, 0, 0, 0, 0, 1, 0], $this->ringkasSiswa($this->rekap()->perSiswa($this->xa, '2026-12-01', '2026-12-31'))[1]);
         $this->assertSame([
-            [$this->xa->id, $this->xa->nama, 4, 1, 1, 0, 0, 1, 0],
-            [$this->xb->id, $this->xb->nama, 1, 0, 0, 0, 0, 0, 0],
+            [$this->xa->id, $this->xa->nama, 4, 1, 1, 0, 0, 1, 0, 0],
+            [$this->xb->id, $this->xb->nama, 1, 0, 0, 0, 0, 0, 0, 0],
         ], array_map(fn (array $baris): array => array_values($baris), $this->rekap()->perRombel('2026-12-01', '2026-12-31')));
     }
 

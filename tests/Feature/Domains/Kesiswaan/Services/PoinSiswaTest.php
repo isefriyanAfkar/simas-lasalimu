@@ -558,6 +558,7 @@ class PoinSiswaTest extends TestCase
         $diizinkan = [
             'app/Domains/Kesiswaan/Models/',
             'app/Domains/Kesiswaan/Services/SkorsingService.php',
+            'app/Domains/Kesiswaan/Services/SkorsingPresensiDariKesiswaan.php',
             'app/Domains/Academic/Services/TahunAjaranService.php',
             'app/Domains/Academic/Services/RombelService.php',
         ];

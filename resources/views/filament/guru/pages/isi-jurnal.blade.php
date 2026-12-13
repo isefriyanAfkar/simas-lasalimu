@@ -27,6 +27,7 @@
         .isi-jurnal .siswa .nama { font-weight: 500; }
         .isi-jurnal .siswa .penanda { color: rgb(180 83 9); font-size: 0.8rem; }
         .isi-jurnal .siswa select { width: 9.5rem; flex: none; }
+        .isi-jurnal .siswa .status-tetap { width: 9.5rem; flex: none; font-weight: 600; color: rgb(75 85 99); }
         .isi-jurnal .galat { color: rgb(220 38 38); font-size: 0.85rem; }
         .isi-jurnal .foto-tersimpan { max-width: 12rem; border-radius: 0.5rem; }
         .isi-jurnal .foto-terpilih { display: flex; flex-direction: column; gap: 0.35rem; }
@@ -111,11 +112,15 @@
                                         @endif
                                         @error('kehadiran.'.$satu['id']) <div class="galat">{{ $message }}</div> @enderror
                                     </div>
-                                    <select data-kehadiran data-siswa="{{ $satu['id'] }}" wire:model="kehadiran.{{ $satu['id'] }}" aria-label="Kehadiran {{ $satu['nama'] }}">
-                                        @foreach ($pilihanStatus as $nilai => $label)
-                                            <option value="{{ $nilai }}" @selected(($kehadiran[$satu['id']] ?? null) === $nilai)>{{ $label }}</option>
-                                        @endforeach
-                                    </select>
+                                    @if ($satu['skorsing'])
+                                        <span class="status-tetap" data-skorsing>Skorsing</span>
+                                    @else
+                                        <select data-kehadiran data-siswa="{{ $satu['id'] }}" wire:model="kehadiran.{{ $satu['id'] }}" aria-label="Kehadiran {{ $satu['nama'] }}">
+                                            @foreach ($pilihanStatus as $nilai => $label)
+                                                <option value="{{ $nilai }}" @selected(($kehadiran[$satu['id']] ?? null) === $nilai)>{{ $label }}</option>
+                                            @endforeach
+                                        </select>
+                                    @endif
                                 </div>
                             @endforeach
                         </div>

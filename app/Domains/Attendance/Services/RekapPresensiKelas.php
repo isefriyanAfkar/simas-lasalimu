@@ -62,7 +62,7 @@ class RekapPresensiKelas
     /**
      * Jumlah kehadiran per siswa rombel itu, urut nama.
      *
-     * @return list<array{siswa_id: int, nama: string, hadir: int, sakit: int, izin: int, dispensasi: int, tidak_hadir: int, alpa: int, bolos: int}>
+     * @return list<array{siswa_id: int, nama: string, hadir: int, sakit: int, izin: int, dispensasi: int, tidak_hadir: int, alpa: int, bolos: int, skorsing: int}>
      *
      * @throws ValidationException
      */
@@ -83,7 +83,7 @@ class RekapPresensiKelas
      * Jumlah kehadiran per rombel, urut tampilan rombel. Rombel tanpa
      * kehadiran di rentang itu tidak muncul.
      *
-     * @return list<array{rombel_id: int, rombel: string, hadir: int, sakit: int, izin: int, dispensasi: int, tidak_hadir: int, alpa: int, bolos: int}>
+     * @return list<array{rombel_id: int, rombel: string, hadir: int, sakit: int, izin: int, dispensasi: int, tidak_hadir: int, alpa: int, bolos: int, skorsing: int}>
      *
      * @throws ValidationException
      */
@@ -336,7 +336,7 @@ class RekapPresensiKelas
      * query.
      *
      * @param  Builder<KehadiranKelas>  $query
-     * @return Collection<int, array{hadir: int, sakit: int, izin: int, dispensasi: int, tidak_hadir: int, alpa: int, bolos: int}>
+     * @return Collection<int, array{hadir: int, sakit: int, izin: int, dispensasi: int, tidak_hadir: int, alpa: int, bolos: int, skorsing: int}>
      */
     private function jumlah(Builder $query, string $kolom): Collection
     {
@@ -348,6 +348,7 @@ class RekapPresensiKelas
             'tidak_hadir' => StatusKehadiranKelas::TidakHadir,
             'alpa' => StatusKehadiranKelas::Alpa,
             'bolos' => StatusKehadiranKelas::Bolos,
+            'skorsing' => StatusKehadiranKelas::Skorsing,
         ];
         $query->selectRaw("{$kolom} as kunci")->groupBy($kolom);
 

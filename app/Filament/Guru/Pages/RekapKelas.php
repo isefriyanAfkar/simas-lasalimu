@@ -41,7 +41,7 @@ class RekapKelas extends Page
      * Kolom jumlah kehadiran: semua status untuk yang melihat lengkap, alpa
      * dan bolos saja untuk guru BK.
      */
-    private const array KOLOM_LENGKAP = ['hadir' => 'Hadir', 'sakit' => 'Sakit', 'izin' => 'Izin', 'dispensasi' => 'Dispensasi', 'tidak_hadir' => 'Tidak hadir', 'alpa' => 'Alpa', 'bolos' => 'Bolos'];
+    private const array KOLOM_LENGKAP = ['hadir' => 'Hadir', 'sakit' => 'Sakit', 'izin' => 'Izin', 'dispensasi' => 'Dispensasi', 'tidak_hadir' => 'Tidak hadir', 'alpa' => 'Alpa', 'bolos' => 'Bolos', 'skorsing' => 'Skorsing'];
 
     private const array KOLOM_ALPA_BOLOS = ['alpa' => 'Alpa', 'bolos' => 'Bolos'];
 

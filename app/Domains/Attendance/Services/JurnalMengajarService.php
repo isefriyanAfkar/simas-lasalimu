@@ -9,6 +9,7 @@ use App\Domains\Attendance\Enums\AksiPresensi;
 use App\Domains\Attendance\Enums\AlasanTidakTerlaksana;
 use App\Domains\Attendance\Enums\AsalStatusKehadiran;
 use App\Domains\Attendance\Enums\JenisPertemuan;
+use App\Domains\Attendance\Enums\PenandaKehadiran;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
 use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Events\KehadiranKelasBerubah;
@@ -697,6 +698,14 @@ class JurnalMengajarService
             if (array_diff(array_map(intval(...), array_keys($valid['kehadiran'] ?? [])), $idPeserta) !== []) {
                 throw ValidationException::withMessages(['kehadiran' => 'Ada siswa yang bukan peserta pertemuan ini. Muat ulang halaman, lalu simpan lagi.']);
             }
+
+            foreach ($peserta as $satu) {
+                $id = (int) $satu->siswa->getKey();
+
+                if (($valid['kehadiran'][$id] ?? null) === StatusKehadiranKelas::Skorsing->value && $satu->penanda !== PenandaKehadiran::Skorsing) {
+                    throw ValidationException::withMessages(['kehadiran.'.$id => 'Siswa ini tidak sedang diskors.']);
+                }
+            }
         }
 
         $jurnal = $terkunci ?? new PertemuanKelas([
@@ -738,9 +747,18 @@ class JurnalMengajarService
 
         foreach ($peserta as $satu) {
             $id = (int) $satu->siswa->getKey();
-            $statusSiswa = isset($valid['kehadiran'][$id]) ? StatusKehadiranKelas::from($valid['kehadiran'][$id]) : $satu->status;
+            $diskors = $satu->penanda === PenandaKehadiran::Skorsing;
+            $statusSiswa = match (true) {
+                $diskors => StatusKehadiranKelas::Skorsing,
+                isset($valid['kehadiran'][$id]) => StatusKehadiranKelas::from($valid['kehadiran'][$id]),
+                default => $satu->status,
+            };
             $baris = $tersimpan->get($id) ?? new KehadiranKelas(['pertemuan_kelas_id' => $jurnal->getKey(), 'siswa_id' => $id, 'rombel_id' => $satu->rombel->getKey()]);
-            $asal = $baris->exists && $baris->status === $statusSiswa ? $baris->asal_status : AsalStatusKehadiran::Guru;
+            $asal = match (true) {
+                $diskors => AsalStatusKehadiran::Skorsing,
+                $baris->exists && $baris->status === $statusSiswa => $baris->asal_status,
+                default => AsalStatusKehadiran::Guru,
+            };
             $baru = ! $baris->exists;
             $baris->fill(['status' => $statusSiswa, 'asal_status' => $asal, 'penanda' => $satu->penanda])->save();
 
@@ -881,7 +899,7 @@ class JurnalMengajarService
             'status' => ['required', Rule::in([StatusPertemuan::Terlaksana->value, StatusPertemuan::TidakTerlaksana->value])],
             'materi' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, 'required', 'string', 'max:2000'],
             'kehadiran' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, 'array'],
-            'kehadiran.*' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, Rule::in(array_keys(StatusKehadiranKelas::pilihanGuru()))],
+            'kehadiran.*' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, Rule::in([...array_keys(StatusKehadiranKelas::pilihanGuru()), StatusKehadiranKelas::Skorsing->value])],
             'alasan' => ['exclude_unless:status,'.StatusPertemuan::TidakTerlaksana->value, 'required', Rule::enum(AlasanTidakTerlaksana::class)->except(AlasanTidakTerlaksana::PulangLebihAwal)],
             'keterangan_alasan' => ['exclude_unless:status,'.StatusPertemuan::TidakTerlaksana->value, 'nullable', 'required_if:alasan,'.AlasanTidakTerlaksana::Lainnya->value, 'string', 'max:500'],
         ], [

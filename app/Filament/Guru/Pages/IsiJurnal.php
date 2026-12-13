@@ -132,7 +132,7 @@ class IsiJurnal extends Page
      * label alasan yang ditetapkan penutupan (pulang lebih awal) dan tidak
      * bisa dipilih guru, sehingga tampil sebagai teks, bukan pilihan.
      *
-     * @var array{}|array{label: string, jam: string, pukul: string, terlaksanaMulai: string, fotoTersimpan: string|null, peserta: list<array{id: int, nama: string, penanda: string|null}>, asli: string|null, alasanSistem: string|null}
+     * @var array{}|array{label: string, jam: string, pukul: string, terlaksanaMulai: string, fotoTersimpan: string|null, peserta: list<array{id: int, nama: string, penanda: string|null, skorsing: bool}>, asli: string|null, alasanSistem: string|null}
      */
     #[Locked]
     public array $tampilan = [];
@@ -163,7 +163,7 @@ class IsiJurnal extends Page
         foreach (app(PertemuanGuru::class)->peserta($blok) as $satu) {
             $id = (int) $satu->siswa->getKey();
             $this->kehadiran[$id] = $satu->status->untukGuru()->value;
-            $peserta[] = ['id' => $id, 'nama' => (string) $satu->siswa->user->name, 'penanda' => $satu->penanda?->keterangan()];
+            $peserta[] = ['id' => $id, 'nama' => (string) $satu->siswa->user->name, 'penanda' => $satu->penanda?->keterangan(), 'skorsing' => $satu->status === StatusKehadiranKelas::Skorsing];
         }
 
         $this->tampilan = [
@@ -219,6 +219,12 @@ class IsiJurnal extends Page
             $siswa = app(PertemuanGuru::class)->pesertaDariKartu($kode, array_column($this->tampilan['peserta'] ?? [], 'id'));
         } catch (PelanggaranAturanPresensi $exception) {
             Notification::make()->title($exception->getMessage())->danger()->send();
+
+            return null;
+        }
+
+        if (($this->kehadiran[$siswa['id']] ?? null) === StatusKehadiranKelas::Skorsing->value) {
+            Notification::make()->title("{$siswa['nama']} sedang diskors, tidak ditandai hadir.")->warning()->send();
 
             return null;
         }
@@ -310,12 +316,13 @@ class IsiJurnal extends Page
     protected function getViewData(): array
     {
         $hadir = count(array_filter($this->kehadiran, fn (string $status): bool => $status === StatusKehadiranKelas::Hadir->value));
+        $skorsing = count(array_filter($this->kehadiran, fn (string $status): bool => $status === StatusKehadiranKelas::Skorsing->value));
 
         return [
             'pilihanStatus' => StatusKehadiranKelas::pilihanGuru(),
             'pilihanAlasan' => AlasanTidakTerlaksana::options(),
             'terlaksana' => $this->status === StatusPertemuan::Terlaksana->value,
-            'ringkasanAwal' => $hadir.' hadir · '.(count($this->kehadiran) - $hadir).' tidak',
+            'ringkasanAwal' => $hadir.' hadir · '.(count($this->kehadiran) - $hadir - $skorsing).' tidak'.($skorsing > 0 ? ' · '.$skorsing.' skorsing' : ''),
             'kembali' => HariIni::getUrl(),
             'kunciDraf' => $this->kunciDraf(),
         ];

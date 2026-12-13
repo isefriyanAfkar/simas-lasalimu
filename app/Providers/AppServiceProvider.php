@@ -11,6 +11,7 @@ use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
 use App\Domains\Attendance\Services\KecocokanHariPelajaranGerbang;
 use App\Domains\Attendance\Services\PelepasanKartuPresensi;
 use App\Domains\Attendance\Services\PoinOtomatisAktif;
+use App\Domains\Attendance\Services\SkorsingPresensi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Policies\ActivityPolicy;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
@@ -21,6 +22,7 @@ use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Services\UserService;
 use App\Domains\Kesiswaan\Listeners\HitungUlangPoinOtomatis;
 use App\Domains\Kesiswaan\Services\PoinOtomatisAktifDariPoin;
+use App\Domains\Kesiswaan\Services\SkorsingPresensiDariKesiswaan;
 use App\Domains\People\Services\KepalaSekolahDariPtk;
 use App\Domains\People\Services\PelepasanKartu;
 use App\Domains\People\Services\PembinaKesiswaanDariPtk;
@@ -51,6 +53,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(KecocokanHariSekolah::class, KecocokanHariPelajaranGerbang::class);
         $this->app->bind(PelepasanKartu::class, PelepasanKartuPresensi::class);
         $this->app->bind(PoinOtomatisAktif::class, PoinOtomatisAktifDariPoin::class);
+        $this->app->bind(SkorsingPresensi::class, SkorsingPresensiDariKesiswaan::class);
     }
 
     /**

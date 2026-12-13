@@ -87,7 +87,7 @@ class RekapKelasPageTest extends TestCase
             ->assertSet('dari', '2026-12-01')
             ->assertSet('sampai', '2026-12-08')
             ->assertViewHas('pilihanRombel', [$this->xa->id => 'X-A'])
-            ->assertViewHas('kolom', ['hadir' => 'Hadir', 'sakit' => 'Sakit', 'izin' => 'Izin', 'dispensasi' => 'Dispensasi', 'tidak_hadir' => 'Tidak hadir', 'alpa' => 'Alpa', 'bolos' => 'Bolos'])
+            ->assertViewHas('kolom', ['hadir' => 'Hadir', 'sakit' => 'Sakit', 'izin' => 'Izin', 'dispensasi' => 'Dispensasi', 'tidak_hadir' => 'Tidak hadir', 'alpa' => 'Alpa', 'bolos' => 'Bolos', 'skorsing' => 'Skorsing'])
             ->assertSeeText('Budi')
             ->assertSeeText('Pertemuan')
             ->assertViewHas('pertemuan', fn (?array $baris): bool => $baris !== null && array_column($baris, 'jam') === ['Jam ke-1–2', 'Jam ke-4'])

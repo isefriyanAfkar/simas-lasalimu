@@ -38,6 +38,21 @@ kali skrip atau tampilan Isi jurnal, atau kamera kios, diubah.
 | 6 | Pilih foto lewat **atau pilih dari galeri**, tunggu "Foto terpilih: &lt;nama berkas&gt;" | Pilihan kehadiran dan ringkasan tidak berubah sesudah unggahan selesai |
 | 7 | Isi materi, tekan **Simpan jurnal**, lalu buka lagi jurnalnya dari Hari ini | Status kehadiran yang disimpan sama dengan yang dipilih; ringkasan sesuai |
 
+## Siswa yang diskors
+
+Siapkan satu siswa rombel itu yang diskors BK pada tanggal jurnal (skorsing
+aktif, belum dibatalkan). Siswa itu tidak punya pilihan kehadiran: ia
+tampil sebagai teks "Skorsing" (bertanda `data-skorsing`), dan skrip
+`jurnalKehadiran` tidak menghitungnya hadir maupun tidak.
+
+| No | Langkah | Hasil yang diharapkan |
+|----|---------|-----------------------|
+| 45a | Buka halaman Isi jurnal blok itu | Siswa yang diskors tampil dengan teks "Skorsing" dan keterangan "Sedang diskors", tanpa kotak pilihan. Judul bagian "Kehadiran · N hadir · 0 tidak · 1 skorsing", N = peserta lain (siswa yang diskors tidak ikut dihitung di N maupun di "tidak") |
+| 45b | Ubah satu siswa lain menjadi **Tidak hadir**, lalu kembalikan ke **Hadir** | Ringkasan berubah "N−1 hadir · 1 tidak · 1 skorsing", lalu kembali "N hadir · 0 tidak · 1 skorsing"; bagian "skorsing" tidak berubah dan tidak ada request baru |
+| 45c | Arahkan kamera ke QR kartu siswa yang diskors (langkah 24 dulu) | Notifikasi "&lt;nama&gt; sedang diskors, tidak ditandai hadir."; tetap "Skorsing", ringkasan tidak berubah |
+| 45d | Isi materi dan foto, tekan **Simpan jurnal**, lalu buka lagi jurnalnya dari Hari ini | Jurnal tersimpan; siswa itu tetap tampil "Skorsing" tanpa kotak pilihan, dan ringkasan tetap tidak menghitungnya sebagai hadir atau tidak |
+| 45e | Di Rekap kehadiran kelas rombel itu, lihat kolom **Skorsing** | Siswa itu punya hitungan 1 di kolom Skorsing, bukan Alpa atau Bolos |
+
 ## Keadaan gagal
 
 | No | Langkah | Hasil yang diharapkan |

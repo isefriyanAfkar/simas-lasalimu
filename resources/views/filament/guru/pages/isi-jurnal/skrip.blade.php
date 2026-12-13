@@ -15,7 +15,10 @@
      * Ringkasan "N hadir · M tidak" dihitung dari pilihan di layar, bukan
      * dari server: setiap select bertanda data-kehadiran dihitung, yang
      * nilainya "hadir" masuk hadir, sisanya (sakit, izin, dispensasi, tidak
-     * hadir) masuk tidak. Dihitung saat komponen mulai (dari pilihan yang
+     * hadir) masuk tidak. Siswa yang diskors tidak punya select (tampil
+     * sebagai teks bertanda data-skorsing), jadi tidak masuk hadir maupun
+     * tidak; jumlahnya ditambahkan di belakang ("· K skorsing") hanya kalau
+     * ada. Dihitung saat komponen mulai (dari pilihan yang
      * dirender server, termasuk sesudah bagian ini muncul lagi), setiap
      * kali sebuah pilihan berubah (event change yang naik ke bagian ini),
      * dan saat jurnalGuru mengubah pilihan tanpa event change (draf
@@ -29,6 +32,7 @@
         return {
             hadir: 0,
             tidak: 0,
+            skorsing: 0,
 
             init() {
                 this.hitung();
@@ -39,10 +43,13 @@
 
                 this.hadir = pilihan.filter((satu) => satu.value === 'hadir').length;
                 this.tidak = pilihan.length - this.hadir;
+                this.skorsing = this.$root.querySelectorAll('[data-skorsing]').length;
             },
 
             get ringkasan() {
-                return `${this.hadir} hadir · ${this.tidak} tidak`;
+                const dasar = `${this.hadir} hadir · ${this.tidak} tidak`;
+
+                return this.skorsing > 0 ? `${dasar} · ${this.skorsing} skorsing` : dasar;
             },
         };
     };

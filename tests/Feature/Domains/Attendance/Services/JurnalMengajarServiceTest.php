@@ -309,10 +309,11 @@ class JurnalMengajarServiceTest extends TestCase
     public function test_urutan_kunci_tanpa_kunci_identitas_dan_tanpa_menulis_presensi_harian(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-07 11:30:00', 'Asia/Jakarta'));
-        $this->assertUrutanKunci(['semester', 'penugasan_mengajar', 'pertemuan_kelas'], fn () => $this->isi($this->hafida, 1));
-        $this->assertUrutanKunci(['semester', 'penugasan_mengajar', 'pertemuan_kelas', 'kehadiran_kelas'], fn () => $this->isi($this->darto, 1, denganFoto: false));
-        $this->assertUrutanKunci(['semester', 'kelompok_mapel_pilihan', 'pertemuan_kelas'], fn () => $this->isi($this->sari, 6));
-        $this->assertUrutanKunci(['semester', 'kelompok_mapel_pilihan', 'pertemuan_kelas', 'kehadiran_kelas'], fn () => $this->isi($this->sari, 6, denganFoto: false));
+        // skorsing_siswa dikunci bersama paling akhir (kontrak SkorsingPresensi, S2 skorsing); penulis skorsing tidak mengunci tabel presensi, jadi tidak ada siklus.
+        $this->assertUrutanKunci(['semester', 'penugasan_mengajar', 'pertemuan_kelas', 'skorsing_siswa'], fn () => $this->isi($this->hafida, 1));
+        $this->assertUrutanKunci(['semester', 'penugasan_mengajar', 'pertemuan_kelas', 'kehadiran_kelas', 'skorsing_siswa'], fn () => $this->isi($this->darto, 1, denganFoto: false));
+        $this->assertUrutanKunci(['semester', 'kelompok_mapel_pilihan', 'pertemuan_kelas', 'skorsing_siswa'], fn () => $this->isi($this->sari, 6));
+        $this->assertUrutanKunci(['semester', 'kelompok_mapel_pilihan', 'pertemuan_kelas', 'kehadiran_kelas', 'skorsing_siswa'], fn () => $this->isi($this->sari, 6, denganFoto: false));
     }
 
     public function test_rombel_dan_kelompok_yang_dipakai_jurnal_tidak_bisa_dihapus(): void

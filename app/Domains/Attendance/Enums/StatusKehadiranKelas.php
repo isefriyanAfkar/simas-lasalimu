@@ -6,7 +6,9 @@ namespace App\Domains\Attendance\Enums;
  * Kehadiran seorang siswa di satu pertemuan. Guru memilih hadir, sakit,
  * izin, dispensasi, atau tidak hadir (pilihanGuru); alpa dan bolos hanya
  * diberikan sistem saat penutupan harian, dari "tidak hadir". Tidak ada
- * status terlambat.
+ * status terlambat. Skorsing diberikan sistem kepada siswa yang sedang
+ * diskors (kontrak SkorsingPresensi), bukan pilihan guru: tidak masuk
+ * pilihanGuru, dan tidak dihitung hadir maupun tidak hadir.
  */
 enum StatusKehadiranKelas: string
 {
@@ -17,6 +19,7 @@ enum StatusKehadiranKelas: string
     case TidakHadir = 'tidak_hadir';
     case Alpa = 'alpa';
     case Bolos = 'bolos';
+    case Skorsing = 'skorsing';
 
     public function label(): string
     {
@@ -28,6 +31,7 @@ enum StatusKehadiranKelas: string
             self::TidakHadir => 'Tidak hadir',
             self::Alpa => 'Alpa',
             self::Bolos => 'Bolos',
+            self::Skorsing => 'Skorsing',
         };
     }
 

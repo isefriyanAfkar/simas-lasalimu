@@ -9,6 +9,7 @@ use App\Domains\Attendance\Enums\AlasanTidakTerlaksana;
 use App\Domains\Attendance\Enums\AsalStatusKehadiran;
 use App\Domains\Attendance\Enums\JenisPertemuan;
 use App\Domains\Attendance\Enums\KelompokPresensi;
+use App\Domains\Attendance\Enums\PenandaKehadiran;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
 use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Enums\StatusPresensi;
@@ -89,6 +90,7 @@ class PenutupanJurnalService
         private KesehatanServer $kesehatanServer,
         private JadwalPresensi $jadwalPresensi,
         private SinkronAlasanJurnalService $sinkronAlasan,
+        private SkorsingPresensi $skorsingPresensi,
     ) {}
 
     /**
@@ -165,7 +167,10 @@ class PenutupanJurnalService
      *   berakhir, menjadi alpa. Pada hari tanpa jadwal gerbang siswa
      *   (JadwalPresensi, misalnya Sabtu yang tetap belajar) tidak ada
      *   pemeriksaan bolos: tidak hadir menjadi alpa.
-     * Semuanya berasal dari penutupan (asal_status penutupan). Baris yang
+     * Semuanya berasal dari penutupan (asal_status penutupan). Kecuali siswa
+     * yang diskors pada tanggal itu (SkorsingPresensi, dibaca dengan kunci
+     * bersama): menjadi skorsing dengan asal skorsing, bukan alpa atau
+     * bolos, dan tidak dihitung di jumlah alpa dan bolos. Baris yang
      * diubah dikunci; jam selesai jurnalnya dibaca dengan kunci bersama,
      * supaya jurnal yang di-commit sesi lain sesudah snapshot transaksi ini
      * tetap terbaca. Dipanggil di dalam transaksi pemanggil. Siswa yang
@@ -195,10 +200,18 @@ class PenutupanJurnalService
         }
 
         $selesai = PertemuanKelas::query()->whereKey($baris->pluck('pertemuan_kelas_id')->unique()->all())->sharedLock()->pluck('selesai', 'id');
-        $gerbang = $this->presensiGerbang->statusSiswaPada($tanggal, $baris->pluck('siswa_id')->map(fn (mixed $id): int => (int) $id)->unique()->values()->all());
+        $siswaId = $baris->pluck('siswa_id')->map(fn (mixed $id): int => (int) $id)->unique()->values()->all();
+        $gerbang = $this->presensiGerbang->statusSiswaPada($tanggal, $siswaId);
+        $diskors = $this->skorsingPresensi->siswaDiskorsPada($tanggal, $siswaId);
         $adaGerbang = $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)->hariSekolah();
 
         foreach ($baris as $satu) {
+            if (in_array((int) $satu->siswa_id, $diskors, true)) {
+                $satu->update(['status' => StatusKehadiranKelas::Skorsing, 'asal_status' => AsalStatusKehadiran::Skorsing, 'penanda' => PenandaKehadiran::Skorsing]);
+
+                continue;
+            }
+
             $status = self::statusDariGerbang($gerbang[(int) $satu->siswa_id] ?? null, $adaGerbang, (string) $selesai[$satu->pertemuan_kelas_id]);
             $satu->update(['status' => $status, 'asal_status' => AsalStatusKehadiran::Penutupan]);
 
@@ -223,7 +236,9 @@ class PenutupanJurnalService
      * dihitung ulang dengan aturan penutupan (statusDariGerbang) memakai
      * catatan gerbang yang baru. Bolos tidak diubah menjadi sakit, izin,
      * atau dispensasi, karena siswa itu sempat masuk. Status yang dipilih
-     * guru tidak disentuh. Hanya selama semester jurnal itu belum berakhir
+     * guru tidak disentuh, begitu pula baris berstatus skorsing dan semua
+     * baris siswa yang diskors pada tanggal itu (tidak ada yang dihitung
+     * ulang). Hanya selama semester jurnal itu belum berakhir
      * menurut WaktuSekolah. Setiap baris yang berubah dicatat di log
      * aktivitas atas nama $pelaku. Mengembalikan jumlah baris yang berubah;
      * kalau lebih dari nol, KehadiranKelasBerubah dipancarkan untuk siswa itu
@@ -238,6 +253,10 @@ class PenutupanJurnalService
     public function sesuaikanDenganGerbang(User $pelaku, string $tanggal, int $siswaId): int
     {
         if (! PenutupanJurnal::query()->where('tanggal', $tanggal)->sharedLock()->exists()) {
+            return 0;
+        }
+
+        if ($this->skorsingPresensi->diskorsPada($siswaId, $tanggal)) {
             return 0;
         }
 
