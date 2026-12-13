@@ -41,6 +41,7 @@ class LaporanPresensiPageTest extends TestCase
         $this->petugas = Ptk::factory()->create()->user;
         $this->petugas->assignRole(Peran::PetugasPresensi->value);
         $this->tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
+        Semester::factory()->for($this->tahunAjaran)->create(['tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
         $rombel = Rombel::factory()->for($this->tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
         $budi = Siswa::factory()->for(User::factory()->state(['name' => 'Budi']))->create();
         PenempatanRombel::factory()->for($budi)->for($rombel)->create();

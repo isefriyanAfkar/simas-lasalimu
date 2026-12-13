@@ -4,6 +4,8 @@ namespace App\Domains\Academic\Services;
 
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Foundation\Services\WaktuSekolah;
+use Carbon\CarbonImmutable;
 
 /**
  * The one standard way to read the active school year and semester. Every
@@ -47,6 +49,34 @@ class PeriodeAkademik
     public function semesterAktif(): ?Semester
     {
         return Semester::query()->with('tahunAjaran')->where('status_aktif', true)->first();
+    }
+
+    /**
+     * Semester aktif yang berakhir dalam $batasHari hari atau kurang dari
+     * hari ini (termasuk yang sudah lewat tetapi masih aktif) dan belum punya
+     * semester sesudahnya (semester lain yang tanggal_mulai-nya lebih besar
+     * dari tanggal_selesai-nya), atau null. Dipakai peringatan dasbor
+     * supaya operator menambah semester berikutnya sebelum presensi gerbang
+     * berhenti.
+     */
+    public function semesterAktifSegeraBerakhir(int $batasHari = 14): ?Semester
+    {
+        $semester = $this->semesterAktif();
+
+        if ($semester === null) {
+            return null;
+        }
+
+        $selesai = $semester->tanggal_selesai->toDateString();
+        $batas = CarbonImmutable::parse(app(WaktuSekolah::class)->hariIni())->addDays($batasHari)->toDateString();
+
+        if ($selesai > $batas) {
+            return null;
+        }
+
+        $adaSesudahnya = Semester::query()->whereDate('tanggal_mulai', '>', $selesai)->exists();
+
+        return $adaSesudahnya ? null : $semester;
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Domains\Attendance\Services;
 
+use App\Domains\Academic\Models\Semester;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
@@ -20,6 +21,13 @@ use Tests\TestCase;
 class JadwalPresensiTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Semester::factory()->create(['tanggal_mulai' => '2026-07-01', 'tanggal_selesai' => '2027-06-30']);
+    }
 
     public function test_a_weekday_uses_the_weekly_times(): void
     {

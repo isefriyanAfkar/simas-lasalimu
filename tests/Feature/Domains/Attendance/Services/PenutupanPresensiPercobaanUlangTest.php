@@ -5,6 +5,7 @@ namespace Tests\Feature\Domains\Attendance\Services;
 use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Events\PresensiTercatat;
@@ -56,6 +57,7 @@ class PenutupanPresensiPercobaanUlangTest extends TestCase
         $pengaturan->mulai_berlaku = '2026-12-01';
         $pengaturan->save();
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
+        Semester::factory()->for($tahunAjaran)->create(['tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
         $this->xa = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
         $this->budi = Siswa::factory()->create();
         PenempatanRombel::factory()->for($this->budi)->for($this->xa)->create();

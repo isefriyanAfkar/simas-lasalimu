@@ -5,6 +5,7 @@ namespace Tests\Feature\Domains\Attendance\Services;
 use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
+use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Attendance\Enums\JenisKejadianPresensi;
 use App\Domains\Attendance\Enums\KelompokPresensi;
@@ -59,6 +60,7 @@ class PresensiManualKoreksiTest extends TestCase
         $this->petugas = Ptk::factory()->create()->user;
         $this->petugas->assignRole(Peran::PetugasPresensi->value);
         $tahunAjaran = TahunAjaran::factory()->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26', 'status_aktif' => true]);
+        Semester::factory()->for($tahunAjaran)->create(['tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
         $this->xa = Rombel::factory()->for($tahunAjaran)->create(['tingkat' => Tingkat::X, 'penanda' => 'A']);
         $this->budi = Siswa::factory()->for(User::factory()->state(['name' => 'Budi Santoso']))->create();
         PenempatanRombel::factory()->for($this->budi)->for($this->xa)->create();
@@ -216,6 +218,7 @@ class PresensiManualKoreksiTest extends TestCase
     public function test_presensi_manual_ditolak_kalau_tanggal_tidak_masuk_tahun_ajaran_mana_pun(): void
     {
         $this->tahunAjaranLamaDenganBudi();
+        PengecualianWaktuPresensi::factory()->create(['tanggal' => '2026-07-06', 'kelompok' => KelompokPresensi::Siswa]);
 
         $this->assertGalat('tanggal', 'Tanggal 2026-07-06 tidak termasuk tahun ajaran mana pun.', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-07-06', 'status' => 'sakit'])));
     }
@@ -260,6 +263,7 @@ class PresensiManualKoreksiTest extends TestCase
     public function test_siswa_lulus_tanpa_tanggal_keluar_diminta_melengkapi_tanggal_keluar(): void
     {
         $this->tahunAjaranLamaDenganBudi();
+        PengecualianWaktuPresensi::factory()->create(['tanggal' => '2026-07-09', 'kelompok' => KelompokPresensi::Siswa, 'mulai_masuk' => '06:00:00', 'batas_masuk' => '07:15:00', 'mulai_pulang' => '14:00:00', 'batas_pulang' => '17:00:00']);
         $this->budi->update(['status' => StatusSiswa::Lulus, 'tanggal_keluar' => null]);
 
         $this->assertGalat('orang_id', 'Budi Santoso berstatus Lulus tanpa tanggal keluar; isi tanggal keluar di data siswa dulu.', fn () => $this->service()->catatManual($this->petugas, $this->dataManual(['tanggal' => '2026-06-26', 'status' => 'sakit'])));
@@ -446,6 +450,7 @@ class PresensiManualKoreksiTest extends TestCase
         $pengaturan->mulai_berlaku = '2026-06-01';
         $pengaturan->save();
         $lama = TahunAjaran::factory()->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27', 'status_aktif' => false]);
+        Semester::factory()->for($lama)->create(['tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27']);
         $xb = Rombel::factory()->for($lama)->create(['tingkat' => Tingkat::X, 'penanda' => 'B']);
         PenempatanRombel::factory()->for($this->budi)->for($xb)->create();
 

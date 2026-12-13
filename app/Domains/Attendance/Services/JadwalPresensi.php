@@ -2,6 +2,7 @@
 
 namespace App\Domains\Attendance\Services;
 
+use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Models\PengecualianWaktuPresensi;
@@ -12,16 +13,21 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * The one way to read which attendance times hold for a group on a date.
- * In this order:
- * 1. a holiday for everyone or for that group (HariLibur, both ends of its
- *    range included): no attendance that day;
- * 2. a time exception for that date and group (PengecualianWaktuPresensi):
- *    its times, even on a day the week marks as no school day;
- * 3. the group's weekly times for that day of the week (WaktuPresensi) in
- *    the version in force on that date (versiMingguan), when it is a school
- *    day. So a past date keeps the weekly times that held on it.
- * Reads only; never locks.
+ * Satu-satunya cara membaca jam presensi yang berlaku bagi sebuah kelompok
+ * pada suatu tanggal. Urutannya:
+ * 1. hari libur untuk semua atau untuk kelompok itu (HariLibur, kedua ujung
+ *    rentang termasuk): tidak ada presensi hari itu;
+ * 2. pengecualian waktu pada tanggal dan kelompok itu
+ *    (PengecualianWaktuPresensi): jamnya berlaku, juga pada hari yang
+ *    menurut jadwal mingguan bukan hari sekolah dan juga di luar semester;
+ * 3. semester: tanggal yang tidak masuk rentang semester mana pun
+ *    (PeriodeAkademik::semesterPada), misalnya jeda antarsemester, bukan
+ *    hari sekolah;
+ * 4. jadwal mingguan kelompok itu untuk hari dalam pekan (WaktuPresensi)
+ *    pada versi yang berlaku di tanggal itu (versiMingguan), kalau hari itu
+ *    hari sekolah. Jadi tanggal lampau tetap memakai jam mingguan yang
+ *    berlaku saat itu.
+ * Hanya membaca; tidak pernah mengunci.
  */
 class JadwalPresensi
 {
@@ -108,9 +114,49 @@ class JadwalPresensi
     }
 
     /**
-     * @param  string  $tanggal  Y-m-d, a date on the school's clock
+     * Apakah $tanggal (Y-m-d) hari kerja tanpa semester: tidak masuk
+     * rentang semester mana pun, tetapi bagi salah satu kelompok sebenarnya
+     * hari sekolah (jadwal mingguan, bukan libur) sehingga presensi gerbang
+     * ditolak. Pengecualian waktu di tanggal itu membuatnya tetap hari
+     * sekolah, jadi bukan hari kerja tanpa semester.
+     */
+    public function hariKerjaTanpaSemester(string $tanggal): bool
+    {
+        if (app(PeriodeAkademik::class)->semesterPada($tanggal) !== null) {
+            return false;
+        }
+
+        foreach (KelompokPresensi::cases() as $kelompok) {
+            $jadwal = $this->susun($kelompok, $tanggal);
+
+            if ($jadwal->hariSekolah() && $jadwal->pengecualian === null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Jadwal sebuah kelompok pada $tanggal (Y-m-d, tanggal di jam sekolah),
+     * dengan urutan yang dijelaskan di docblock kelas.
      */
     public function untuk(KelompokPresensi $kelompok, string $tanggal): JadwalHarian
+    {
+        $jadwal = $this->susun($kelompok, $tanggal);
+
+        if ($jadwal->hariSekolah() && $jadwal->pengecualian === null && app(PeriodeAkademik::class)->semesterPada($tanggal) === null) {
+            return new JadwalHarian($tanggal, $kelompok, null);
+        }
+
+        return $jadwal;
+    }
+
+    /**
+     * Jadwal menurut libur, pengecualian waktu, dan jadwal mingguan saja,
+     * tanpa aturan semester.
+     */
+    private function susun(KelompokPresensi $kelompok, string $tanggal): JadwalHarian
     {
         $libur = HariLibur::query()
             ->whereDate('tanggal_mulai', '<=', $tanggal)

@@ -208,6 +208,10 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   yang berlaku untuk suatu tanggal lewat JadwalPresensi::untuk. Jangan
   menghitung jam presensi sendiri dari now() atau dari tabel
   waktu_presensi, hari_libur, atau pengecualian_waktu_presensi.
+  Tanggal di luar rentang semester mana pun (PeriodeAkademik::semesterPada)
+  bukan hari sekolah; JadwalPresensi::untuk memeriksanya sesudah hari libur
+  dan pengecualian waktu, sehingga pengecualian di jeda antarsemester tetap
+  berlaku.
 - Tabel yang kelak merujuk tahun_ajaran atau semester memakai restrictOnDelete,
   supaya tahun ajaran yang sudah dipakai tidak bisa terhapus.
 - Rombel siswa di tahun ajaran aktif dan anggota sebuah rombel tidak pernah

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Filament\Pages;
 
+use App\Domains\Academic\Models\Semester;
 use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\PoinOtomatisAktif;
 use App\Domains\Attendance\Services\WaktuPresensiService;
@@ -31,6 +32,7 @@ class PengaturanPresensiPageTest extends TestCase
         $this->seed(PeranDanIzinSeeder::class);
         Filament::setCurrentPanel('admin');
         app()->setLocale('id');
+        Semester::factory()->create(['tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
     }
 
     public function test_operator_opens_the_page_and_sees_the_week_of_each_group(): void
