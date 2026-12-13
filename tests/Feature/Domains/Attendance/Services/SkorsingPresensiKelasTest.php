@@ -156,6 +156,48 @@ class SkorsingPresensiKelasTest extends TestCase
         $this->assertSame(['Andi hadir guru', 'Budi izin guru', 'Citra hadir guru'], $this->kehadiranJam(1));
     }
 
+    /**
+     * Keputusan pengguna: baris Skorsing read-only yang dikirim form untuk
+     * siswa yang sudah tidak diskors diperlakukan seperti tidak dikirim
+     * (status awal dari penanda gerbang, bukan hadir pilihan guru), pada
+     * jurnal baru. Budi dan Citra sakit di gerbang; hanya kiriman Budi
+     * "skorsing"; Citra tidak dikirim; siswa lain tersimpan sesuai kiriman.
+     */
+    public function test_kiriman_skorsing_basi_pada_jurnal_baru_sama_dengan_tidak_dikirim(): void
+    {
+        $this->sakitDiGerbang($this->budi, $this->citra);
+
+        $this->isi($this->hafida, [$this->budi->id => 'skorsing', $this->andi->id => 'izin']);
+
+        $this->assertSame(
+            ['Andi izin guru', 'Budi sakit guru', 'Citra sakit guru'],
+            $this->kehadiranJam(1),
+        );
+    }
+
+    /**
+     * Sama, pada jurnal yang sudah ada: Budi tersimpan Skorsing (asal
+     * skorsing), skorsingnya dibatalkan, lalu form lama dikirim lagi dengan
+     * "skorsing" untuk Budi. Budi mengikuti penanda gerbang (sakit) persis
+     * seperti Citra yang tidak dikirim, bukan hadir pilihan guru.
+     */
+    public function test_kiriman_skorsing_basi_pada_jurnal_yang_ada_sama_dengan_tidak_dikirim(): void
+    {
+        $skorsing = $this->diskorsi($this->budi);
+        $this->isi($this->hafida);
+        $this->assertSame('Budi skorsing skorsing', $this->kehadiranJam(1)[1]);
+        $skorsing->update(['dibatalkan_pada' => now(), 'dibatalkan_oleh' => $this->operator->id, 'alasan_batal' => 'Salah catat']);
+        $this->sakitDiGerbang($this->budi, $this->citra);
+        KehadiranKelas::query()->where('siswa_id', $this->citra->id)->update(['status' => 'sakit', 'asal_status' => 'guru']);
+
+        $this->isi($this->hafida, [$this->budi->id => 'skorsing', $this->andi->id => 'izin']);
+
+        $this->assertSame(
+            ['Andi izin guru', 'Budi sakit guru', 'Citra sakit guru'],
+            $this->kehadiranJam(1),
+        );
+    }
+
     public function test_kiriman_skorsing_untuk_siswa_yang_diskors_diterima(): void
     {
         $this->diskorsi($this->andi);
@@ -278,6 +320,14 @@ class SkorsingPresensiKelasTest extends TestCase
         return array_map(fn (PesertaPertemuan $peserta): array => [
             $peserta->siswa->user->name, $peserta->status->value, $peserta->penanda?->value, $peserta->penanda?->keterangan(),
         ], app(PertemuanGuru::class)->peserta($this->blokContoh($this->hafida, 1)));
+    }
+
+    private function sakitDiGerbang(Siswa ...$siswa): void
+    {
+        foreach ($siswa as $satu) {
+            PresensiHarian::query()->where('siswa_id', $satu->id)->delete();
+            PresensiHarian::factory()->create(['siswa_id' => $satu->id, 'tanggal' => '2026-12-07', 'status' => StatusPresensi::Sakit, 'jam_masuk' => null, 'menit_terlambat' => null]);
+        }
     }
 
     private function diskorsi(Siswa $siswa): SkorsingSiswa
