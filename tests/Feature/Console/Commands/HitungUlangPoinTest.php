@@ -9,6 +9,7 @@ use App\Domains\Attendance\Enums\SumberPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\PresensiGerbang;
 use App\Domains\Attendance\Services\RekapPresensiKelas;
+use App\Domains\Attendance\Services\SkorsingPresensi;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
@@ -298,7 +299,7 @@ class HitungUlangPoinTest extends TestCase
         {
             public function __construct(private int $idGagal)
             {
-                parent::__construct(app(PresensiGerbang::class), app(RekapPresensiKelas::class), app(RombelSiswa::class), app(PeriodeAkademik::class), app(PoinService::class), app(WaktuSekolah::class));
+                parent::__construct(app(PresensiGerbang::class), app(RekapPresensiKelas::class), app(RombelSiswa::class), app(PeriodeAkademik::class), app(PoinService::class), app(WaktuSekolah::class), app(SkorsingPresensi::class));
             }
 
             public function hitungUlang(int $siswaId, string $tanggal, ?string $mulaiBerlaku = null): int

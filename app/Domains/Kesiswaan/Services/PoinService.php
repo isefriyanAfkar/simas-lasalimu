@@ -82,6 +82,13 @@ class PoinService
      */
     public const string ALASAN_DI_LUAR_MASA_BERLAKU = 'di luar masa berlaku poin otomatis';
 
+    /**
+     * Alasan batal catatan otomatis pada tanggal ketika siswa diskors
+     * (SkorsingPresensi::diskorsPada): hari skorsing tidak menghasilkan
+     * poin otomatis.
+     */
+    public const string ALASAN_SKORSING = 'hari skorsing';
+
     public function __construct(
         private PilihanAturanPoin $pilihanAturanPoin,
         private PeriodeAkademik $periodeAkademik,

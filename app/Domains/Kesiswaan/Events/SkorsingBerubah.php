@@ -9,7 +9,8 @@ use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
  * tanggalnya (Y-m-d, kedua ujung termasuk). Dipancarkan oleh
  * SkorsingService di dalam transaksi, tetapi baru sampai ke pendengar
  * setelah transaksi itu commit; kalau di-rollback, event dibuang. Tidak
- * memuat catatan atau alasan. Belum ada pendengarnya.
+ * memuat catatan atau alasan. Didengar sinkron oleh
+ * HitungUlangPoinOtomatis::saatSkorsingBerubah (poin otomatis).
  */
 class SkorsingBerubah implements ShouldDispatchAfterCommit
 {

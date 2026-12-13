@@ -2,11 +2,14 @@
 
 namespace Tests\Feature\Domains\Kesiswaan;
 
+use App\Domains\Academic\Enums\LayananMapel;
+use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Attendance\Enums\JenisKejadianPresensi;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Events\KehadiranKelasBerubah;
 use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Models\KartuPresensi;
+use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\BlokPertemuan;
@@ -19,6 +22,7 @@ use App\Domains\Attendance\Services\PresensiGerbang;
 use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Kesiswaan\Enums\PemicuPoin;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
@@ -27,9 +31,11 @@ use App\Domains\Kesiswaan\Listeners\HitungUlangPoinOtomatis;
 use App\Domains\Kesiswaan\Models\AturanPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\Kesiswaan\Models\RingkasanPoin;
+use App\Domains\Kesiswaan\Models\SkorsingSiswa;
 use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Domains\Kesiswaan\Services\PoinOtomatisService;
 use App\Domains\Kesiswaan\Services\PoinService;
+use App\Domains\Kesiswaan\Services\SkorsingService;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
@@ -219,7 +225,7 @@ class PoinOtomatisLintasModulTest extends TestCase
         Log::spy();
         $gerbang = Mockery::mock(PresensiGerbang::class);
         $gerbang->shouldReceive('siswaDanTanggal')->once()->with(77)->andThrow(new RuntimeException('rahasia: nama siswa'));
-        $pendengar = new HitungUlangPoinOtomatis(app(PoinOtomatisService::class), $gerbang);
+        $pendengar = new HitungUlangPoinOtomatis(app(PoinOtomatisService::class), $gerbang, app(WaktuSekolah::class));
 
         $pendengar->saatPresensiTercatat(new PresensiTercatat(77, JenisKejadianPresensi::Manual));
 
@@ -243,6 +249,120 @@ class PoinOtomatisLintasModulTest extends TestCase
         app(PresensiGerbangService::class)->catatManual($petugas, ['kelompok' => 'siswa', 'orang_id' => $this->andi->id, 'tanggal' => '2026-12-07', 'status' => 'hadir', 'jam_masuk' => '07:00', 'keterangan' => null]);
 
         $this->assertSame([[$this->andi->id, '2026-12-07']], $hitungan->panggilan);
+    }
+
+    public function test_skorsing_mundur_membatalkan_poin_alpa_dengan_alasan_hari_skorsing_dan_batal_mengembalikannya(): void
+    {
+        $this->tutupPresensi('2026-12-07 18:00:00');
+        $this->assertSame(5, $this->aktif($this->andi, PemicuPoin::Alpa)->poin);
+        $this->assertSame(5, $this->ringkasan($this->andi)->total_pelanggaran);
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 09:00:00', 'Asia/Jakarta'));
+
+        $skorsing = $this->catatSkorsing($this->andi, '2026-12-07', '2026-12-07');
+
+        $this->assertNull($this->aktif($this->andi, PemicuPoin::Alpa));
+        $this->assertSame('hari skorsing', CatatanPoin::query()->where('siswa_id', $this->andi->id)->sole()->alasan_batal);
+        $this->assertSame(0, $this->ringkasan($this->andi)->total_pelanggaran);
+
+        app(SkorsingService::class)->batal($this->bk(), $skorsing, 'Salah catat');
+
+        $this->assertSame(5, $this->aktif($this->andi, PemicuPoin::Alpa)->poin);
+        $this->assertSame(5, $this->ringkasan($this->andi)->total_pelanggaran);
+    }
+
+    public function test_tap_kios_hadir_di_hari_skorsing_lalu_batal_tidak_menghasilkan_poin_bolos(): void
+    {
+        $perangkat = User::factory()->create();
+        $perangkat->assignRole(Peran::PerangkatPresensi->value);
+        KartuPresensi::factory()->create(['kode' => '0012345678', 'siswa_id' => $this->andi->id]);
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 06:50:00', 'Asia/Jakarta'));
+        $skorsing = $this->catatSkorsing($this->andi, '2026-12-07', '2026-12-07');
+        $this->assertTrue(app(PresensiGerbangService::class)->pindai($perangkat, '0012345678')->diterima);
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 08:20:00', 'Asia/Jakarta'));
+        $this->isi($this->hafida, 1, [$this->andi->id => 'tidak_hadir', $this->budi->id => 'hadir', $this->citra->id => 'hadir']);
+        $this->tutupPresensi('2026-12-07 18:00:00');
+        $this->tutupJurnal('2026-12-08 00:10:00');
+        $this->assertSame(['skorsing'], $this->statusKelas($this->andi));
+        $this->assertSame(0, CatatanPoin::query()->where('siswa_id', $this->andi->id)->count());
+        $this->travelTo(CarbonImmutable::parse('2026-12-08 09:00:00', 'Asia/Jakarta'));
+
+        app(SkorsingService::class)->batal($this->bk(), $skorsing, 'Salah catat');
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $this->assertNull($this->aktif($this->andi, PemicuPoin::Bolos));
+        $this->assertSame(0, CatatanPoin::query()->where('siswa_id', $this->andi->id)->count());
+    }
+
+    public function test_batal_lalu_catat_ulang_lebih_pendek_mengembalikan_poin_hari_yang_tidak_lagi_diskors(): void
+    {
+        $this->tutupPresensi('2026-12-12 08:00:00');
+        $this->assertSame(25, $this->ringkasan($this->andi)->total_pelanggaran);
+        $panjang = $this->catatSkorsing($this->andi, '2026-12-07', '2026-12-11');
+        $this->assertSame([], $this->tanggalPoinAlpa($this->andi));
+        $this->assertSame(0, $this->ringkasan($this->andi)->total_pelanggaran);
+        $this->assertSame(['hari skorsing'], CatatanPoin::query()->where('siswa_id', $this->andi->id)->pluck('alasan_batal')->unique()->values()->all());
+
+        app(SkorsingService::class)->batal($this->bk(), $panjang, 'Terlalu panjang');
+        $this->assertSame(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'], $this->tanggalPoinAlpa($this->andi));
+
+        $this->catatSkorsing($this->andi, '2026-12-07', '2026-12-09');
+
+        $this->assertSame(['2026-12-10', '2026-12-11'], $this->tanggalPoinAlpa($this->andi));
+        $this->assertSame(10, $this->ringkasan($this->andi)->total_pelanggaran);
+    }
+
+    public function test_skorsing_untuk_tanggal_depan_lalu_hari_itu_tiba_dan_perintah_harian_tidak_menghasilkan_poin(): void
+    {
+        $perangkat = User::factory()->create();
+        $perangkat->assignRole(Peran::PerangkatPresensi->value);
+        KartuPresensi::factory()->create(['kode' => '0012345678', 'siswa_id' => $this->andi->id]);
+        $this->catatSkorsing($this->andi, '2026-12-14', '2026-12-14');
+        $this->travelTo(CarbonImmutable::parse('2026-12-14 07:27:00', 'Asia/Jakarta'));
+        $this->assertTrue(app(PresensiGerbangService::class)->pindai($perangkat, '0012345678')->diterima);
+        $this->travelTo(CarbonImmutable::parse('2026-12-14 08:20:00', 'Asia/Jakarta'));
+        $this->isi($this->hafida, 1, [$this->andi->id => 'tidak_hadir', $this->budi->id => 'hadir', $this->citra->id => 'hadir'], '2026-12-14');
+        $this->tutupPresensi('2026-12-14 18:00:00');
+        $this->tutupJurnal('2026-12-15 00:10:00');
+        $this->travelTo(CarbonImmutable::parse('2026-12-15 01:30:00', 'Asia/Jakarta'));
+
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-12-14', '--sampai' => '2026-12-14'])->assertSuccessful();
+
+        $this->assertSame(0, CatatanPoin::query()->where('siswa_id', $this->andi->id)->whereDate('tanggal', '2026-12-14')->whereNull('dibatalkan_pada')->count());
+        $this->assertSame(['skorsing'], $this->statusKelas($this->andi));
+        $this->assertSame(1, CatatanPoin::query()->where('siswa_id', $this->budi->id)->whereDate('tanggal', '2026-12-14')->whereNull('dibatalkan_pada')->count());
+    }
+
+    private function bk(): User
+    {
+        MataPelajaran::query()->where('kode', 'BK')->update(['layanan' => LayananMapel::Bk->value]);
+
+        return $this->sari->user;
+    }
+
+    private function catatSkorsing(Siswa $siswa, string $mulai, string $selesai): SkorsingSiswa
+    {
+        return app(SkorsingService::class)->catat($this->bk(), ['siswa_id' => $siswa->id, 'tanggal_mulai' => $mulai, 'tanggal_selesai' => $selesai]);
+    }
+
+    /**
+     * Status kehadiran kelas siswa di semua pertemuan, urut tanggal.
+     *
+     * @return list<string>
+     */
+    private function statusKelas(Siswa $siswa): array
+    {
+        return KehadiranKelas::query()->where('siswa_id', $siswa->id)->orderBy('id')->get()->map(fn (KehadiranKelas $baris): string => $baris->status->value)->all();
+    }
+
+    /**
+     * Tanggal catatan poin alpa aktif siswa itu, urut.
+     *
+     * @return list<string>
+     */
+    private function tanggalPoinAlpa(Siswa $siswa): array
+    {
+        return CatatanPoin::query()->where('siswa_id', $siswa->id)->where('pemicu', PemicuPoin::Alpa->value)->whereNull('dibatalkan_pada')->orderBy('tanggal')->get()
+            ->map(fn (CatatanPoin $catatan): string => $catatan->tanggal->toDateString())->all();
     }
 
     private function tutupPresensi(string $waktu): void

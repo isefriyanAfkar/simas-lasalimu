@@ -20,6 +20,7 @@ use App\Domains\Foundation\Services\KecocokanHariSekolah;
 use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Services\UserService;
+use App\Domains\Kesiswaan\Events\SkorsingBerubah;
 use App\Domains\Kesiswaan\Listeners\HitungUlangPoinOtomatis;
 use App\Domains\Kesiswaan\Services\PoinOtomatisAktifDariPoin;
 use App\Domains\Kesiswaan\Services\SkorsingPresensiDariKesiswaan;
@@ -83,6 +84,7 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(PresensiTercatat::class, [HitungUlangPoinOtomatis::class, 'saatPresensiTercatat']);
         Event::listen(KehadiranKelasBerubah::class, [HitungUlangPoinOtomatis::class, 'saatKehadiranKelasBerubah']);
         Event::listen(PresensiDihapus::class, [HitungUlangPoinOtomatis::class, 'saatPresensiDihapus']);
+        Event::listen(SkorsingBerubah::class, [HitungUlangPoinOtomatis::class, 'saatSkorsingBerubah']);
     }
 
     /**

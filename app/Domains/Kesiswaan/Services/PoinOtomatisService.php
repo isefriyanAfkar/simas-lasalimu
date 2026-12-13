@@ -8,6 +8,7 @@ use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Services\PresensiGerbang;
 use App\Domains\Attendance\Services\RekapPresensiKelas;
+use App\Domains\Attendance\Services\SkorsingPresensi;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Kesiswaan\Enums\PemicuPoin;
@@ -64,6 +65,7 @@ class PoinOtomatisService
         private PeriodeAkademik $periodeAkademik,
         private PoinService $poinService,
         private WaktuSekolah $waktuSekolah,
+        private SkorsingPresensi $skorsingPresensi,
     ) {}
 
     /**
@@ -72,8 +74,16 @@ class PoinOtomatisService
      * ringkasan) kalau tidak ada pemicu dan tidak ada catatan otomatis
      * aktif. Presensi dibaca ulang setelah kunci ringkasan diperoleh, jadi
      * dua hitung ulang bersamaan untuk siswa yang sama berurutan dan yang
-     * terakhir selalu memakai presensi terkini. Putaran 3: hari berstatus
-     * Skorsing tidak menghasilkan poin otomatis.
+     * terakhir selalu memakai presensi terkini.
+     *
+     * Hari skorsing: pada tanggal siswa diskors (dibaca lewat kontrak
+     * SkorsingPresensi::diskorsPada, bukan dari tabelnya) tidak ada pemicu
+     * sama sekali (alpa, terlambat termasuk dari tap kios, dan bolos), dan
+     * catatan otomatis aktif hari itu dibatalkan dengan
+     * PoinService::ALASAN_SKORSING. Masa berlaku diperiksa lebih dulu: di
+     * luar masa berlaku tetap alasan masa berlaku. Skorsing dibaca ulang
+     * di dalam transaksi, di bawah kunci ringkasan yang sama dengan
+     * penulis skorsing.
      *
      * Masa berlaku: pada tanggal sebelum poin_mulai_berlaku, atau selama
      * pengaturan itu kosong, tidak ada pemicu yang berlaku. Tanpa catatan
@@ -99,17 +109,38 @@ class PoinOtomatisService
         }
 
         $berlaku = $this->berlakuPada($tanggal, $mulaiBerlaku ?? $this->mulaiBerlaku());
-        $alasanBatal = $berlaku ? PoinService::ALASAN_KOREKSI_PRESENSI : PoinService::ALASAN_DI_LUAR_MASA_BERLAKU;
+        ['pemicu' => $pemicuAwal] = $this->keputusan($siswaId, $tanggal, $semester, $berlaku, false);
 
-        if (($berlaku ? $this->pemicuYangBerlaku($siswaId, $tanggal, $semester) : []) === [] && ! $this->poinService->adaCatatanOtomatisAktif($siswaId, $tanggal)) {
+        if ($pemicuAwal === [] && ! $this->poinService->adaCatatanOtomatisAktif($siswaId, $tanggal)) {
             return 0;
         }
 
-        return DB::transaction(function () use ($siswaId, $tanggal, $semester, $berlaku, $alasanBatal): int {
+        return DB::transaction(function () use ($siswaId, $tanggal, $semester, $berlaku): int {
             $this->poinService->kunciRingkasan($siswaId, (int) $semester->tahun_ajaran_id);
+            ['pemicu' => $pemicu, 'alasan' => $alasanBatal] = $this->keputusan($siswaId, $tanggal, $semester, $berlaku, true);
 
-            return $this->poinService->sinkronOtomatis($siswaId, $tanggal, $semester, $berlaku ? $this->pemicuYangBerlaku($siswaId, $tanggal, $semester, true) : [], $alasanBatal);
+            return $this->poinService->sinkronOtomatis($siswaId, $tanggal, $semester, $pemicu, $alasanBatal);
         });
+    }
+
+    /**
+     * Pemicu yang seharusnya ada dan alasan batal bagi catatan yang tidak
+     * lagi benar: di luar masa berlaku dan hari skorsing tanpa pemicu,
+     * selebihnya dari presensi.
+     *
+     * @return array{pemicu: array<string, array{rombel_id: int|null, jumlah_blok: int|null, batas_poin: int|null}>, alasan: string}
+     */
+    private function keputusan(int $siswaId, string $tanggal, Semester $semester, bool $berlaku, bool $peringatkan): array
+    {
+        if (! $berlaku) {
+            return ['pemicu' => [], 'alasan' => PoinService::ALASAN_DI_LUAR_MASA_BERLAKU];
+        }
+
+        if ($this->skorsingPresensi->diskorsPada($siswaId, $tanggal)) {
+            return ['pemicu' => [], 'alasan' => PoinService::ALASAN_SKORSING];
+        }
+
+        return ['pemicu' => $this->pemicuYangBerlaku($siswaId, $tanggal, $semester, $peringatkan), 'alasan' => PoinService::ALASAN_KOREKSI_PRESENSI];
     }
 
     /**
