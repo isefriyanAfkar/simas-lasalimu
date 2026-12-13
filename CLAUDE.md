@@ -270,7 +270,11 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   siswa berikutnya; yang terlewat diperbaiki perintah simas:hitung-ulang-poin
   (harian pukul 01:30, bawaan 7 hari sampai kemarin; siswa yang dihitung
   dibaca lewat PoinOtomatisService::siswaYangPerluDihitung, tanpa query
-  tabel sendiri).
+  tabel sendiri). Pada hari skorsing (dibaca lewat kontrak
+  SkorsingPresensi) hitungUlang tidak membuat pemicu apa pun dan
+  membatalkan catatan otomatis aktif dengan PoinService::ALASAN_SKORSING,
+  dan pendengar yang sama menangani event Kesiswaan SkorsingBerubah dengan
+  menghitung ulang setiap tanggal rentangnya sampai hari ini.
   PoinService::batal tetap menolak catatan otomatis. Poin dan kerahasiaan
   disalin ke setiap catatan. Log aktivitas
   untuk catatan rahasia hanya memuat fakta adanya catatan rahasia, siswa,
@@ -331,6 +335,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   rahasia (dibaca lewat PoinSiswa menurut penonton); dasar, catatan, dan
   alasan batal hanya untuk BK dan kepala sekolah, operator tidak melihat
   apa pun, dan log aktivitas hanya memuat id, siswa, dan rentang.
+  Transaksi catat dan batal diulang otomatis saat deadlock
+  (DB::transaction dengan attempts 3); log dan event tidak ganda karena
+  ikut di-rollback atau baru terpancar sesudah commit.
 - Jam pelajaran pada suatu tanggal (jam ke berapa berlangsung pukul
   berapa, dan apakah hari itu ada pelajaran) tidak pernah di-query sendiri
   dari pola_jam, slot_pola_jam, pola_jam_mingguan, periode_khusus, atau

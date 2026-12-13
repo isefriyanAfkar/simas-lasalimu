@@ -49,12 +49,23 @@ use Illuminate\Validation\ValidationException;
  * skorsing, siswa, dan rentang tanggal. Catatan dan alasan batal adalah
  * teks bebas BK dan tidak masuk log. Event SkorsingBerubah terpancar
  * setelah commit.
+ *
+ * Percobaan ulang: transaksi catat dan batal dijalankan dengan attempts 3,
+ * jadi yang digagalkan deadlock (1213), lock wait timeout (1205), atau 1020
+ * diulang dari awal (hanya bila Service ini dipanggil tanpa transaksi
+ * luar; di dalam transaksi luar Laravel melempar DeadlockException ke
+ * transaksi terluar). Aman diulang: semua pembacaan dan kunci ada di dalam
+ * closure, log aktivitas ikut di-rollback, dan event ShouldDispatchAfterCommit
+ * milik percobaan yang gagal dibuang, jadi tiap efek hanya terjadi sekali
+ * pada percobaan yang commit.
  */
 class SkorsingService
 {
     public const string LOG_NAME = PoinService::LOG_NAME;
 
     public const int BATAS_ALASAN_BATAL = 500;
+
+    private const int ATTEMPTS = 3;
 
     public function __construct(
         private PoinService $poinService,
@@ -140,7 +151,7 @@ class SkorsingService
             event(new SkorsingBerubah($siswa->getKey(), $mulai, $selesai));
 
             return $skorsing;
-        });
+        }, self::ATTEMPTS);
     }
 
     /**
@@ -201,7 +212,7 @@ class SkorsingService
             event(new SkorsingBerubah($terkini->siswa_id, $terkini->tanggal_mulai->toDateString(), $terkini->tanggal_selesai->toDateString()));
 
             return $terkini;
-        });
+        }, self::ATTEMPTS);
     }
 
     /**
