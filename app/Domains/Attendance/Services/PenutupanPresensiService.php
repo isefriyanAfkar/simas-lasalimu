@@ -10,6 +10,7 @@ use App\Domains\Attendance\Enums\JenisKejadianPresensi;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Enums\SumberPresensi;
+use App\Domains\Attendance\Events\PresensiDihapus;
 use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
@@ -182,6 +183,11 @@ class PenutupanPresensiService
             ->exists();
     }
 
+    /**
+     * Menghapus alpa otomatis hari itu yang tidak ditunjuk scan. Kalau ada
+     * baris siswa yang terhapus, PresensiDihapus dipancarkan sesudah commit;
+     * untuk kelompok PTK tidak dipancarkan.
+     */
     private function hapusAlpaOtomatis(Model $penyebab, PenutupanPresensi $hari): void
     {
         $tanggal = $hari->tanggal->toDateString();
@@ -190,7 +196,7 @@ class PenutupanPresensiService
             ->where('kelompok', $hari->kelompok->value)
             ->where('status', StatusPresensi::Alpa->value)
             ->where('sumber', SumberPresensi::Otomatis->value)
-            ->select('id')
+            ->select('id', 'siswa_id')
             ->selectRaw('exists (select 1 from scan_presensi where scan_presensi.presensi_harian_id = presensi_harian.id) as dipindai')
             ->orderBy('id')
             ->lockForUpdate()
@@ -201,8 +207,21 @@ class PenutupanPresensiService
             ->values()
             ->all();
 
+        $siswaId = $hari->kelompok === KelompokPresensi::Siswa
+            ? $alpa->filter(fn (object $baris): bool => ! (bool) $baris->dipindai)
+                ->map(fn (object $baris): int => (int) $baris->siswa_id)
+                ->unique()
+                ->sort()
+                ->values()
+                ->all()
+            : [];
+
         PresensiHarian::query()->whereKey($ids)->delete();
         $hari->update(['hari_sekolah' => false, 'jumlah_alpa' => $alpa->count() - count($ids)]);
+
+        if ($siswaId !== []) {
+            PresensiDihapus::dispatch($tanggal, $siswaId);
+        }
 
         if ($ids !== []) {
             activity('presensi')

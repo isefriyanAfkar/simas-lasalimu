@@ -11,6 +11,7 @@ use App\Domains\Attendance\Enums\AsalStatusKehadiran;
 use App\Domains\Attendance\Enums\JenisPertemuan;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
 use App\Domains\Attendance\Enums\StatusPertemuan;
+use App\Domains\Attendance\Events\KehadiranKelasBerubah;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PenggantianGuru;
 use App\Domains\Attendance\Models\PertemuanKelas;
@@ -727,19 +728,28 @@ class JurnalMengajarService
 
         if (! $terlaksana) {
             KehadiranKelas::query()->whereKey($kehadiran->modelKeys())->delete();
+            $this->umumkanKehadiranBerubah($blok->tanggal, $kehadiran->pluck('siswa_id')->all());
 
             return [$jurnal, $fotoLama];
         }
 
         $tersimpan = $kehadiran->keyBy('siswa_id');
+        $siswaBerubah = [];
 
         foreach ($peserta as $satu) {
             $id = (int) $satu->siswa->getKey();
             $statusSiswa = isset($valid['kehadiran'][$id]) ? StatusKehadiranKelas::from($valid['kehadiran'][$id]) : $satu->status;
             $baris = $tersimpan->get($id) ?? new KehadiranKelas(['pertemuan_kelas_id' => $jurnal->getKey(), 'siswa_id' => $id, 'rombel_id' => $satu->rombel->getKey()]);
             $asal = $baris->exists && $baris->status === $statusSiswa ? $baris->asal_status : AsalStatusKehadiran::Guru;
+            $baru = ! $baris->exists;
             $baris->fill(['status' => $statusSiswa, 'asal_status' => $asal, 'penanda' => $satu->penanda])->save();
+
+            if ($baru || $baris->wasChanged('status')) {
+                $siswaBerubah[] = $id;
+            }
         }
+
+        $this->umumkanKehadiranBerubah($blok->tanggal, $siswaBerubah);
 
         if ($tanggalLewat && $this->penutupanJurnal->sudahDitutup($blok->tanggal)) {
             $this->penutupanJurnal->tetapkanAlpaBolos($blok->tanggal, [(int) $jurnal->getKey()]);
@@ -750,6 +760,26 @@ class JurnalMengajarService
         }
 
         return [$jurnal, $fotoLama];
+    }
+
+    /**
+     * Memancarkan KehadiranKelasBerubah (sesudah commit) untuk siswa yang
+     * baris kehadirannya dibuat, diubah statusnya, atau dihapus; tidak
+     * memancarkan apa pun kalau tidak ada. Penetapan alpa dan bolos
+     * (tetapkanAlpaBolos) memancarkan eventnya sendiri.
+     *
+     * @param  list<int|string>  $siswaId
+     */
+    private function umumkanKehadiranBerubah(string $tanggal, array $siswaId): void
+    {
+        if ($siswaId === []) {
+            return;
+        }
+
+        $unik = array_values(array_unique(array_map(intval(...), $siswaId)));
+        sort($unik);
+
+        KehadiranKelasBerubah::dispatch($tanggal, $unik);
     }
 
     /**

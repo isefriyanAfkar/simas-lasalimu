@@ -12,6 +12,7 @@ use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
 use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Events\KehadiranKelasBerubah;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PenutupanJurnal;
 use App\Domains\Attendance\Models\PertemuanKelas;
@@ -167,7 +168,9 @@ class PenutupanJurnalService
      * Semuanya berasal dari penutupan (asal_status penutupan). Baris yang
      * diubah dikunci; jam selesai jurnalnya dibaca dengan kunci bersama,
      * supaya jurnal yang di-commit sesi lain sesudah snapshot transaksi ini
-     * tetap terbaca. Dipanggil di dalam transaksi pemanggil.
+     * tetap terbaca. Dipanggil di dalam transaksi pemanggil. Siswa yang
+     * barisnya diubah dipancarkan sekali lewat KehadiranKelasBerubah
+     * (sesudah commit).
      *
      * @param  list<int>  $pertemuanId
      * @return array{alpa: int, bolos: int}
@@ -204,6 +207,9 @@ class PenutupanJurnalService
             }
         }
 
+        $siswaId = $baris->pluck('siswa_id')->map(fn (mixed $id): int => (int) $id)->unique()->sort()->values()->all();
+        KehadiranKelasBerubah::dispatch($tanggal, $siswaId);
+
         return $jumlah;
     }
 
@@ -219,7 +225,9 @@ class PenutupanJurnalService
      * atau dispensasi, karena siswa itu sempat masuk. Status yang dipilih
      * guru tidak disentuh. Hanya selama semester jurnal itu belum berakhir
      * menurut WaktuSekolah. Setiap baris yang berubah dicatat di log
-     * aktivitas atas nama $pelaku. Mengembalikan jumlah baris yang berubah.
+     * aktivitas atas nama $pelaku. Mengembalikan jumlah baris yang berubah;
+     * kalau lebih dari nol, KehadiranKelasBerubah dipancarkan untuk siswa itu
+     * (sesudah commit).
      *
      * Baris penutupan tanggal itu dibaca dengan kunci bersama: penutupan
      * yang sedang berjalan ditunggu sampai selesai, sehingga alpa yang baru
@@ -273,6 +281,10 @@ class PenutupanJurnalService
                 ->withChanges(['attributes' => ['status' => $baru->value], 'old' => ['status' => $lama->value]])
                 ->withProperties(['siswa' => $satu->siswa->user->name, 'tanggal' => $tanggal, 'pertemuan' => $satu->pertemuan->label().' · '.$satu->pertemuan->jam()])
                 ->log(AksiPresensi::KehadiranKelasDisesuaikan->label());
+        }
+
+        if ($berubah > 0) {
+            KehadiranKelasBerubah::dispatch($tanggal, [$siswaId]);
         }
 
         return $berubah;
