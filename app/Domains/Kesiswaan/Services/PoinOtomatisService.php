@@ -9,6 +9,7 @@ use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Services\PresensiGerbang;
 use App\Domains\Attendance\Services\RekapPresensiKelas;
 use App\Domains\Foundation\Services\WaktuSekolah;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Kesiswaan\Enums\PemicuPoin;
 use App\Domains\People\Models\Siswa;
 use Illuminate\Support\Facades\DB;
@@ -42,6 +43,12 @@ use Illuminate\Support\Facades\Log;
  * catatan adalah rombel saat kejadian yang tersimpan di catatan sumbernya,
  * bukan rombel siswa sekarang. Tanggal sesudah hari ini dan tanggal di luar
  * semester mana pun tidak diproses.
+ *
+ * Poin otomatis hanya berlaku mulai PengaturanPresensi::poin_mulai_berlaku;
+ * selama pengaturan itu kosong tidak ada poin otomatis sama sekali, jadi
+ * pemasangan tidak menghasilkan poin mendadak. Catatan aktif pada tanggal
+ * di luar masa berlaku dibatalkan dengan alasan "di luar masa berlaku poin
+ * otomatis" (bukan "koreksi presensi").
  */
 class PoinOtomatisService
 {
@@ -67,6 +74,11 @@ class PoinOtomatisService
      * dua hitung ulang bersamaan untuk siswa yang sama berurutan dan yang
      * terakhir selalu memakai presensi terkini. Putaran 3: hari berstatus
      * Skorsing tidak menghasilkan poin otomatis.
+     *
+     * Masa berlaku: pada tanggal sebelum poin_mulai_berlaku, atau selama
+     * pengaturan itu kosong, tidak ada pemicu yang berlaku. Tanpa catatan
+     * aktif tidak ada yang dikerjakan (tanpa kunci); catatan otomatis aktif
+     * yang ada dibatalkan dengan PoinService::ALASAN_DI_LUAR_MASA_BERLAKU.
      */
     public function hitungUlang(int $siswaId, string $tanggal): void
     {
@@ -80,15 +92,56 @@ class PoinOtomatisService
             return;
         }
 
-        if ($this->pemicuYangBerlaku($siswaId, $tanggal, $semester) === [] && ! $this->poinService->adaCatatanOtomatisAktif($siswaId, $tanggal)) {
+        $berlaku = $this->berlakuPada($tanggal);
+        $alasanBatal = $berlaku ? PoinService::ALASAN_KOREKSI_PRESENSI : PoinService::ALASAN_DI_LUAR_MASA_BERLAKU;
+
+        if (($berlaku ? $this->pemicuYangBerlaku($siswaId, $tanggal, $semester) : []) === [] && ! $this->poinService->adaCatatanOtomatisAktif($siswaId, $tanggal)) {
             return;
         }
 
-        DB::transaction(function () use ($siswaId, $tanggal, $semester): void {
+        DB::transaction(function () use ($siswaId, $tanggal, $semester, $berlaku, $alasanBatal): void {
             $this->poinService->kunciRingkasan($siswaId, (int) $semester->tahun_ajaran_id);
 
-            $this->poinService->sinkronOtomatis($siswaId, $tanggal, $semester, $this->pemicuYangBerlaku($siswaId, $tanggal, $semester, true));
+            $this->poinService->sinkronOtomatis($siswaId, $tanggal, $semester, $berlaku ? $this->pemicuYangBerlaku($siswaId, $tanggal, $semester, true) : [], $alasanBatal);
         });
+    }
+
+    /**
+     * Tanggal pertama (Y-m-d) poin otomatis berlaku menurut Pengaturan
+     * Presensi, atau null kalau poin otomatis belum berlaku sama sekali.
+     */
+    public function mulaiBerlaku(): ?string
+    {
+        return app(PengaturanPresensi::class)->poin_mulai_berlaku;
+    }
+
+    /**
+     * Siswa yang perlu dihitung ulang pada satu tanggal, urut siswa_id dan
+     * tanpa ganda: yang punya catatan presensi gerbang alpa atau terlambat,
+     * yang punya kehadiran kelas bolos, dan yang punya catatan otomatis
+     * aktif (supaya yang presensinya sudah dikoreksi atau yang kini di luar
+     * masa berlaku ikut dibatalkan). Hanya membaca, lewat pembaca masing-
+     * masing modul.
+     *
+     * @return list<int>
+     */
+    public function siswaYangPerluDihitung(string $tanggal): array
+    {
+        $gabungan = array_unique([
+            ...$this->presensiGerbang->siswaAlpaAtauTerlambatPada($tanggal),
+            ...$this->rekapPresensiKelas->siswaBolosPada($tanggal),
+            ...$this->poinService->siswaDenganCatatanOtomatisAktifPada($tanggal),
+        ]);
+        sort($gabungan);
+
+        return $gabungan;
+    }
+
+    private function berlakuPada(string $tanggal): bool
+    {
+        $mulai = $this->mulaiBerlaku();
+
+        return $mulai !== null && $tanggal >= $mulai;
     }
 
     /**

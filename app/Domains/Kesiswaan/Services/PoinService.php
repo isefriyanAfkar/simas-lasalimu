@@ -76,6 +76,12 @@ class PoinService
      */
     public const string ALASAN_KOREKSI_PRESENSI = 'koreksi presensi';
 
+    /**
+     * Alasan batal catatan otomatis pada tanggal yang (kini) di luar masa
+     * berlaku poin otomatis (PengaturanPresensi::poin_mulai_berlaku).
+     */
+    public const string ALASAN_DI_LUAR_MASA_BERLAKU = 'di luar masa berlaku poin otomatis';
+
     public function __construct(
         private PilihanAturanPoin $pilihanAturanPoin,
         private PeriodeAkademik $periodeAkademik,
@@ -237,6 +243,25 @@ class PoinService
     }
 
     /**
+     * Siswa yang punya catatan otomatis aktif pada tanggal itu, urut
+     * siswa_id. Baca polos tanpa kunci, untuk perintah hitung ulang.
+     *
+     * @return list<int>
+     */
+    public function siswaDenganCatatanOtomatisAktifPada(string $tanggal): array
+    {
+        return CatatanPoin::query()
+            ->where('tanggal', $tanggal)
+            ->where('sumber', SumberPoin::Otomatis->value)
+            ->whereNull('dibatalkan_pada')
+            ->distinct()
+            ->orderBy('siswa_id')
+            ->pluck('siswa_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
+    }
+
+    /**
      * Menyamakan catatan otomatis aktif seorang siswa pada satu tanggal
      * dengan pemicu yang SEHARUSNYA ada (keputusan PoinOtomatisService),
      * dalam satu transaksi dan satu kunci ringkasan:
@@ -245,7 +270,9 @@ class PoinService
      *   pemicu itu membawa jumlah_blok dan jumlahnya berbeda dari yang
      *   tersimpan di catatan: itu dibatalkan lalu dibuat baru;
      * - catatan aktif yang pemicunya tidak ada lagi dibatalkan dengan
-     *   alasan "koreksi presensi" tanpa pelaku (dibatalkan_oleh null);
+     *   $alasanBatal (bawaan "koreksi presensi"; "di luar masa berlaku poin
+     *   otomatis" kalau tanggalnya di luar masa berlaku) tanpa pelaku
+     *   (dibatalkan_oleh null);
      * - pemicu yang belum punya catatan aktif dibuat dari aturan aktif yang
      *   terikat pada pemicu itu (kerahasiaan disalin; poin = bobot aturan,
      *   atau min(batas_poin, bobot x jumlah_blok) kalau ada jumlah_blok),
@@ -257,9 +284,9 @@ class PoinService
      *
      * @param  array<string, array{rombel_id: int|null, jumlah_blok: int|null, batas_poin: int|null}>  $seharusnya  nilai PemicuPoin => rincian pemicu yang seharusnya ada
      */
-    public function sinkronOtomatis(int $siswaId, string $tanggal, Semester $semester, array $seharusnya): void
+    public function sinkronOtomatis(int $siswaId, string $tanggal, Semester $semester, array $seharusnya, string $alasanBatal = self::ALASAN_KOREKSI_PRESENSI): void
     {
-        DB::transaction(function () use ($siswaId, $tanggal, $semester, $seharusnya): void {
+        DB::transaction(function () use ($siswaId, $tanggal, $semester, $seharusnya, $alasanBatal): void {
             $tahunAjaranId = (int) $semester->tahun_ajaran_id;
             $this->kunciRingkasan($siswaId, $tahunAjaranId);
 
@@ -283,9 +310,9 @@ class PoinService
                 $catatan->update([
                     'dibatalkan_pada' => $this->waktuSekolah->sekarang(),
                     'dibatalkan_oleh' => null,
-                    'alasan_batal' => self::ALASAN_KOREKSI_PRESENSI,
+                    'alasan_batal' => $alasanBatal,
                 ]);
-                $this->catatLog(null, $catatan, $catatan->aturan, 'poin_otomatis_dibatalkan', 'Catatan poin otomatis dibatalkan', self::ALASAN_KOREKSI_PRESENSI);
+                $this->catatLog(null, $catatan, $catatan->aturan, 'poin_otomatis_dibatalkan', 'Catatan poin otomatis dibatalkan', $alasanBatal);
                 $berubah = true;
             }
 

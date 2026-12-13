@@ -14,6 +14,7 @@ use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\DatePicker;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -287,6 +288,30 @@ class PengaturanPresensiPageTest extends TestCase
             ->assertSee('Jurnal mengajar berlaku mulai: 1 Desember 2026')
             ->mountAction('ubahPengaturan')
             ->assertSchemaStateSet(['jurnal_mulai_berlaku' => '2026-12-01'], 'mountedActionSchema0');
+        CarbonImmutable::setTestNow();
+    }
+
+    public function test_operator_mengisi_poin_mulai_berlaku(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-29 10:00:00', 'Asia/Makassar'));
+        $this->actingAs(User::factory()->operator()->create());
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertSee('Poin otomatis berlaku mulai: belum ditetapkan')
+            ->mountAction('ubahPengaturan')
+            ->assertSchemaComponentExists('poin_mulai_berlaku', 'mountedActionSchema0', checkComponentUsing: fn (DatePicker $kolom): bool => $kolom->getLabel() === 'Poin otomatis berlaku mulai');
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->callAction('ubahPengaturan', ['mulai_berlaku' => null, 'jurnal_mulai_berlaku' => null, 'poin_mulai_berlaku' => '2026-12-01'])
+            ->assertHasNoFormErrors();
+
+        app()->forgetInstance(PengaturanPresensi::class);
+        $this->assertSame('2026-12-01', app(PengaturanPresensi::class)->poin_mulai_berlaku);
+
+        Livewire::test(KelolaPengaturanPresensi::class)
+            ->assertSee('Poin otomatis berlaku mulai: 1 Desember 2026')
+            ->mountAction('ubahPengaturan')
+            ->assertSchemaStateSet(['poin_mulai_berlaku' => '2026-12-01'], 'mountedActionSchema0');
         CarbonImmutable::setTestNow();
     }
 

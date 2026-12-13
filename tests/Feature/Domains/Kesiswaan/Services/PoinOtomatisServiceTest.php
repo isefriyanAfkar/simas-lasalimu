@@ -11,6 +11,7 @@ use App\Domains\Attendance\Enums\SumberPresensi;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
+use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Kesiswaan\Enums\JenisPoin;
 use App\Domains\Kesiswaan\Enums\PemicuPoin;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
@@ -48,6 +49,10 @@ class PoinOtomatisServiceTest extends TestCase
         parent::setUp();
 
         $this->siapkanPoin();
+
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->poin_mulai_berlaku = '2026-07-13';
+        $pengaturan->save();
     }
 
     public function test_alpa_membuat_satu_catatan_otomatis_dengan_data_saat_kejadian(): void

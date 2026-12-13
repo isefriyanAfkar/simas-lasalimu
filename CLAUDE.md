@@ -252,6 +252,13 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   rombel_id, rombel diambil dari kehadiran kelas hari itu, lalu dari
   penempatan siswa di tahun ajaran tanggal itu (RombelSiswa::rombelDi);
   kalau tetap tidak ada, catatan dilewati dengan Log::warning.
+  Poin otomatis hanya berlaku mulai PengaturanPresensi::poin_mulai_berlaku
+  (dibaca lewat kelas settings, ditulis lewat PengaturanPresensiService);
+  selama kosong tidak ada poin otomatis sama sekali, dan pada tanggal
+  sebelum tanggal itu hitungUlang tidak membuat catatan serta membatalkan
+  catatan otomatis aktif dengan alasan
+  PoinService::ALASAN_DI_LUAR_MASA_BERLAKU ("di luar masa berlaku poin
+  otomatis"), bukan "koreksi presensi".
   hitungUlang dipicu pendengar sinkron (bukan antrean)
   App\Domains\Kesiswaan\Listeners\HitungUlangPoinOtomatis, didaftarkan di
   AppServiceProvider, untuk event Attendance PresensiTercatat (siswa dan
@@ -259,8 +266,10 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   KehadiranKelasBerubah, dan PresensiDihapus, yang semuanya baru terpancar
   sesudah commit presensi. Galat satu siswa ditangkap, dilaporkan lewat
   report(), dan tidak menggagalkan presensi yang sudah tersimpan maupun
-  siswa berikutnya; yang terlewat kelak diperbaiki perintah hitung ulang
-  harian (belum ada).
+  siswa berikutnya; yang terlewat diperbaiki perintah simas:hitung-ulang-poin
+  (harian pukul 01:30, bawaan 7 hari sampai kemarin; siswa yang dihitung
+  dibaca lewat PoinOtomatisService::siswaYangPerluDihitung, tanpa query
+  tabel sendiri).
   PoinService::batal tetap menolak catatan otomatis. Poin dan kerahasiaan
   disalin ke setiap catatan. Log aktivitas
   untuk catatan rahasia hanya memuat fakta adanya catatan rahasia, siswa,

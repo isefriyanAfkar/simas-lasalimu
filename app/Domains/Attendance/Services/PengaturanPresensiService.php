@@ -32,6 +32,11 @@ use Illuminate\Validation\ValidationException;
  *   ditutup sesudah harinya lewat), dan sesudah ada tanggal jurnal yang
  *   ditutup, tidak dimundurkan. Yang sudah lewat dipertahankan apa adanya.
  *   Kunci yang tidak dikirim dianggap kosong, seperti mulai_berlaku;
+ * - poin_mulai_berlaku kosong atau tanggal Y-m-d: tanggal pertama poin
+ *   otomatis (alpa, terlambat, bolos) berlaku, kosong berarti belum
+ *   berlaku sama sekali. Tanggal baru tidak sebelum hari ini; yang sudah
+ *   lewat dipertahankan apa adanya. Kunci yang tidak dikirim dianggap
+ *   kosong;
  * - perubahan dicatat (log "presensi", event pengaturan_presensi_diubah)
  *   dengan nilai lama dan baru, dalam transaksi yang sama; simpan tanpa
  *   perubahan tidak mencatat apa pun.
@@ -50,11 +55,12 @@ class PengaturanPresensiService
             throw new AuthorizationException('Anda tidak boleh mengubah pengaturan presensi.');
         }
 
-        /** @var array{mulai_berlaku?: string|null, jurnal_mulai_berlaku?: string|null} $valid */
+        /** @var array{mulai_berlaku?: string|null, jurnal_mulai_berlaku?: string|null, poin_mulai_berlaku?: string|null} $valid */
         $valid = Validator::make($data, [
             'mulai_berlaku' => ['nullable', 'date_format:Y-m-d'],
             'jurnal_mulai_berlaku' => ['nullable', 'date_format:Y-m-d'],
-        ], [], ['mulai_berlaku' => 'mulai berlaku', 'jurnal_mulai_berlaku' => 'jurnal mengajar berlaku mulai'])->validate();
+            'poin_mulai_berlaku' => ['nullable', 'date_format:Y-m-d'],
+        ], [], ['mulai_berlaku' => 'mulai berlaku', 'jurnal_mulai_berlaku' => 'jurnal mengajar berlaku mulai', 'poin_mulai_berlaku' => 'poin otomatis berlaku mulai'])->validate();
 
         return DB::transaction(function () use ($pelaku, $valid): PengaturanPresensi {
             $pengaturan = app(PengaturanPresensi::class);
@@ -68,6 +74,10 @@ class PengaturanPresensiService
             $this->periksaJurnalMulaiBerlaku($pengaturan->jurnal_mulai_berlaku, $jurnalMulaiBerlaku);
 
             $pengaturan->jurnal_mulai_berlaku = $jurnalMulaiBerlaku;
+            $poinMulaiBerlaku = filled($valid['poin_mulai_berlaku'] ?? null) ? (string) $valid['poin_mulai_berlaku'] : null;
+            $this->periksaPoinMulaiBerlaku($pengaturan->poin_mulai_berlaku, $poinMulaiBerlaku);
+
+            $pengaturan->poin_mulai_berlaku = $poinMulaiBerlaku;
             $pengaturan->save();
 
             $sesudah = $this->snapshot($pengaturan);
@@ -138,13 +148,37 @@ class PengaturanPresensiService
     }
 
     /**
-     * @return array{mulai_berlaku: string|null, jurnal_mulai_berlaku: string|null}
+     * Tanggal baru tidak sebelum hari ini, supaya poin otomatis tidak
+     * mendadak muncul untuk hari yang sudah lewat; yang sudah lewat
+     * dipertahankan apa adanya. Tidak ada penutupan yang perlu dijaga:
+     * memundurkan atau memajukan tanggal hanya mengubah hari mana yang
+     * dihitung perintah hitung ulang poin, dan catatan di luar masa
+     * berlaku dibatalkan olehnya.
+     *
+     * @throws ValidationException
+     */
+    private function periksaPoinMulaiBerlaku(?string $lama, ?string $baru): void
+    {
+        if ($baru === null || $baru === $lama) {
+            return;
+        }
+
+        $hariIni = app(WaktuSekolah::class)->hariIni();
+
+        if ($baru < $hariIni) {
+            throw ValidationException::withMessages(['poin_mulai_berlaku' => "Poin otomatis berlaku mulai tidak boleh sebelum hari ini ({$hariIni})."]);
+        }
+    }
+
+    /**
+     * @return array{mulai_berlaku: string|null, jurnal_mulai_berlaku: string|null, poin_mulai_berlaku: string|null}
      */
     private function snapshot(PengaturanPresensi $pengaturan): array
     {
         return [
             'mulai_berlaku' => $pengaturan->mulai_berlaku,
             'jurnal_mulai_berlaku' => $pengaturan->jurnal_mulai_berlaku,
+            'poin_mulai_berlaku' => $pengaturan->poin_mulai_berlaku,
         ];
     }
 }

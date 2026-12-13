@@ -62,3 +62,16 @@ Schedule::command('simas:tutup-presensi')
 Schedule::command('simas:tutup-jurnal')
     ->everyFifteenMinutes()
     ->withoutOverlapping(10);
+
+/*
+ * Hitung ulang poin otomatis (alpa, terlambat, bolos): sekali sehari pukul
+ * 01:30, sesudah simas:tutup-jurnal menutup tanggal kemarin (penutupan
+ * jurnal mengubah bolos dan alpa), untuk 7 hari terakhir. Ini jaring
+ * pengaman bagi pendengar sinkron yang gagal atau koreksi tanpa event;
+ * setiap tanggal yang sama dihitung ulang dengan aman karena hasilnya
+ * idempoten. Mutex-nya kedaluwarsa sesudah 60 menit, jadi lari yang
+ * dihentikan server menahan lari berikutnya paling lama sampai itu.
+ */
+Schedule::command('simas:hitung-ulang-poin')
+    ->dailyAt('01:30')
+    ->withoutOverlapping(60);

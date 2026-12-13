@@ -269,6 +269,23 @@ class RekapPresensiKelas
     }
 
     /**
+     * Siswa yang punya kehadiran kelas berstatus bolos pada satu tanggal,
+     * urut siswa_id. Baca polos, tanpa kunci.
+     *
+     * @return list<int>
+     */
+    public function siswaBolosPada(string $tanggal): array
+    {
+        return $this->kehadiranAntara($tanggal, $tanggal)
+            ->where('kehadiran_kelas.status', StatusKehadiranKelas::Bolos->value)
+            ->distinct()
+            ->orderBy('kehadiran_kelas.siswa_id')
+            ->pluck('kehadiran_kelas.siswa_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
+    }
+
+    /**
      * Rombel seorang siswa pada satu tanggal menurut kehadiran kelas
      * (status apa pun), atau null kalau tidak ada baris hari itu. Baca polos.
      */

@@ -229,6 +229,26 @@ class PresensiGerbang
     }
 
     /**
+     * Siswa yang punya catatan presensi gerbang berstatus alpa atau
+     * menit_terlambat lebih dari 0 pada satu tanggal, urut siswa_id.
+     *
+     * @return list<int>
+     */
+    public function siswaAlpaAtauTerlambatPada(string $tanggal): array
+    {
+        return PresensiHarian::query()
+            ->where('tanggal', $tanggal)
+            ->whereNotNull('siswa_id')
+            ->where(function (Builder $query): void {
+                $query->where('status', StatusPresensi::Alpa->value)->orWhere('menit_terlambat', '>', 0);
+            })
+            ->orderBy('siswa_id')
+            ->pluck('siswa_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
+    }
+
+    /**
      * Siswa dan tanggal sebuah catatan presensi harian, untuk pendengar poin
      * otomatis yang hanya menerima id catatan dari PresensiTercatat. Null
      * untuk catatan PTK dan catatan yang tidak ada (sudah dihapus). Baca

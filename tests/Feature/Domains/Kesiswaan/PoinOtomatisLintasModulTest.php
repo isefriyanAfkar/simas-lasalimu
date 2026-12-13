@@ -60,7 +60,7 @@ class PoinOtomatisLintasModulTest extends TestCase
         $this->siapkanJadwalMengajar();
         $this->seed(AturanPoinSeeder::class);
 
-        foreach (['mulai_berlaku', 'jurnal_mulai_berlaku'] as $kolom) {
+        foreach (['mulai_berlaku', 'jurnal_mulai_berlaku', 'poin_mulai_berlaku'] as $kolom) {
             $pengaturan = app(PengaturanPresensi::class);
             $pengaturan->{$kolom} = '2026-12-07';
             $pengaturan->save();

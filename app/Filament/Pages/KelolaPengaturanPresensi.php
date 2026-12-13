@@ -89,7 +89,11 @@ class KelolaPengaturanPresensi extends Page implements HasTable
             ? 'belum ditetapkan (penutupan jurnal belum berjalan)'
             : CarbonImmutable::parse($pengaturan->jurnal_mulai_berlaku)->translatedFormat('j F Y');
 
-        return "Presensi berlaku mulai: {$mulai}. Jurnal mengajar berlaku mulai: {$jurnal}.";
+        $poin = $pengaturan->poin_mulai_berlaku === null
+            ? 'belum ditetapkan (poin otomatis belum berlaku)'
+            : CarbonImmutable::parse($pengaturan->poin_mulai_berlaku)->translatedFormat('j F Y');
+
+        return "Presensi berlaku mulai: {$mulai}. Jurnal mengajar berlaku mulai: {$jurnal}. Poin otomatis berlaku mulai: {$poin}.";
     }
 
     public function content(Schema $schema): Schema
@@ -118,6 +122,7 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                 ->fillForm(fn (): array => [
                     'mulai_berlaku' => app(PengaturanPresensi::class)->mulai_berlaku,
                     'jurnal_mulai_berlaku' => app(PengaturanPresensi::class)->jurnal_mulai_berlaku,
+                    'poin_mulai_berlaku' => app(PengaturanPresensi::class)->poin_mulai_berlaku,
                 ])
                 ->schema([
                     DatePicker::make('mulai_berlaku')
@@ -126,6 +131,9 @@ class KelolaPengaturanPresensi extends Page implements HasTable
                     DatePicker::make('jurnal_mulai_berlaku')
                         ->label('Jurnal mengajar berlaku mulai')
                         ->helperText('Mulai tanggal ini, setiap tanggal yang sudah lewat ditutup: jam mengajar tanpa jurnal menjadi tidak terisi, dan siswa "tidak hadir" menjadi alpa atau bolos. Tidak bisa sebelum hari ini, dan tidak bisa dimundurkan setelah ada tanggal yang ditutup. Selama kosong, jurnal tidak pernah ditutup.'),
+                    DatePicker::make('poin_mulai_berlaku')
+                        ->label('Poin otomatis berlaku mulai')
+                        ->helperText('Mulai tanggal ini, alpa, terlambat, dan bolos siswa menghasilkan poin pelanggaran otomatis (E-POIN). Hari sebelum tanggal ini tidak pernah menghasilkan poin otomatis. Tidak bisa sebelum hari ini. Selama kosong, poin otomatis belum berlaku sama sekali, jadi pemasangan tidak menghasilkan poin mendadak. Mengosongkan atau memajukan tanggal membatalkan catatan otomatis di hari yang kini di luar masa berlaku pada hitung ulang berikutnya.'),
                 ])
                 ->action(function (array $data, Action $action): void {
                     try {

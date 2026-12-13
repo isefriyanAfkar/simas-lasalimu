@@ -225,6 +225,16 @@ menit. Penjadwal itu menjalankan:
   berakhir) atau alpa. Dimulai dari tanggal **Jurnal mengajar berlaku
   mulai** di Pengaturan Presensi; selama kosong, jurnal tidak pernah
   ditutup.
+- `simas:hitung-ulang-poin`, setiap hari pukul 01:30 (sesudah penutupan
+  jurnal tanggal kemarin): menghitung ulang poin otomatis E-POIN (alpa,
+  terlambat, bolos) untuk 7 hari terakhir sampai kemarin, jadi yang
+  terlewat saat presensi dicatat atau dikoreksi ikut diperbaiki. Aman
+  dijalankan berulang. Poin otomatis baru berlaku sesudah **Poin otomatis
+  berlaku mulai** diisi di Pengaturan Presensi; selama kosong, tidak ada
+  poin otomatis sama sekali, jadi pemasangan tidak menghasilkan poin
+  mendadak. Rentang lain dijalankan manual, misalnya
+  `php artisan simas:hitung-ulang-poin --dari=2026-11-01 --sampai=2026-11-25`
+  (paling banyak 400 hari, `--sampai` paling lambat hari ini).
 - Penutupan dan perubahan libur yang terjadi bersamaan mengandalkan isolasi
   transaksi MariaDB bawaan, **REPEATABLE READ** (gap lock). Jangan ubah
   `transaction_isolation` server atau koneksi ke READ COMMITTED. Periksa
@@ -309,8 +319,9 @@ pengalihan ke file:
    ```
 
    Harus ada `queue:work` (setiap menit), `simas:bersihkan-import`
-   (setiap 5 menit), `simas:tutup-presensi` (setiap 15 menit), dan
-   `simas:tutup-jurnal` (setiap 15 menit).
+   (setiap 5 menit), `simas:tutup-presensi` (setiap 15 menit),
+   `simas:tutup-jurnal` (setiap 15 menit), dan `simas:hitung-ulang-poin`
+   (setiap hari pukul 01:30).
 2. Tunggu dua sampai tiga menit, lalu tekan **Lihat Output** pada cron itu
    di daftar Cron Jobs. Harus ada baris `Running [...] queue:work`. Kalau
    kosong atau berisi galat, periksa path PHP dan artisan di perintah cron.
