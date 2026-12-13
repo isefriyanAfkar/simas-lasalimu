@@ -7,11 +7,11 @@ use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 
 /**
- * A daily attendance record was written: an arrival or a leaving from a
- * scan, an absence from the end-of-day closing, a manual entry or a
- * correction. Dispatched only after the transaction commits, and not at
- * all when it is rolled back. No listener yet; a notification module for
- * parents will listen later.
+ * Catatan presensi harian ditulis: masuk atau pulang dari scan, alpa dari
+ * penutupan harian, entri manual, atau koreksi. Baru dipancarkan sesudah
+ * transaksi di-commit, dan tidak sama sekali kalau di-rollback. Pendengarnya
+ * sinkron di Kesiswaan (HitungUlangPoinOtomatis, poin otomatis; catatan
+ * PTK diabaikan). Modul pemberitahuan orang tua kelak ikut mendengar.
  */
 final class PresensiTercatat implements ShouldDispatchAfterCommit
 {

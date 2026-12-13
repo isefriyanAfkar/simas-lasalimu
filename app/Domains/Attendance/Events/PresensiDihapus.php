@@ -11,8 +11,8 @@ use Illuminate\Foundation\Events\Dispatchable;
  * pelajaran). Dipancarkan sekali per penghapusan, hanya kalau ada baris
  * siswa yang terhapus; untuk PTK tidak dipancarkan. Baru dipancarkan sesudah
  * transaksi di-commit, dan tidak sama sekali kalau di-rollback. Pendengarnya
- * kelak ada di Kesiswaan (poin otomatis) untuk menghitung ulang poin alpa
- * dan terlambat; belum ada pendengarnya sekarang.
+ * sinkron di Kesiswaan (HitungUlangPoinOtomatis, poin otomatis) yang
+ * menghitung ulang poin alpa dan terlambat per siswa pada tanggal itu.
  */
 final class PresensiDihapus implements ShouldDispatchAfterCommit
 {

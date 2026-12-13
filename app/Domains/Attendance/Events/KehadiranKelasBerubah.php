@@ -12,9 +12,9 @@ use Illuminate\Foundation\Events\Dispatchable;
  * penutupan jurnal, maupun oleh penyesuaian dengan gerbang. Dipancarkan
  * sekali per pemanggilan Service (bukan per baris), dan hanya kalau ada
  * siswa yang barisnya ditulis. Baru dipancarkan sesudah transaksi
- * di-commit, dan tidak sama sekali kalau di-rollback. Pendengarnya kelak
- * ada di Kesiswaan (poin otomatis) untuk menghitung ulang poin alpa,
- * terlambat, dan bolos per tanggal; belum ada pendengarnya sekarang.
+ * di-commit, dan tidak sama sekali kalau di-rollback. Pendengarnya sinkron
+ * di Kesiswaan (HitungUlangPoinOtomatis, poin otomatis) yang menghitung
+ * ulang poin alpa, terlambat, dan bolos per siswa pada tanggal itu.
  */
 final class KehadiranKelasBerubah implements ShouldDispatchAfterCommit
 {

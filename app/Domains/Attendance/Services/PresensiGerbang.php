@@ -229,6 +229,25 @@ class PresensiGerbang
     }
 
     /**
+     * Siswa dan tanggal sebuah catatan presensi harian, untuk pendengar poin
+     * otomatis yang hanya menerima id catatan dari PresensiTercatat. Null
+     * untuk catatan PTK dan catatan yang tidak ada (sudah dihapus). Baca
+     * polos, tanpa kunci.
+     *
+     * @return array{siswa_id: int, tanggal: string}|null
+     */
+    public function siswaDanTanggal(int $presensiHarianId): ?array
+    {
+        $catatan = PresensiHarian::query()->whereKey($presensiHarianId)->first(['siswa_id', 'tanggal']);
+
+        if ($catatan === null || $catatan->siswa_id === null) {
+            return null;
+        }
+
+        return ['siswa_id' => (int) $catatan->siswa_id, 'tanggal' => $catatan->tanggal->toDateString()];
+    }
+
+    /**
      * Status gerbang PTK-PTK ini pada satu tanggal beserta keterangannya,
      * dalam satu query, urut ptk_id, untuk alasan jam tidak terisi. PTK
      * tanpa catatan tidak muncul. Baca polos, tanpa kunci.

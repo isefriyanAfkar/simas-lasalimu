@@ -3,6 +3,9 @@
 namespace App\Providers;
 
 use App\Domains\Academic\Services\HariLiburPelajaran;
+use App\Domains\Attendance\Events\KehadiranKelasBerubah;
+use App\Domains\Attendance\Events\PresensiDihapus;
+use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Policies\RekapPresensiKelasPolicy;
 use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
 use App\Domains\Attendance\Services\KecocokanHariPelajaranGerbang;
@@ -15,6 +18,7 @@ use App\Domains\Foundation\Services\KecocokanHariSekolah;
 use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Services\UserService;
+use App\Domains\Kesiswaan\Listeners\HitungUlangPoinOtomatis;
 use App\Domains\People\Services\KepalaSekolahDariPtk;
 use App\Domains\People\Services\PelepasanKartu;
 use App\Domains\People\Services\PembinaKesiswaanDariPtk;
@@ -60,6 +64,19 @@ class AppServiceProvider extends ServiceProvider
         $this->app->booted(fn () => app(PengaturanSekolahService::class)->terapkanZonaWaktu());
         $this->catatPenjadwalBerjalan();
         $this->catatSaatMasuk();
+        $this->daftarkanPoinOtomatis();
+    }
+
+    /**
+     * Pendengar sinkron poin otomatis (Kesiswaan) untuk event presensi di
+     * Attendance. Didaftarkan eksplisit karena penemuan event hanya
+     * memindai app/Listeners, bukan folder domain.
+     */
+    private function daftarkanPoinOtomatis(): void
+    {
+        Event::listen(PresensiTercatat::class, [HitungUlangPoinOtomatis::class, 'saatPresensiTercatat']);
+        Event::listen(KehadiranKelasBerubah::class, [HitungUlangPoinOtomatis::class, 'saatKehadiranKelasBerubah']);
+        Event::listen(PresensiDihapus::class, [HitungUlangPoinOtomatis::class, 'saatPresensiDihapus']);
     }
 
     /**
