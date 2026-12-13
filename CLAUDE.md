@@ -235,13 +235,23 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - Catatan poin dan ringkasan poin hanya ditulis lewat
   App\Domains\Kesiswaan\Services\PoinService, di bawah kunci baris
   ringkasan_poin per siswa per tahun ajaran. Catatan otomatis (alpa,
-  terlambat, kelak bolos) hanya lewat
+  terlambat, bolos) hanya lewat
   App\Domains\Kesiswaan\Services\PoinOtomatisService::hitungUlang, yang
-  memutuskan dari presensi gerbang (dibaca lewat PresensiGerbang) pemicu apa
-  yang seharusnya ada dan menyerahkan penulisannya ke
+  memutuskan dari presensi gerbang (dibaca lewat PresensiGerbang) dan
+  kehadiran kelas (RekapPresensiKelas::bolosSiswaPada) pemicu apa yang
+  seharusnya ada dan menyerahkan penulisannya ke
   PoinService::sinkronOtomatis: yang masih benar dibiarkan, yang tidak lagi
   benar dibatalkan dengan alasan "koreksi presensi" (dibatalkan_oleh null),
-  yang belum ada dibuat, dengan rombel saat kejadian dari catatan presensi.
+  yang belum ada dibuat, dengan rombel saat kejadian dari catatan presensi
+  atau kehadiran kelas. Bolos satu catatan per siswa per hari, dengan
+  jumlah_blok tersimpan; poinnya min(PoinOtomatisService::BATAS_BOLOS_HARIAN,
+  bobot aturan bolos x jumlah blok); kalau jumlah blok berubah, catatan lama
+  dibatalkan dan dibuat baru dengan bobot saat itu. Terlambat dari presensi
+  manual dan koreksi (bukan hanya kios) diterima dan tetap menghasilkan poin
+  (keputusan pengguna 2026-12-13). Bila presensi gerbang tidak menyimpan
+  rombel_id, rombel diambil dari kehadiran kelas hari itu, lalu dari
+  penempatan siswa di tahun ajaran tanggal itu (RombelSiswa::rombelDi);
+  kalau tetap tidak ada, catatan dilewati dengan Log::warning.
   PoinService::batal tetap menolak catatan otomatis. Poin dan kerahasiaan
   disalin ke setiap catatan. Log aktivitas
   untuk catatan rahasia hanya memuat fakta adanya catatan rahasia, siswa,

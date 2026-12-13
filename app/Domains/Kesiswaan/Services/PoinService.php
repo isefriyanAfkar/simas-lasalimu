@@ -241,22 +241,25 @@ class PoinService
      * dengan pemicu yang SEHARUSNYA ada (keputusan PoinOtomatisService),
      * dalam satu transaksi dan satu kunci ringkasan:
      * - catatan aktif yang pemicunya masih ada dibiarkan apa adanya (poin
-     *   salinan lama tetap walau bobot aturan sudah berubah);
+     *   salinan lama tetap walau bobot aturan sudah berubah), kecuali
+     *   pemicu itu membawa jumlah_blok dan jumlahnya berbeda dari yang
+     *   tersimpan di catatan: itu dibatalkan lalu dibuat baru;
      * - catatan aktif yang pemicunya tidak ada lagi dibatalkan dengan
      *   alasan "koreksi presensi" tanpa pelaku (dibatalkan_oleh null);
      * - pemicu yang belum punya catatan aktif dibuat dari aturan aktif yang
-     *   terikat pada pemicu itu (poin dan kerahasiaan disalin), dengan
-     *   rombel saat kejadian; pemicu tanpa aturan aktif atau tanpa rombel
-     *   dilewati.
+     *   terikat pada pemicu itu (kerahasiaan disalin; poin = bobot aturan,
+     *   atau min(batas_poin, bobot x jumlah_blok) kalau ada jumlah_blok),
+     *   dengan rombel saat kejadian; pemicu tanpa aturan aktif atau tanpa
+     *   rombel dilewati.
      * Ringkasan dan tindak lanjut tahap dihitung ulang hanya kalau ada yang
      * berubah, jadi pemanggilan berulang tanpa perubahan tidak menulis
      * apa pun. Catatan manual tidak pernah disentuh.
      *
-     * @param  list<PemicuPoin>  $seharusnya
+     * @param  array<string, array{rombel_id: int|null, jumlah_blok: int|null, batas_poin: int|null}>  $seharusnya  nilai PemicuPoin => rincian pemicu yang seharusnya ada
      */
-    public function sinkronOtomatis(int $siswaId, string $tanggal, Semester $semester, ?int $rombelId, array $seharusnya): void
+    public function sinkronOtomatis(int $siswaId, string $tanggal, Semester $semester, array $seharusnya): void
     {
-        DB::transaction(function () use ($siswaId, $tanggal, $semester, $rombelId, $seharusnya): void {
+        DB::transaction(function () use ($siswaId, $tanggal, $semester, $seharusnya): void {
             $tahunAjaranId = (int) $semester->tahun_ajaran_id;
             $this->kunciRingkasan($siswaId, $tahunAjaranId);
 
@@ -271,7 +274,9 @@ class PoinService
             $berubah = false;
 
             foreach ($aktif as $catatan) {
-                if ($catatan->pemicu !== null && in_array($catatan->pemicu, $seharusnya, true)) {
+                $rincian = $catatan->pemicu === null ? null : ($seharusnya[$catatan->pemicu->value] ?? null);
+
+                if ($rincian !== null && ($rincian['jumlah_blok'] === null || $rincian['jumlah_blok'] === $catatan->jumlah_blok)) {
                     continue;
                 }
 
@@ -284,8 +289,13 @@ class PoinService
                 $berubah = true;
             }
 
-            foreach ($seharusnya as $pemicu) {
-                if ($aktif->contains(fn (CatatanPoin $catatan): bool => $catatan->pemicu === $pemicu)) {
+            $masihAktif = $aktif->filter(fn (CatatanPoin $catatan): bool => $catatan->dibatalkan_pada === null);
+
+            foreach ($seharusnya as $nilaiPemicu => $rincian) {
+                $pemicu = PemicuPoin::from($nilaiPemicu);
+                $rombelId = $rincian['rombel_id'];
+
+                if ($masihAktif->contains(fn (CatatanPoin $catatan): bool => $catatan->pemicu === $pemicu)) {
                     continue;
                 }
 
@@ -299,6 +309,9 @@ class PoinService
                     continue;
                 }
 
+                $jumlahBlok = $rincian['jumlah_blok'];
+                $poin = $jumlahBlok === null ? $aturan->poin : min($rincian['batas_poin'] ?? PHP_INT_MAX, $aturan->poin * $jumlahBlok);
+
                 $catatan = CatatanPoin::query()->create([
                     'jenis' => $aturan->kategori->jenis,
                     'siswa_id' => $siswaId,
@@ -307,11 +320,12 @@ class PoinService
                     'rombel_id' => $rombelId,
                     'aturan_poin_id' => $aturan->getKey(),
                     'tanggal' => $tanggal,
-                    'poin' => $aturan->poin,
+                    'poin' => $poin,
                     'rahasia' => $aturan->kategori->rahasia,
                     'sumber' => SumberPoin::Otomatis,
                     'pemicu' => $pemicu,
-                    'keterangan' => null,
+                    'jumlah_blok' => $jumlahBlok,
+                    'keterangan' => $jumlahBlok === null ? null : "{$pemicu->label()} {$jumlahBlok} blok",
                     'dicatat_oleh' => null,
                 ]);
                 $this->catatLog(null, $catatan, $aturan, 'poin_otomatis_dicatat', 'Catatan poin otomatis dicatat', null);

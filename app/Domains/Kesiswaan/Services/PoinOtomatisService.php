@@ -2,38 +2,58 @@
 
 namespace App\Domains\Kesiswaan\Services;
 
+use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Services\PeriodeAkademik;
+use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Services\PresensiGerbang;
+use App\Domains\Attendance\Services\RekapPresensiKelas;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Kesiswaan\Enums\PemicuPoin;
+use App\Domains\People\Models\Siswa;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Memutuskan catatan poin otomatis apa yang SEHARUSNYA ada untuk seorang
- * siswa pada satu tanggal, berdasarkan presensi gerbang hari itu, lalu
- * menyerahkan penulisannya ke PoinService::sinkronOtomatis (satu transaksi,
- * satu kunci ringkasan). Service ini sendiri tidak menulis apa pun.
+ * siswa pada satu tanggal, berdasarkan presensi gerbang dan kehadiran kelas
+ * hari itu, lalu menyerahkan penulisannya ke PoinService::sinkronOtomatis
+ * (satu transaksi, satu kunci ringkasan). Service ini sendiri tidak menulis
+ * apa pun.
  *
  * Aturan pemicu (pemicuYangBerlaku):
- * - alpa: status presensi gerbang hari itu alpa;
- * - terlambat: menit_terlambat lebih dari 0, apa pun sumber presensinya
- *   (scan, manual, koreksi).
- * Pemicu baru (misalnya bolos) cukup ditambahkan di pemicuYangBerlaku dan
- * punya aturan berpemicu di aturan_poin; penulisan dan pembatalannya sudah
- * umum untuk semua PemicuPoin.
+ * - alpa: status presensi gerbang hari itu alpa (rombel dari presensi,
+ *   cadangan lihat rombelCadangan). Siswa tanpa baris presensi gerbang
+ *   tidak pernah dapat poin alpa: alpa dicatat sistem sebagai baris
+ *   presensi_harian berstatus alpa lewat penutupan harian;
+ * - terlambat: menit_terlambat lebih dari 0, apa pun sumber presensinya.
+ *   Keputusan pengguna 2026-12-13: terlambat dari presensi manual dan
+ *   koreksi (bukan hanya kios) DITERIMA dan tetap menghasilkan poin;
+ * - bolos: ada pertemuan berstatus bolos di kehadiran kelas hari itu
+ *   (RekapPresensiKelas::bolosSiswaPada, rombel dari kehadiran kelas).
+ *   Satu catatan per hari; jumlah blok disimpan di catatan, dan poinnya
+ *   min(BATAS_BOLOS_HARIAN, bobot aturan bolos x jumlah blok). Kalau
+ *   jumlah blok berubah, catatan lama dibatalkan dan dibuat yang baru
+ *   dengan bobot aturan saat itu.
  *
  * Hitung ulang bersifat idempoten dan berlaku untuk koreksi: catatan
  * otomatis yang masih benar dibiarkan (bobot lama tetap), yang tidak lagi
  * benar dibatalkan ("koreksi presensi"), yang belum ada dibuat. Rombel
- * catatan adalah rombel yang tersimpan di catatan presensi gerbang hari itu
- * (rombel saat kejadian), bukan rombel siswa sekarang. Tanggal sesudah hari
- * ini dan tanggal di luar semester mana pun tidak diproses.
+ * catatan adalah rombel saat kejadian yang tersimpan di catatan sumbernya,
+ * bukan rombel siswa sekarang. Tanggal sesudah hari ini dan tanggal di luar
+ * semester mana pun tidak diproses.
  */
 class PoinOtomatisService
 {
+    /**
+     * Batas poin bolos per siswa per hari.
+     */
+    public const int BATAS_BOLOS_HARIAN = 5;
+
     public function __construct(
         private PresensiGerbang $presensiGerbang,
+        private RekapPresensiKelas $rekapPresensiKelas,
+        private RombelSiswa $rombelSiswa,
         private PeriodeAkademik $periodeAkademik,
         private PoinService $poinService,
         private WaktuSekolah $waktuSekolah,
@@ -41,11 +61,12 @@ class PoinOtomatisService
 
     /**
      * Menyamakan catatan poin otomatis siswa pada $tanggal (Y-m-d) dengan
-     * presensi gerbang saat ini. Tidak berbuat apa-apa (dan tidak membuat
-     * baris ringkasan) kalau tidak ada pemicu dan tidak ada catatan otomatis
+     * presensi saat ini. Tidak berbuat apa-apa (dan tidak membuat baris
+     * ringkasan) kalau tidak ada pemicu dan tidak ada catatan otomatis
      * aktif. Presensi dibaca ulang setelah kunci ringkasan diperoleh, jadi
      * dua hitung ulang bersamaan untuk siswa yang sama berurutan dan yang
-     * terakhir selalu memakai presensi terkini.
+     * terakhir selalu memakai presensi terkini. Putaran 3: hari berstatus
+     * Skorsing tidak menghasilkan poin otomatis.
      */
     public function hitungUlang(int $siswaId, string $tanggal): void
     {
@@ -59,46 +80,82 @@ class PoinOtomatisService
             return;
         }
 
-        if ($this->pemicuYangBerlaku($this->bacaPresensi($siswaId, $tanggal)) === [] && ! $this->poinService->adaCatatanOtomatisAktif($siswaId, $tanggal)) {
+        if ($this->pemicuYangBerlaku($siswaId, $tanggal, $semester) === [] && ! $this->poinService->adaCatatanOtomatisAktif($siswaId, $tanggal)) {
             return;
         }
 
         DB::transaction(function () use ($siswaId, $tanggal, $semester): void {
             $this->poinService->kunciRingkasan($siswaId, (int) $semester->tahun_ajaran_id);
-            $presensi = $this->bacaPresensi($siswaId, $tanggal);
 
-            $this->poinService->sinkronOtomatis($siswaId, $tanggal, $semester, $presensi['rombel_id'] ?? null, $this->pemicuYangBerlaku($presensi));
+            $this->poinService->sinkronOtomatis($siswaId, $tanggal, $semester, $this->pemicuYangBerlaku($siswaId, $tanggal, $semester, true));
         });
     }
 
     /**
-     * @return array{status: StatusPresensi, jam_masuk: string|null, menit_terlambat: int|null, rombel_id: int|null}|null
+     * @return array<string, array{rombel_id: int|null, jumlah_blok: int|null, batas_poin: int|null}> nilai PemicuPoin => rincian
      */
-    private function bacaPresensi(int $siswaId, string $tanggal): ?array
+    private function pemicuYangBerlaku(int $siswaId, string $tanggal, Semester $semester, bool $peringatkan = false): array
     {
-        return $this->presensiGerbang->statusSiswaPada($tanggal, [$siswaId])[$siswaId] ?? null;
-    }
-
-    /**
-     * @param  array{status: StatusPresensi, jam_masuk: string|null, menit_terlambat: int|null, rombel_id: int|null}|null  $presensi
-     * @return list<PemicuPoin>
-     */
-    private function pemicuYangBerlaku(?array $presensi): array
-    {
-        if ($presensi === null) {
-            return [];
-        }
-
         $pemicu = [];
+        $presensi = $this->presensiGerbang->statusSiswaPada($tanggal, [$siswaId])[$siswaId] ?? null;
+        $gerbang = [];
 
-        if ($presensi['status'] === StatusPresensi::Alpa) {
-            $pemicu[] = PemicuPoin::Alpa;
+        if ($presensi !== null && $presensi['status'] === StatusPresensi::Alpa) {
+            $gerbang[] = PemicuPoin::Alpa;
         }
 
-        if (($presensi['menit_terlambat'] ?? 0) > 0) {
-            $pemicu[] = PemicuPoin::Terlambat;
+        if ($presensi !== null && ($presensi['menit_terlambat'] ?? 0) > 0) {
+            $gerbang[] = PemicuPoin::Terlambat;
+        }
+
+        if ($presensi !== null && $gerbang !== []) {
+            $rombelId = $presensi['rombel_id'] ?? $this->rombelCadangan($siswaId, $tanggal, $semester, $peringatkan);
+
+            foreach ($gerbang as $satu) {
+                $pemicu[$satu->value] = ['rombel_id' => $rombelId, 'jumlah_blok' => null, 'batas_poin' => null];
+            }
+        }
+
+        $bolos = $this->rekapPresensiKelas->bolosSiswaPada($tanggal, $siswaId);
+
+        if ($bolos['jumlah_blok'] > 0) {
+            $pemicu[PemicuPoin::Bolos->value] = ['rombel_id' => $bolos['rombel_id'], 'jumlah_blok' => $bolos['jumlah_blok'], 'batas_poin' => self::BATAS_BOLOS_HARIAN];
         }
 
         return $pemicu;
+    }
+
+    /**
+     * Rombel saat kejadian bila catatan presensi gerbang tidak menyimpan
+     * rombel_id (kolomnya nullable), berurutan: (a) rombel di kehadiran kelas
+     * siswa itu pada tanggal itu (RekapPresensiKelas::rombelSiswaPada);
+     * (b) rombel penempatan siswa di tahun ajaran semester tanggal itu
+     * (RombelSiswa::rombelDi, bukan tahun ajaran aktif sekarang). penempatan_rombel
+     * tidak punya riwayat tanggal (satu baris per siswa per tahun ajaran),
+     * jadi (b) adalah rombel tahun ajaran itu menurut penempatan terkini.
+     * Kalau keduanya tidak ada, catatan dilewati dan peringatan ditulis ke
+     * log aplikasi (hanya id), kecuali $peringatkan false (pra-cek, supaya
+     * peringatan tidak ganda).
+     */
+    private function rombelCadangan(int $siswaId, string $tanggal, Semester $semester, bool $peringatkan): ?int
+    {
+        $rombelId = $this->rekapPresensiKelas->rombelSiswaPada($tanggal, $siswaId);
+
+        if ($rombelId !== null) {
+            return $rombelId;
+        }
+
+        $siswa = Siswa::query()->find($siswaId);
+        $rombel = $siswa === null ? null : $this->rombelSiswa->rombelDi($siswa, (int) $semester->tahun_ajaran_id);
+
+        if ($rombel === null) {
+            if ($peringatkan) {
+                Log::warning('Poin otomatis dilewati: rombel siswa tidak ditemukan.', ['siswa_id' => $siswaId, 'tanggal' => $tanggal]);
+            }
+
+            return null;
+        }
+
+        return (int) $rombel->getKey();
     }
 }

@@ -247,6 +247,41 @@ class RekapPresensiKelas
     }
 
     /**
+     * Bolos seorang siswa pada satu tanggal: jumlah pertemuan (baris
+     * kehadiran_kelas) yang berstatus bolos, dan rombel yang tersimpan di
+     * baris itu (rombel saat kejadian). Jumlah 0 dan rombel_id null kalau
+     * tidak ada. Baca polos, tanpa kunci.
+     *
+     * @return array{jumlah_blok: int, rombel_id: int|null}
+     */
+    public function bolosSiswaPada(string $tanggal, int $siswaId): array
+    {
+        $baris = $this->kehadiranAntara($tanggal, $tanggal)
+            ->where('kehadiran_kelas.siswa_id', $siswaId)
+            ->where('kehadiran_kelas.status', StatusKehadiranKelas::Bolos->value)
+            ->selectRaw('count(*) as jumlah, min(kehadiran_kelas.rombel_id) as rombel_id')
+            ->toBase()
+            ->first();
+
+        $jumlah = (int) ($baris->jumlah ?? 0);
+
+        return ['jumlah_blok' => $jumlah, 'rombel_id' => $jumlah === 0 ? null : (int) $baris->rombel_id];
+    }
+
+    /**
+     * Rombel seorang siswa pada satu tanggal menurut kehadiran kelas
+     * (status apa pun), atau null kalau tidak ada baris hari itu. Baca polos.
+     */
+    public function rombelSiswaPada(string $tanggal, int $siswaId): ?int
+    {
+        $rombelId = $this->kehadiranAntara($tanggal, $tanggal)
+            ->where('kehadiran_kelas.siswa_id', $siswaId)
+            ->min('kehadiran_kelas.rombel_id');
+
+        return $rombelId === null ? null : (int) $rombelId;
+    }
+
+    /**
      * Keterangan sebuah pertemuan di daftar: tujuan tukar untuk jam asli
      * yang ditukar, alasan (dengan keterangannya) untuk yang tidak
      * terlaksana atau tidak terisi, atau "Belum ada alasan" untuk jam tidak
