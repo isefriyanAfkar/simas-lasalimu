@@ -6,6 +6,7 @@ use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Spatie\LaravelSettings\SettingsContainer;
+use Tests\TestCase;
 
 /**
  * Untuk test yang datanya harus ter-commit, supaya koneksi kedua ("kedua",
@@ -69,11 +70,12 @@ trait DatabaseTerkomit
     }
 
     /**
-     * Ends in _test, or in _test_<number> (php artisan test --parallel).
+     * Ends in _test, or in _test_<number> (php artisan test --parallel),
+     * with a non-empty prefix: the rule lives in TestCase::namaDatabaseUji.
      */
     public static function namaDatabaseTest(string $nama): bool
     {
-        return preg_match('/_test(?:_\d+)?$/', $nama) === 1;
+        return TestCase::namaDatabaseUji($nama);
     }
 
     protected function beforeTruncatingDatabase(): void
