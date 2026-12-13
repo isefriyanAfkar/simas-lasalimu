@@ -51,8 +51,8 @@ use Spatie\Activitylog\Models\Activity;
  *   dengan kunci bersama (bacaan terkunci kontrak) di transaksi yang sama.
  *   Inilah dasar anti-balapan: skorsing yang ditulis bersamaan sudah
  *   terkomit sebelumnya (dan terbaca di sini) atau menunggu transaksi ini
- *   lalu menyesuaikan sendiri hari yang sudah ditutup (sisi
- *   SkorsingService menyusul)
+ *   (kunciUntukSkorsing) lalu menyesuaikan sendiri hari yang sudah ditutup
+ *   (sesuaikanSkorsing)
  * - a hadir record without a leaving time gets the note "Tidak scan
  *   pulang."; its status stays hadir. Bolos is never set here
  * - every new absence is announced with PresensiTercatat (alpa) after the
@@ -177,6 +177,148 @@ class PenutupanPresensiService
                 }
             }
         });
+    }
+
+    /**
+     * Dipanggil SkorsingService di dalam transaksinya SEBELUM skorsing
+     * siswa itu ditulis atau dibatalkan, dan sebelum kunci apa pun di
+     * tabel skorsing: mengunci (lockForUpdate) baris penutupan_presensi
+     * kelompok siswa pada $dari sampai $sampai (indeks unik tanggal dan
+     * kelompok; baris yang belum ada ikut terkunci sebagai celah, jadi
+     * penutupan hari di rentang itu menunggu sampai skorsing commit lalu
+     * membaca skorsingnya) dan baris presensi_harian siswa itu di rentang
+     * yang sama (indeks unik siswa_id dan tanggal). Penutupan yang sedang
+     * berjalan ditunggu sampai commit, jadi sesudah ini hasilnya terlihat.
+     */
+    public function kunciUntukSkorsing(int $siswaId, string $dari, string $sampai): void
+    {
+        PenutupanPresensi::query()
+            ->where('kelompok', KelompokPresensi::Siswa->value)
+            ->whereBetween('tanggal', [$dari, $sampai])
+            ->orderBy('tanggal')
+            ->lockForUpdate()
+            ->get(['id']);
+
+        PresensiHarian::query()
+            ->where('siswa_id', $siswaId)
+            ->whereBetween('tanggal', [$dari, $sampai])
+            ->orderBy('tanggal')
+            ->lockForUpdate()
+            ->get(['id']);
+    }
+
+    /**
+     * Dipanggil SkorsingService di dalam transaksinya SESUDAH skorsing
+     * ditulis atau dibatalkan, untuk rentang skorsing itu. Hanya hari sekolah
+     * siswa yang sudah ditutup dan tidak lewat hari ini (WaktuSekolah);
+     * hari yang belum ditutup tidak disentuh (penutupan nanti yang
+     * memutuskan), begitu pula hari libur dan hari tanpa sekolah. Per hari,
+     * menurut kontrak SkorsingPresensi (dibaca dengan kunci bersama, jadi
+     * hari milik skorsing lain tetap dihitung diskors):
+     * - diskors: alpa otomatis siswa itu yang tidak ditunjuk scan dihapus,
+     *   jumlah_alpa penutupan dikurangi, PresensiDihapus dipancarkan, dan
+     *   dicatat di log ("presensi", alpa_otomatis_dihapus) atas $penyebab.
+     *   Alpa manual, koreksi, atau yang dipindai tidak disentuh;
+     * - tidak diskors (skorsing dibatalkan): kalau siswa itu diharapkan hari
+     *   itu (aktif, punya rombel di tahun ajaran aktif, sudah masuk) dan
+     *   belum punya catatan, alpa otomatis dibuat lagi seperti penutupan,
+     *   jumlah_alpa ditambah, PresensiTercatat dipancarkan, dan dicatat di
+     *   log (alpa_otomatis_dipulihkan).
+     */
+    public function sesuaikanSkorsing(Model $penyebab, int $siswaId, string $dari, string $sampai): void
+    {
+        $batas = min($sampai, $this->waktuSekolah->hariIni());
+
+        if ($dari > $batas) {
+            return;
+        }
+
+        DB::transaction(function () use ($penyebab, $siswaId, $dari, $batas): void {
+            $tertutup = PenutupanPresensi::query()
+                ->where('kelompok', KelompokPresensi::Siswa->value)
+                ->where('hari_sekolah', true)
+                ->whereBetween('tanggal', [$dari, $batas])
+                ->orderBy('tanggal')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($tertutup as $hari) {
+                if ($this->skorsingPresensi->diskorsPada($siswaId, $hari->tanggal->toDateString())) {
+                    $this->hapusAlpaKarenaSkorsing($penyebab, $hari, $siswaId);
+                } else {
+                    $this->pulihkanAlpaKarenaPembatalan($penyebab, $hari, $siswaId);
+                }
+            }
+        });
+    }
+
+    private function hapusAlpaKarenaSkorsing(Model $penyebab, PenutupanPresensi $hari, int $siswaId): void
+    {
+        $tanggal = $hari->tanggal->toDateString();
+        $id = PresensiHarian::query()
+            ->where('siswa_id', $siswaId)
+            ->where('tanggal', $tanggal)
+            ->where('status', StatusPresensi::Alpa->value)
+            ->where('sumber', SumberPresensi::Otomatis->value)
+            ->whereRaw('not exists (select 1 from scan_presensi where scan_presensi.presensi_harian_id = presensi_harian.id)')
+            ->lockForUpdate()
+            ->value('id');
+
+        if ($id === null) {
+            return;
+        }
+
+        PresensiHarian::query()->whereKey($id)->delete();
+        $hari->update(['jumlah_alpa' => max(0, $hari->jumlah_alpa - 1)]);
+        PresensiDihapus::dispatch($tanggal, [$siswaId]);
+
+        activity('presensi')
+            ->performedOn($penyebab)
+            ->event(AksiPresensi::AlpaOtomatisDihapus->value)
+            ->withProperties(['tanggal' => $tanggal, 'kelompok' => $hari->kelompok->value, 'jumlah' => 1, 'presensi_harian_id' => [(int) $id], 'siswa_id' => $siswaId])
+            ->log(AksiPresensi::AlpaOtomatisDihapus->label());
+    }
+
+    private function pulihkanAlpaKarenaPembatalan(Model $penyebab, PenutupanPresensi $hari, int $siswaId): void
+    {
+        $tanggal = $hari->tanggal->toDateString();
+
+        if (PresensiHarian::query()->where('siswa_id', $siswaId)->where('tanggal', $tanggal)->lockForUpdate()->exists()) {
+            return;
+        }
+
+        $rombelId = $this->diharapkan(KelompokPresensi::Siswa, $tanggal, $siswaId)[$siswaId] ?? null;
+
+        if ($rombelId === null) {
+            return;
+        }
+
+        $sekarang = $this->waktuSekolah->sekarang()->format('Y-m-d H:i:s');
+        $baru = DB::table('presensi_harian')->insertOrIgnore([
+            'kelompok' => KelompokPresensi::Siswa->value,
+            'siswa_id' => $siswaId,
+            'ptk_id' => null,
+            'tanggal' => $tanggal,
+            'status' => StatusPresensi::Alpa->value,
+            'sumber' => SumberPresensi::Otomatis->value,
+            'rombel_id' => $rombelId,
+            'created_at' => $sekarang,
+            'updated_at' => $sekarang,
+        ]);
+
+        if ($baru === 0) {
+            return;
+        }
+
+        $id = (int) PresensiHarian::query()->where('siswa_id', $siswaId)->where('tanggal', $tanggal)->value('id');
+        $hari->update(['jumlah_alpa' => $hari->jumlah_alpa + 1]);
+        PresensiTercatat::dispatch($id, JenisKejadianPresensi::Alpa);
+
+        activity('presensi')
+            ->performedOn($penyebab)
+            ->event(AksiPresensi::AlpaOtomatisDipulihkan->value)
+            ->withProperties(['tanggal' => $tanggal, 'kelompok' => $hari->kelompok->value, 'jumlah' => 1, 'presensi_harian_id' => [$id], 'siswa_id' => $siswaId])
+            ->log(AksiPresensi::AlpaOtomatisDipulihkan->label());
     }
 
     /**
@@ -348,10 +490,11 @@ class PenutupanPresensiService
 
     /**
      * The people expected on that date, as id => rombel id (null for staff).
+     * $siswaId limits the students to one (the group of staff ignores it).
      *
      * @return array<int, int|null>
      */
-    private function diharapkan(KelompokPresensi $kelompok, string $tanggal): array
+    private function diharapkan(KelompokPresensi $kelompok, string $tanggal, ?int $siswaId = null): array
     {
         if ($kelompok === KelompokPresensi::Ptk) {
             return $this->hariWajibPtk->queryPtkWajib(Hari::dari($tanggal))
@@ -367,6 +510,7 @@ class PenutupanPresensiService
         }
 
         return $this->rombelSiswa->penempatanSiswaAktifTahunAjaranAktif()
+            ->when($siswaId !== null, fn (Builder $query): Builder => $query->where('penempatan_rombel.siswa_id', $siswaId))
             ->where(fn (Builder $query): Builder => $query->whereNull('siswa.tanggal_masuk')->orWhere('siswa.tanggal_masuk', '<=', $tanggal))
             ->get()
             ->mapWithKeys(fn (PenempatanRombel $penempatan): array => [(int) $penempatan->siswa_id => (int) $penempatan->rombel_id])

@@ -26,6 +26,8 @@ enum AksiPresensi: string
     case KehadiranKelasDisesuaikan = 'kehadiran_kelas_disesuaikan';
     case AlasanJurnalOtomatisDihapus = 'alasan_jurnal_otomatis_dihapus';
     case AlasanJurnalOtomatisDisetel = 'alasan_jurnal_otomatis_disetel';
+    case AlpaOtomatisDipulihkan = 'alpa_otomatis_dipulihkan';
+    case KehadiranKelasDisesuaikanSkorsing = 'kehadiran_kelas_disesuaikan_skorsing';
 
     public function label(): string
     {
@@ -48,6 +50,8 @@ enum AksiPresensi: string
             self::KehadiranKelasDisesuaikan => 'Kehadiran kelas disesuaikan dengan gerbang',
             self::AlasanJurnalOtomatisDihapus => 'Alasan jurnal otomatis dihapus',
             self::AlasanJurnalOtomatisDisetel => 'Alasan jurnal otomatis disetel',
+            self::AlpaOtomatisDipulihkan => 'Alpa otomatis dipulihkan karena skorsing dibatalkan',
+            self::KehadiranKelasDisesuaikanSkorsing => 'Kehadiran kelas disesuaikan dengan skorsing',
         };
     }
 }

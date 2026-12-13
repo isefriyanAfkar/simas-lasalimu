@@ -4,6 +4,8 @@ namespace App\Domains\Kesiswaan\Services;
 
 use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\Academic\Services\RombelSiswa;
+use App\Domains\Attendance\Services\PenutupanJurnalService;
+use App\Domains\Attendance\Services\PenutupanPresensiService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
@@ -52,6 +54,8 @@ class SkorsingService
         private PeriodeAkademik $periodeAkademik,
         private RombelSiswa $rombelSiswa,
         private WaktuSekolah $waktuSekolah,
+        private PenutupanPresensiService $penutupanPresensi,
+        private PenutupanJurnalService $penutupanJurnal,
     ) {}
 
     /**
@@ -87,6 +91,7 @@ class SkorsingService
 
         return DB::transaction(function () use ($pelaku, $siswa, $mulai, $selesai, $tahunAjaranId, $dasarId, $catatan): SkorsingSiswa {
             $this->poinService->kunciRingkasan($siswa, $tahunAjaranId);
+            $this->kunciPresensi($siswa->getKey(), $mulai, $selesai);
 
             $rombel = $this->rombelSiswa->rombelDi($siswa, $tahunAjaranId)
                 ?? throw ValidationException::withMessages(['siswa_id' => 'Siswa ini belum punya rombel di tahun ajaran skorsing itu.']);
@@ -118,6 +123,7 @@ class SkorsingService
                 'dicatat_oleh' => $pelaku->getKey(),
             ]);
 
+            $this->sesuaikanPresensi($skorsing, $siswa->getKey(), $mulai, $selesai);
             $this->catatLog($pelaku, $siswa, $skorsing, 'skorsing_dicatat', 'Skorsing siswa dicatat');
             event(new SkorsingBerubah($siswa->getKey(), $mulai, $selesai));
 
@@ -145,9 +151,13 @@ class SkorsingService
 
         $id = $skorsing instanceof SkorsingSiswa ? (int) $skorsing->getKey() : $skorsing;
 
-        return DB::transaction(function () use ($pelaku, $id, $teksAlasan): SkorsingSiswa {
-            $awal = SkorsingSiswa::query()->findOrFail($id);
+        $awal = SkorsingSiswa::query()->findOrFail($id);
+        $mulai = $awal->tanggal_mulai->toDateString();
+        $selesai = $awal->tanggal_selesai->toDateString();
+
+        return DB::transaction(function () use ($pelaku, $id, $teksAlasan, $awal, $mulai, $selesai): SkorsingSiswa {
             $this->poinService->kunciRingkasan($awal->siswa_id, $awal->tahun_ajaran_id);
+            $this->kunciPresensi((int) $awal->siswa_id, $mulai, $selesai);
 
             $terkini = SkorsingSiswa::query()->whereKey($id)->lockForUpdate()->firstOrFail();
 
@@ -161,12 +171,43 @@ class SkorsingService
                 'alasan_batal' => $teksAlasan,
             ]);
 
+            $this->sesuaikanPresensi($terkini, (int) $terkini->siswa_id, $mulai, $selesai);
+
             $siswa = Siswa::query()->findOrFail($terkini->siswa_id);
             $this->catatLog($pelaku, $siswa, $terkini, 'skorsing_dibatalkan', 'Skorsing siswa dibatalkan');
             event(new SkorsingBerubah($terkini->siswa_id, $terkini->tanggal_mulai->toDateString(), $terkini->tanggal_selesai->toDateString()));
 
             return $terkini;
         });
+    }
+
+    /**
+     * Langkah pertama sesudah kunci ringkasan, SEBELUM pembacaan biasa dan
+     * SEBELUM kunci apa pun di skorsing_siswa: menunggu penutupan gerbang dan
+     * jurnal serta penulisan jurnal yang sedang berjalan untuk rentang itu.
+     * Urutan ini yang menjaga tanpa deadlock: penutupan membaca skorsing
+     * dengan kunci bersama sesudah menyisipkan barisnya, jadi skorsing tidak
+     * boleh memegang kunci di skorsing_siswa sambil menunggu penutupan.
+     * Pembacaan biasa baru sesudahnya, supaya snapshot transaksi terbentuk
+     * setelah semua penulis presensi di rentang itu selesai.
+     */
+    private function kunciPresensi(int $siswaId, string $mulai, string $selesai): void
+    {
+        $this->penutupanPresensi->kunciUntukSkorsing($siswaId, $mulai, $selesai);
+        $this->penutupanJurnal->kunciUntukSkorsing($siswaId, $mulai, $selesai);
+    }
+
+    /**
+     * Menyesuaikan hari yang sudah ditutup dan kehadiran kelas dengan
+     * skorsing yang baru ditulis atau dibatalkan (rentang skorsing itu
+     * saja; hari milik skorsing lain tetap diskors menurut kontrak).
+     * Gerbang lebih dulu, karena kehadiran kelas sesudah pembatalan dihitung
+     * dari catatan gerbang.
+     */
+    private function sesuaikanPresensi(SkorsingSiswa $penyebab, int $siswaId, string $mulai, string $selesai): void
+    {
+        $this->penutupanPresensi->sesuaikanSkorsing($penyebab, $siswaId, $mulai, $selesai);
+        $this->penutupanJurnal->sesuaikanSkorsing($penyebab, $siswaId, $mulai, $selesai);
     }
 
     /**

@@ -9,10 +9,17 @@ namespace App\Domains\Attendance\Enums;
  * Hanya status dari penutupan yang boleh disesuaikan lagi dengan gerbang.
  * Skorsing: status ditetapkan sistem karena siswa sedang diskors, tidak
  * pernah diubah guru maupun disesuaikan dengan gerbang.
+ * Pembatalan skorsing: baris yang tadinya berasal skorsing dan ditulis ulang
+ * sistem saat skorsing dibatalkan, yaitu Hadir untuk siswa yang hari itu
+ * Hadir di gerbang (guru tidak bisa mencatatnya selama skorsing aktif), atau
+ * tidak hadir pada tanggal yang belum ditutup supaya penutupan
+ * memprosesnya. Tidak disesuaikan lagi dengan gerbang, karena bukan
+ * ketetapan penutupan.
  */
 enum AsalStatusKehadiran: string
 {
     case Guru = 'guru';
     case Penutupan = 'penutupan';
     case Skorsing = 'skorsing';
+    case PembatalanSkorsing = 'pembatalan_skorsing';
 }

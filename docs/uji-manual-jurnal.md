@@ -53,6 +53,21 @@ tampil sebagai teks "Skorsing" (bertanda `data-skorsing`), dan skrip
 | 45d | Isi materi dan foto, tekan **Simpan jurnal**, lalu buka lagi jurnalnya dari Hari ini | Jurnal tersimpan; siswa itu tetap tampil "Skorsing" tanpa kotak pilihan, dan ringkasan tetap tidak menghitungnya sebagai hadir atau tidak |
 | 45e | Di Rekap kehadiran kelas rombel itu, lihat kolom **Skorsing** | Siswa itu punya hitungan 1 di kolom Skorsing, bukan Alpa atau Bolos |
 
+### Memendekkan atau memperpanjang skorsing
+
+Tidak ada aksi ubah: koreksi rentang = **batal lalu catat ulang**. Siapkan
+siswa yang jurnalnya (hari sekolah yang sudah ditutup, misalnya Senin lalu)
+tercatat Alpa atau Bolos dan gerbangnya alpa otomatis, lalu BK menjatuhkan
+skorsing yang mencakup hari itu.
+
+| No | Langkah | Hasil yang diharapkan |
+|----|---------|-----------------------|
+| 46a | Sebagai BK, catat skorsing mundur yang mencakup hari yang sudah ditutup | Di jurnal guru hari itu siswa tampil "Skorsing"; di Rekap kehadiran kelas ia terhitung Skorsing, bukan Alpa atau Bolos; di rekap gerbang alpa otomatis hari itu hilang |
+| 46b | Batalkan skorsing itu (alasan wajib) | Rekap gerbang: alpa otomatis hari itu muncul lagi. Jurnal guru: siswa yang hari itu Hadir di gerbang tampil Hadir (bukan Bolos); siswa tanpa catatan gerbang menjadi Alpa; yang sakit di gerbang menjadi Sakit |
+| 46c | Catat ulang skorsing yang lebih **pendek** (misalnya 1–5 menjadi 1–3) | Hari 1–3 kembali Skorsing di gerbang (tanpa alpa) dan di kelas; hari 4–5 tetap seperti sesudah 46b (alpa di gerbang, Alpa atau Bolos atau Hadir di kelas menurut aturan) |
+| 46d | Batalkan lagi, lalu catat ulang yang lebih **panjang** (1–5 menjadi 1–7) | Hari 1–7 yang berpresensi menjadi Skorsing; alpa otomatis di gerbang hari itu hilang; hari yang belum ditutup tidak berubah sampai penutupan berjalan |
+| 46e | Catat skorsing berdampingan (1–3 lalu 4–6) dan batalkan yang pertama | Hari 4–6 tetap Skorsing di gerbang dan kelas; hanya hari 1–3 yang kembali |
+
 ## Keadaan gagal
 
 | No | Langkah | Hasil yang diharapkan |

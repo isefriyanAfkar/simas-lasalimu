@@ -23,6 +23,7 @@ use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -307,6 +308,142 @@ class PenutupanJurnalService
         }
 
         return $berubah;
+    }
+
+    /**
+     * Dipanggil SkorsingService di dalam transaksinya SEBELUM skorsing
+     * siswa itu ditulis atau dibatalkan, dan sebelum kunci apa pun di
+     * tabel skorsing. Urutannya, sama dengan urutan penulis jurnal
+     * (penutupan, semester, jurnal, kehadiran):
+     * 1. baris penutupan_jurnal pada $dari sampai $sampai (indeks unik
+     *    tanggal; tanggal yang belum ditutup ikut terkunci sebagai celah,
+     *    jadi penutupan tanggal itu menunggu skorsing commit lalu membaca
+     *    skorsingnya);
+     * 2. semester yang rentangnya beririsan dengan rentang itu. Guru yang
+     *    menyimpan jurnal memegang kunci bersama semester sejak langkah
+     *    pertama (kunciSasaran), jadi ini menunggu jurnal yang sedang
+     *    disimpan, dan jurnal yang baru mulai menunggu skorsing. Hanya ini
+     *    yang menutup celah jurnal yang baru dibuat dan belum punya baris
+     *    kehadiran untuk dikunci;
+     * 3. baris kehadiran_kelas siswa itu di rentang (lewat pertemuan_kelas
+     *    menurut tanggal; kehadiran_kelas sendiri tidak punya tanggal).
+     * Pembacaan biasa baru sesudah ini, jadi snapshot transaksi terbentuk
+     * sesudah semua penulis di rentang itu selesai.
+     */
+    public function kunciUntukSkorsing(int $siswaId, string $dari, string $sampai): void
+    {
+        PenutupanJurnal::query()
+            ->whereBetween('tanggal', [$dari, $sampai])
+            ->orderBy('tanggal')
+            ->lockForUpdate()
+            ->get(['id']);
+
+        Semester::query()
+            ->where('tanggal_mulai', '<=', $sampai)
+            ->where('tanggal_selesai', '>=', $dari)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id']);
+
+        KehadiranKelas::query()
+            ->where('siswa_id', $siswaId)
+            ->whereIn('pertemuan_kelas_id', PertemuanKelas::query()->whereBetween('tanggal', [$dari, $sampai])->select('id'))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id']);
+    }
+
+    /**
+     * Dipanggil SkorsingService di dalam transaksinya SESUDAH skorsing
+     * ditulis atau dibatalkan, untuk rentang skorsing itu saja. Setiap baris
+     * kehadiran_kelas siswa itu di rentang, menurut kontrak SkorsingPresensi
+     * (kunci bersama; hari milik skorsing lain tetap diskors):
+     * - diskors: status skorsing, asal skorsing, penanda skorsing (Alpa,
+     *   Bolos, Hadir, apa pun asalnya);
+     * - tidak diskors dan baris itu berasal skorsing (skorsing dibatalkan):
+     *   siswa yang hari itu Hadir di gerbang menjadi Hadir dengan asal
+     *   pembatalan skorsing, karena selama skorsing aktif guru tidak bisa
+     *   mencatat kehadirannya dan alpa atau bolos dari ketiadaan data itu
+     *   salah. Selain itu, kalau tanggalnya sudah ditutup (penutupan_jurnal),
+     *   statusnya dihitung dengan aturan penutupan dari catatan gerbang
+     *   (statusDariGerbang, asal penutupan); kalau belum ditutup, menjadi
+     *   tidak hadir (asal pembatalan skorsing) supaya penutupan
+     *   memprosesnya. Penanda dikosongkan.
+     * Setiap tanggal yang berubah dicatat di log ("presensi",
+     * kehadiran_kelas_disesuaikan_skorsing) atas $penyebab, dan
+     * KehadiranKelasBerubah dipancarkan (sesudah commit).
+     */
+    public function sesuaikanSkorsing(Model $penyebab, int $siswaId, string $dari, string $sampai): void
+    {
+        DB::transaction(function () use ($penyebab, $siswaId, $dari, $sampai): void {
+            $baris = KehadiranKelas::query()
+                ->with('pertemuan')
+                ->where('siswa_id', $siswaId)
+                ->whereIn('pertemuan_kelas_id', PertemuanKelas::query()->whereBetween('tanggal', [$dari, $sampai])->select('id'))
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($baris->isEmpty()) {
+                return;
+            }
+
+            $ditutup = PenutupanJurnal::query()
+                ->whereBetween('tanggal', [$dari, $sampai])
+                ->sharedLock()
+                ->pluck('tanggal')
+                ->map(fn (mixed $tanggal): string => CarbonImmutable::parse($tanggal)->toDateString())
+                ->flip();
+
+            foreach ($baris->groupBy(fn (KehadiranKelas $satu): string => $satu->pertemuan->tanggal->toDateString()) as $tanggal => $hari) {
+                $this->sesuaikanSkorsingSatuHari($penyebab, $siswaId, (string) $tanggal, $hari->all(), $ditutup->has((string) $tanggal));
+            }
+        });
+    }
+
+    /**
+     * @param  list<KehadiranKelas>  $hari
+     */
+    private function sesuaikanSkorsingSatuHari(Model $penyebab, int $siswaId, string $tanggal, array $hari, bool $ditutup): void
+    {
+        $diskors = $this->skorsingPresensi->diskorsPada($siswaId, $tanggal);
+        $gerbang = $diskors ? null : ($this->presensiGerbang->statusSiswaPada($tanggal, [$siswaId])[$siswaId] ?? null);
+        $adaGerbang = $diskors ? false : $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)->hariSekolah();
+        $hadirDiGerbang = $gerbang !== null && $gerbang['status'] === StatusPresensi::Hadir;
+        $berubah = 0;
+
+        foreach ($hari as $satu) {
+            if ($diskors) {
+                $baru = [StatusKehadiranKelas::Skorsing, AsalStatusKehadiran::Skorsing, PenandaKehadiran::Skorsing];
+            } elseif ($satu->asal_status === AsalStatusKehadiran::Skorsing || $satu->status === StatusKehadiranKelas::Skorsing) {
+                $baru = match (true) {
+                    $hadirDiGerbang => [StatusKehadiranKelas::Hadir, AsalStatusKehadiran::PembatalanSkorsing, null],
+                    $ditutup => [self::statusDariGerbang($gerbang, $adaGerbang, (string) $satu->pertemuan->selesai), AsalStatusKehadiran::Penutupan, null],
+                    default => [StatusKehadiranKelas::TidakHadir, AsalStatusKehadiran::PembatalanSkorsing, null],
+                };
+            } else {
+                continue;
+            }
+
+            if ($satu->status === $baru[0] && $satu->asal_status === $baru[1] && $satu->penanda === $baru[2]) {
+                continue;
+            }
+
+            $satu->update(['status' => $baru[0], 'asal_status' => $baru[1], 'penanda' => $baru[2]]);
+            $berubah++;
+        }
+
+        if ($berubah === 0) {
+            return;
+        }
+
+        KehadiranKelasBerubah::dispatch($tanggal, [$siswaId]);
+
+        activity('presensi')
+            ->performedOn($penyebab)
+            ->event(AksiPresensi::KehadiranKelasDisesuaikanSkorsing->value)
+            ->withProperties(['siswa_id' => $siswaId, 'tanggal' => $tanggal, 'jumlah' => $berubah, 'diskors' => $diskors])
+            ->log(AksiPresensi::KehadiranKelasDisesuaikanSkorsing->label());
     }
 
     /**
