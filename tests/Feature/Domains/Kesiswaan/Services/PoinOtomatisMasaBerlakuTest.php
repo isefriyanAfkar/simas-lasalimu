@@ -97,6 +97,45 @@ class PoinOtomatisMasaBerlakuTest extends TestCase
         $this->assertSame('di luar masa berlaku poin otomatis', CatatanPoin::query()->sole()->alasan_batal);
     }
 
+    public function test_batas_pengganti_membatalkan_catatan_tanpa_mengubah_pengaturan_dan_mengembalikan_jumlahnya(): void
+    {
+        $this->aturMulai(self::HARI);
+        $this->presensiAlpa($this->siswa->id);
+        $this->assertSame(0, $this->hitung($this->siswa->id));
+        $this->assertSame(5, RingkasanPoin::query()->sole()->total_pelanggaran);
+
+        $jumlah = app(PoinOtomatisService::class)->hitungUlang($this->siswa->id, self::HARI, '2026-11-25');
+
+        $this->assertSame(1, $jumlah);
+        $catatan = CatatanPoin::query()->sole();
+        $this->assertSame(PoinService::ALASAN_DI_LUAR_MASA_BERLAKU, $catatan->alasan_batal);
+        $this->assertSame(0, RingkasanPoin::query()->sole()->total_pelanggaran);
+        app()->forgetInstance(PengaturanPresensi::class);
+        $this->assertSame(self::HARI, app(PengaturanPresensi::class)->poin_mulai_berlaku);
+        $this->assertSame(0, app(PoinOtomatisService::class)->hitungUlang($this->siswa->id, self::HARI, '2026-11-25'));
+    }
+
+    public function test_batas_pengganti_tidak_membuat_catatan_pada_tanggal_sebelumnya(): void
+    {
+        $this->aturMulai('2026-11-01');
+        $this->presensiAlpa($this->siswa->id);
+
+        $jumlah = app(PoinOtomatisService::class)->hitungUlang($this->siswa->id, self::HARI, '2026-11-25');
+
+        $this->assertSame([0, 0, 0], [$jumlah, CatatanPoin::query()->count(), RingkasanPoin::query()->count()]);
+    }
+
+    public function test_hitung_ulang_biasa_mengembalikan_jumlah_catatan_yang_dibatalkan_karena_koreksi(): void
+    {
+        $this->aturMulai(self::HARI);
+        $this->presensiAlpa($this->siswa->id);
+        $this->hitung($this->siswa->id);
+        PresensiHarian::query()->where('siswa_id', $this->siswa->id)->update(['status' => StatusPresensi::Hadir->value]);
+
+        $this->assertSame(1, $this->hitung($this->siswa->id));
+        $this->assertSame(PoinService::ALASAN_KOREKSI_PRESENSI, CatatanPoin::query()->sole()->alasan_batal);
+    }
+
     public function test_siswa_yang_perlu_dihitung_adalah_gabungan_alpa_terlambat_bolos_dan_catatan_aktif_tanpa_ganda(): void
     {
         $this->aturMulai(self::HARI);
@@ -129,9 +168,9 @@ class PoinOtomatisMasaBerlakuTest extends TestCase
         $pengaturan->save();
     }
 
-    private function hitung(int $siswaId): void
+    private function hitung(int $siswaId): int
     {
-        app(PoinOtomatisService::class)->hitungUlang($siswaId, self::HARI);
+        return app(PoinOtomatisService::class)->hitungUlang($siswaId, self::HARI);
     }
 
     private function presensiAlpa(int $siswaId, string $tanggal = self::HARI): void

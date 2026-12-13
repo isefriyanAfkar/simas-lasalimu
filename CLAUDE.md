@@ -172,7 +172,8 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   Foundation ke Academic, People, atau Attendance dilarang; pakai kontrak
   (interface di Foundation, diisi domain lain, diikat di
   AppServiceProvider), seperti CalonKepalaSekolah dan CalonPembinaKesiswaan; polanya sama dengan
-  HariLiburPelajaran (kontrak Academic yang diisi Attendance).
+  HariLiburPelajaran (kontrak Academic yang diisi Attendance) dan
+  PoinOtomatisAktif (kontrak Attendance yang diisi Kesiswaan).
   Pengecualian lama yang sudah ada, jangan ditambah:
   - Model User ke People (Ptk, Siswa, WaliMurid);
   - UserPolicy ke People (Ptk);

@@ -8,6 +8,7 @@ use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -34,9 +35,12 @@ use Illuminate\Validation\ValidationException;
  *   Kunci yang tidak dikirim dianggap kosong, seperti mulai_berlaku;
  * - poin_mulai_berlaku kosong atau tanggal Y-m-d: tanggal pertama poin
  *   otomatis (alpa, terlambat, bolos) berlaku, kosong berarti belum
- *   berlaku sama sekali. Tanggal baru tidak sebelum hari ini; yang sudah
- *   lewat dipertahankan apa adanya. Kunci yang tidak dikirim dianggap
- *   kosong;
+ *   berlaku sama sekali. Tanggal baru tidak sebelum hari ini (masa sebelum
+ *   titik nol sudah diwakili saldo awal dari aplikasi lama; hitung mundur
+ *   berisiko menghitung alpa dua kali dan melempar banyak siswa ke tahap
+ *   tinggi sekaligus); yang sudah lewat dipertahankan apa adanya. Mengisi
+ *   atau memajukan ditolak selama masih ada catatan poin otomatis aktif
+ *   sebelum tanggal baru. Kunci yang tidak dikirim dianggap kosong;
  * - perubahan dicatat (log "presensi", event pengaturan_presensi_diubah)
  *   dengan nilai lama dan baru, dalam transaksi yang sama; simpan tanpa
  *   perubahan tidak mencatat apa pun.
@@ -150,10 +154,21 @@ class PengaturanPresensiService
     /**
      * Tanggal baru tidak sebelum hari ini, supaya poin otomatis tidak
      * mendadak muncul untuk hari yang sudah lewat; yang sudah lewat
-     * dipertahankan apa adanya. Tidak ada penutupan yang perlu dijaga:
-     * memundurkan atau memajukan tanggal hanya mengubah hari mana yang
-     * dihitung perintah hitung ulang poin, dan catatan di luar masa
-     * berlaku dibatalkan olehnya.
+     * dipertahankan apa adanya. Alasannya: masa sebelum titik nol sudah
+     * diwakili saldo awal dari aplikasi lama; hitung mundur berisiko
+     * menghitung alpa dua kali dan melempar banyak siswa ke tahap tinggi
+     * sekaligus.
+     *
+     * Memajukan tanggal (tanggal baru lebih akhir dari yang lama) atau
+     * mengisinya saat masih kosong ditolak selama masih ada catatan poin
+     * otomatis aktif bertanggal sebelum tanggal baru (kontrak
+     * PoinOtomatisAktif, diisi Kesiswaan), dibaca ulang setiap menyimpan.
+     * Pesannya menyebut jumlah catatan dan perintah membatalkannya:
+     * simas:hitung-ulang-poin dengan --mulai-berlaku (batas pengganti,
+     * tanpa mengubah pengaturan) bila tanggal lama ada; bila pengaturan
+     * kosong, tanpa --mulai-berlaku karena perintah itu sudah
+     * membatalkannya. Memundurkan atau mengosongkan tidak terkena aturan
+     * ini.
      *
      * @throws ValidationException
      */
@@ -167,6 +182,19 @@ class PengaturanPresensiService
 
         if ($baru < $hariIni) {
             throw ValidationException::withMessages(['poin_mulai_berlaku' => "Poin otomatis berlaku mulai tidak boleh sebelum hari ini ({$hariIni})."]);
+        }
+
+        if ($lama !== null && $baru < $lama) {
+            return;
+        }
+
+        $aktif = app(PoinOtomatisAktif::class)->sebelum($baru);
+
+        if ($aktif['jumlah'] > 0 && $aktif['terawal'] !== null) {
+            $sampai = min(CarbonImmutable::parse($baru)->subDay()->toDateString(), $hariIni);
+            $perintah = "php artisan simas:hitung-ulang-poin --dari={$aktif['terawal']} --sampai={$sampai}".($lama === null ? '' : " --mulai-berlaku={$baru}");
+
+            throw ValidationException::withMessages(['poin_mulai_berlaku' => "Masih ada {$aktif['jumlah']} catatan poin otomatis aktif sebelum {$baru}. Batalkan dulu dengan: {$perintah}"]);
         }
     }
 

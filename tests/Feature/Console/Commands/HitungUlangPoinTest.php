@@ -182,6 +182,110 @@ class HitungUlangPoinTest extends TestCase
         $this->assertSame(0, RingkasanPoin::query()->sole()->total_pelanggaran);
     }
 
+    public function test_rentang_eksplisit_membatalkan_catatan_aktif_sebelum_poin_mulai_berlaku_yang_dimajukan(): void
+    {
+        $this->aturMulai('2026-07-13');
+        $this->presensiAlpa($this->siswa->id, '2026-11-24');
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-11-24', '--sampai' => '2026-11-24'])->assertSuccessful();
+        $this->assertSame(5, RingkasanPoin::query()->sole()->total_pelanggaran);
+
+        $this->aturMulai('2026-11-25');
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-11-24', '--sampai' => '2026-11-24'])
+            ->expectsOutputToContain('1 tanggal, 1 siswa diproses, 0 gagal')
+            ->assertSuccessful();
+
+        $catatan = CatatanPoin::query()->sole();
+        $this->assertNotNull($catatan->dibatalkan_pada);
+        $this->assertSame(PoinService::ALASAN_DI_LUAR_MASA_BERLAKU, $catatan->alasan_batal);
+        $this->assertSame(0, RingkasanPoin::query()->sole()->total_pelanggaran);
+    }
+
+    public function test_mulai_berlaku_pengganti_membatalkan_catatan_tanpa_mengubah_pengaturan_dan_mencetak_jumlahnya(): void
+    {
+        $this->aturMulai('2026-07-13');
+        $this->presensiAlpa($this->siswa->id, '2026-11-24');
+        $this->presensiAlpa($this->siswaBaru()->id, '2026-11-24');
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-11-24', '--sampai' => '2026-11-24'])
+            ->expectsOutputToContain('0 catatan dibatalkan, 0 siswa terdampak')
+            ->assertSuccessful();
+
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-11-24', '--sampai' => '2026-11-25', '--mulai-berlaku' => '2026-11-25'])
+            ->expectsOutputToContain('2 tanggal, 2 siswa diproses, 0 gagal. 2 catatan dibatalkan, 2 siswa terdampak')
+            ->assertSuccessful();
+
+        $this->assertSame([PoinService::ALASAN_DI_LUAR_MASA_BERLAKU], CatatanPoin::query()->pluck('alasan_batal')->unique()->values()->all());
+        $this->assertSame(0, CatatanPoin::query()->whereNull('dibatalkan_pada')->count());
+        app()->forgetInstance(PengaturanPresensi::class);
+        $this->assertSame('2026-07-13', app(PengaturanPresensi::class)->poin_mulai_berlaku);
+    }
+
+    public function test_mulai_berlaku_pengganti_tidak_membuat_catatan_baru(): void
+    {
+        $this->aturMulai('2026-07-13');
+        $this->presensiAlpa($this->siswa->id, '2026-11-24');
+
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-11-24', '--sampai' => '2026-11-25', '--mulai-berlaku' => '2026-11-25'])
+            ->expectsOutputToContain('0 catatan dibatalkan, 0 siswa terdampak')
+            ->assertSuccessful();
+
+        $this->assertSame(0, CatatanPoin::query()->count());
+    }
+
+    public function test_mulai_berlaku_pengganti_lebih_awal_dari_yang_tersimpan_ditolak_tanpa_mengubah_apa_pun(): void
+    {
+        $this->aturMulai('2026-11-20');
+        $this->presensiAlpa($this->siswa->id, '2026-11-24');
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-11-24', '--sampai' => '2026-11-24'])->assertSuccessful();
+        $this->assertSame(1, CatatanPoin::query()->whereNull('dibatalkan_pada')->count());
+
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-11-18', '--sampai' => '2026-11-25', '--mulai-berlaku' => '2026-11-19'])
+            ->expectsOutputToContain('--mulai-berlaku (2026-11-19) tidak boleh lebih awal dari poin otomatis berlaku mulai yang tersimpan (2026-11-20)')
+            ->assertFailed();
+
+        $this->assertSame(1, CatatanPoin::query()->whereNull('dibatalkan_pada')->count());
+        $this->assertSame(5, RingkasanPoin::query()->sole()->total_pelanggaran);
+    }
+
+    public function test_mulai_berlaku_pengganti_sama_dengan_yang_tersimpan_diterima(): void
+    {
+        $this->aturMulai('2026-11-20');
+
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-11-24', '--sampai' => '2026-11-24', '--mulai-berlaku' => '2026-11-20'])
+            ->assertSuccessful();
+    }
+
+    public function test_mulai_berlaku_pengganti_ditolak_bila_pengaturan_masih_kosong(): void
+    {
+        $this->presensiAlpa($this->siswa->id, '2026-11-24');
+
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-11-24', '--sampai' => '2026-11-24', '--mulai-berlaku' => '2026-11-25'])
+            ->expectsOutputToContain('--mulai-berlaku hanya untuk memajukan, sedangkan poin otomatis berlaku mulai belum diisi')
+            ->assertFailed();
+
+        $this->assertSame(0, CatatanPoin::query()->count());
+    }
+
+    public function test_mulai_berlaku_pengganti_dengan_format_salah_ditolak(): void
+    {
+        $this->aturMulai('2026-07-13');
+
+        $this->artisan('simas:hitung-ulang-poin', ['--mulai-berlaku' => '25-11-2026'])
+            ->expectsOutputToContain('Format --mulai-berlaku harus Y-m-d')
+            ->assertFailed();
+    }
+
+    public function test_tanpa_opsi_mencetak_jumlah_catatan_dibatalkan_dan_siswa_terdampak(): void
+    {
+        $this->aturMulai('2026-07-13');
+        $this->presensiAlpa($this->siswa->id, '2026-11-24');
+        $this->artisan('simas:hitung-ulang-poin')->assertSuccessful();
+        $this->aturMulai('2026-11-25');
+
+        $this->artisan('simas:hitung-ulang-poin', ['--dari' => '2026-11-24', '--sampai' => '2026-11-25'])
+            ->expectsOutputToContain('1 catatan dibatalkan, 1 siswa terdampak')
+            ->assertSuccessful();
+    }
+
     public function test_galat_satu_siswa_dilaporkan_tanpa_menghentikan_yang_lain_dan_kode_keluar_gagal(): void
     {
         Exceptions::fake();
@@ -197,13 +301,13 @@ class HitungUlangPoinTest extends TestCase
                 parent::__construct(app(PresensiGerbang::class), app(RekapPresensiKelas::class), app(RombelSiswa::class), app(PeriodeAkademik::class), app(PoinService::class), app(WaktuSekolah::class));
             }
 
-            public function hitungUlang(int $siswaId, string $tanggal): void
+            public function hitungUlang(int $siswaId, string $tanggal, ?string $mulaiBerlaku = null): int
             {
                 if ($siswaId === $this->idGagal) {
                     throw new RuntimeException('Galat uji');
                 }
 
-                parent::hitungUlang($siswaId, $tanggal);
+                return parent::hitungUlang($siswaId, $tanggal, $mulaiBerlaku);
             }
         });
 

@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Domains\Kesiswaan;
 
+use App\Domains\Attendance\Enums\JenisKejadianPresensi;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Events\KehadiranKelasBerubah;
+use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Attendance\Models\PresensiHarian;
@@ -13,6 +15,7 @@ use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Domains\Attendance\Services\PenutupanJurnalService;
 use App\Domains\Attendance\Services\PenutupanPresensiService;
 use App\Domains\Attendance\Services\PertemuanGuru;
+use App\Domains\Attendance\Services\PresensiGerbang;
 use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
@@ -20,6 +23,7 @@ use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Kesiswaan\Enums\PemicuPoin;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
+use App\Domains\Kesiswaan\Listeners\HitungUlangPoinOtomatis;
 use App\Domains\Kesiswaan\Models\AturanPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\Kesiswaan\Models\RingkasanPoin;
@@ -34,7 +38,9 @@ use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
 use RuntimeException;
 use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
 use Tests\TestCase;
@@ -188,6 +194,7 @@ class PoinOtomatisLintasModulTest extends TestCase
     public function test_pendengar_yang_gagal_tidak_menggagalkan_presensi_dilaporkan_dan_melanjutkan_siswa_berikutnya(): void
     {
         Exceptions::fake();
+        Log::spy();
         $hitungan = $this->ganti(gagalUntuk: $this->andi->id);
         $petugas = $this->petugasPresensi();
         $this->travelTo(CarbonImmutable::parse('2026-12-07 10:00:00', 'Asia/Jakarta'));
@@ -200,6 +207,26 @@ class PoinOtomatisLintasModulTest extends TestCase
         $this->assertSame([[$this->andi->id, '2026-12-07'], [$this->andi->id, '2026-12-07'], [$this->budi->id, '2026-12-07']], $hitungan->panggilan);
         Exceptions::assertReported(RuntimeException::class);
         Exceptions::assertReportedCount(2);
+        Log::shouldHaveReceived('error')
+            ->with('Poin otomatis gagal dihitung ulang.', ['siswa_id' => $this->andi->id, 'tanggal' => '2026-12-07', 'exception' => RuntimeException::class])
+            ->twice();
+        Log::shouldNotHaveReceived('error', ['Poin otomatis gagal dihitung ulang.', ['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-07', 'exception' => RuntimeException::class]]);
+    }
+
+    public function test_galat_membaca_siswa_dan_tanggal_dicatat_dengan_id_presensi_dan_kelas_galat(): void
+    {
+        Exceptions::fake();
+        Log::spy();
+        $gerbang = Mockery::mock(PresensiGerbang::class);
+        $gerbang->shouldReceive('siswaDanTanggal')->once()->with(77)->andThrow(new RuntimeException('rahasia: nama siswa'));
+        $pendengar = new HitungUlangPoinOtomatis(app(PoinOtomatisService::class), $gerbang);
+
+        $pendengar->saatPresensiTercatat(new PresensiTercatat(77, JenisKejadianPresensi::Manual));
+
+        Log::shouldHaveReceived('error')
+            ->with('Poin otomatis gagal dihitung ulang.', ['presensi_harian_id' => 77, 'exception' => RuntimeException::class])
+            ->once();
+        Exceptions::assertReportedCount(1);
     }
 
     public function test_presensi_ptk_tidak_memanggil_hitung_ulang(): void
@@ -307,13 +334,15 @@ class PoinOtomatisLintasModulTest extends TestCase
 
             public function __construct(private ?int $gagalUntuk) {}
 
-            public function hitungUlang(int $siswaId, string $tanggal): void
+            public function hitungUlang(int $siswaId, string $tanggal, ?string $mulaiBerlaku = null): int
             {
                 $this->panggilan[] = [$siswaId, $tanggal];
 
                 if ($siswaId === $this->gagalUntuk) {
                     throw new RuntimeException('gagal hitung ulang');
                 }
+
+                return 0;
             }
         };
         $this->app->instance(PoinOtomatisService::class, $pengganti);

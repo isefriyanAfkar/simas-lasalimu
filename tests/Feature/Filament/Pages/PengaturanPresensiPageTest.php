@@ -3,6 +3,7 @@
 namespace Tests\Feature\Filament\Pages;
 
 use App\Domains\Attendance\Models\WaktuPresensi;
+use App\Domains\Attendance\Services\PoinOtomatisAktif;
 use App\Domains\Attendance\Services\WaktuPresensiService;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Models\User;
@@ -312,6 +313,35 @@ class PengaturanPresensiPageTest extends TestCase
             ->assertSee('Poin otomatis berlaku mulai: 1 Desember 2026')
             ->mountAction('ubahPengaturan')
             ->assertSchemaStateSet(['poin_mulai_berlaku' => '2026-12-01'], 'mountedActionSchema0');
+        CarbonImmutable::setTestNow();
+    }
+
+    public function test_memajukan_poin_mulai_berlaku_dengan_catatan_aktif_menampilkan_galat_di_kolomnya(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-29 10:00:00', 'Asia/Makassar'));
+        $this->actingAs(User::factory()->operator()->create());
+        $pengaturan = app(PengaturanPresensi::class);
+        $pengaturan->poin_mulai_berlaku = '2026-11-02';
+        $pengaturan->save();
+        $this->app->instance(PoinOtomatisAktif::class, new class implements PoinOtomatisAktif
+        {
+            public function sebelum(string $tanggal): array
+            {
+                return ['jumlah' => 3, 'terawal' => '2026-11-24'];
+            }
+        });
+
+        $halaman = Livewire::test(KelolaPengaturanPresensi::class)
+            ->callAction('ubahPengaturan', ['mulai_berlaku' => null, 'jurnal_mulai_berlaku' => null, 'poin_mulai_berlaku' => '2026-12-05'])
+            ->assertHasFormErrors(['poin_mulai_berlaku']);
+
+        $this->assertSame(
+            ['Masih ada 3 catatan poin otomatis aktif sebelum 2026-12-05. Batalkan dulu dengan: php artisan simas:hitung-ulang-poin --dari=2026-11-24 --sampai=2026-11-29 --mulai-berlaku=2026-12-05'],
+            $halaman->errors()->get('mountedActions.0.data.poin_mulai_berlaku'),
+        );
+
+        app()->forgetInstance(PengaturanPresensi::class);
+        $this->assertSame('2026-11-02', app(PengaturanPresensi::class)->poin_mulai_berlaku);
         CarbonImmutable::setTestNow();
     }
 

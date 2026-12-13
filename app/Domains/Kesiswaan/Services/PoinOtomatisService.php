@@ -79,30 +79,36 @@ class PoinOtomatisService
      * pengaturan itu kosong, tidak ada pemicu yang berlaku. Tanpa catatan
      * aktif tidak ada yang dikerjakan (tanpa kunci); catatan otomatis aktif
      * yang ada dibatalkan dengan PoinService::ALASAN_DI_LUAR_MASA_BERLAKU.
+     *
+     * $mulaiBerlaku (Y-m-d) menggantikan pengaturan hanya untuk pemanggilan
+     * ini, tanpa mengubah pengaturan; dipakai perintah hitung ulang untuk
+     * membatalkan catatan sebelum tanggal poin otomatis dimajukan. Pemanggil
+     * bertanggung jawab memastikan tanggal itu tidak lebih awal dari
+     * pengaturan. Mengembalikan banyak catatan otomatis yang dibatalkan.
      */
-    public function hitungUlang(int $siswaId, string $tanggal): void
+    public function hitungUlang(int $siswaId, string $tanggal, ?string $mulaiBerlaku = null): int
     {
         if ($tanggal > $this->waktuSekolah->hariIni()) {
-            return;
+            return 0;
         }
 
         $semester = $this->periodeAkademik->semesterPada($tanggal);
 
         if ($semester === null) {
-            return;
+            return 0;
         }
 
-        $berlaku = $this->berlakuPada($tanggal);
+        $berlaku = $this->berlakuPada($tanggal, $mulaiBerlaku ?? $this->mulaiBerlaku());
         $alasanBatal = $berlaku ? PoinService::ALASAN_KOREKSI_PRESENSI : PoinService::ALASAN_DI_LUAR_MASA_BERLAKU;
 
         if (($berlaku ? $this->pemicuYangBerlaku($siswaId, $tanggal, $semester) : []) === [] && ! $this->poinService->adaCatatanOtomatisAktif($siswaId, $tanggal)) {
-            return;
+            return 0;
         }
 
-        DB::transaction(function () use ($siswaId, $tanggal, $semester, $berlaku, $alasanBatal): void {
+        return DB::transaction(function () use ($siswaId, $tanggal, $semester, $berlaku, $alasanBatal): int {
             $this->poinService->kunciRingkasan($siswaId, (int) $semester->tahun_ajaran_id);
 
-            $this->poinService->sinkronOtomatis($siswaId, $tanggal, $semester, $berlaku ? $this->pemicuYangBerlaku($siswaId, $tanggal, $semester, true) : [], $alasanBatal);
+            return $this->poinService->sinkronOtomatis($siswaId, $tanggal, $semester, $berlaku ? $this->pemicuYangBerlaku($siswaId, $tanggal, $semester, true) : [], $alasanBatal);
         });
     }
 
@@ -137,10 +143,8 @@ class PoinOtomatisService
         return $gabungan;
     }
 
-    private function berlakuPada(string $tanggal): bool
+    private function berlakuPada(string $tanggal, ?string $mulai): bool
     {
-        $mulai = $this->mulaiBerlaku();
-
         return $mulai !== null && $tanggal >= $mulai;
     }
 

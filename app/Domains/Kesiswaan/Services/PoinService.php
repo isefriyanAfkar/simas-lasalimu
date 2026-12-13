@@ -284,9 +284,9 @@ class PoinService
      *
      * @param  array<string, array{rombel_id: int|null, jumlah_blok: int|null, batas_poin: int|null}>  $seharusnya  nilai PemicuPoin => rincian pemicu yang seharusnya ada
      */
-    public function sinkronOtomatis(int $siswaId, string $tanggal, Semester $semester, array $seharusnya, string $alasanBatal = self::ALASAN_KOREKSI_PRESENSI): void
+    public function sinkronOtomatis(int $siswaId, string $tanggal, Semester $semester, array $seharusnya, string $alasanBatal = self::ALASAN_KOREKSI_PRESENSI): int
     {
-        DB::transaction(function () use ($siswaId, $tanggal, $semester, $seharusnya, $alasanBatal): void {
+        return DB::transaction(function () use ($siswaId, $tanggal, $semester, $seharusnya, $alasanBatal): int {
             $tahunAjaranId = (int) $semester->tahun_ajaran_id;
             $this->kunciRingkasan($siswaId, $tahunAjaranId);
 
@@ -299,6 +299,7 @@ class PoinService
                 ->lockForUpdate()
                 ->get();
             $berubah = false;
+            $jumlahDibatalkan = 0;
 
             foreach ($aktif as $catatan) {
                 $rincian = $catatan->pemicu === null ? null : ($seharusnya[$catatan->pemicu->value] ?? null);
@@ -314,6 +315,7 @@ class PoinService
                 ]);
                 $this->catatLog(null, $catatan, $catatan->aturan, 'poin_otomatis_dibatalkan', 'Catatan poin otomatis dibatalkan', $alasanBatal);
                 $berubah = true;
+                $jumlahDibatalkan++;
             }
 
             $masihAktif = $aktif->filter(fn (CatatanPoin $catatan): bool => $catatan->dibatalkan_pada === null);
@@ -362,7 +364,31 @@ class PoinService
             if ($berubah) {
                 $this->perbaruiRingkasan($siswaId, $tahunAjaranId);
             }
+
+            return $jumlahDibatalkan;
         });
+    }
+
+    /**
+     * Banyak catatan otomatis aktif (belum dibatalkan) bertanggal sebelum
+     * $tanggal (Y-m-d) dan tanggal catatan terawalnya (null kalau tidak
+     * ada). Baca polos tanpa kunci, untuk pemeriksaan sebelum tanggal poin
+     * otomatis berlaku dimajukan (kontrak PoinOtomatisAktif di Attendance).
+     *
+     * @return array{jumlah: int, terawal: string|null}
+     */
+    public function ringkasCatatanOtomatisAktifSebelum(string $tanggal): array
+    {
+        $dasar = CatatanPoin::query()
+            ->where('sumber', SumberPoin::Otomatis->value)
+            ->whereNull('dibatalkan_pada')
+            ->where('tanggal', '<', $tanggal);
+        $terawal = (clone $dasar)->min('tanggal');
+
+        return [
+            'jumlah' => (clone $dasar)->count(),
+            'terawal' => $terawal === null ? null : substr((string) $terawal, 0, 10),
+        ];
     }
 
     /**

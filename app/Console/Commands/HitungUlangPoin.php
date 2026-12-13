@@ -24,8 +24,20 @@ use Throwable;
  * adanya (tidak dipangkas), --sampai boleh hari ini, paling banyak
  * BATAS_HARI hari. Galat satu siswa dilaporkan dan tidak menghentikan yang
  * lain; kode keluar gagal bila ada yang gagal. Aman dijalankan berulang.
+ *
+ * --mulai-berlaku=Y-m-d memakai tanggal itu sebagai batas masa berlaku
+ * pengganti selama perintah ini, tanpa mengubah pengaturan, supaya catatan
+ * otomatis sebelum tanggal yang akan datang bisa dibatalkan SEBELUM
+ * pengaturan dimajukan (Pengaturan Presensi menolak memajukan selama masih
+ * ada catatan aktif sebelum tanggal baru). Hanya untuk memajukan: ditolak
+ * bila lebih awal dari poin_mulai_berlaku tersimpan atau pengaturan masih
+ * kosong, jadi bukan jalan belakang untuk hitung mundur. Opsi ini membuat
+ * rentang eksplisit (tidak dipangkas).
+ *
+ * Setiap putaran mencetak banyak catatan otomatis yang dibatalkan dan
+ * banyak siswa yang terdampak (dari nilai kembalian hitungUlang).
  */
-#[Signature('simas:hitung-ulang-poin {--dari= : Tanggal awal (Y-m-d)} {--sampai= : Tanggal akhir (Y-m-d), boleh hari ini}')]
+#[Signature('simas:hitung-ulang-poin {--dari= : Tanggal awal (Y-m-d)} {--sampai= : Tanggal akhir (Y-m-d), boleh hari ini} {--mulai-berlaku= : Batas masa berlaku pengganti (Y-m-d), hanya untuk memajukan}')]
 #[Description('Hitung ulang poin otomatis (alpa, terlambat, bolos) untuk rentang tanggal')]
 class HitungUlangPoin extends Command
 {
@@ -45,11 +57,30 @@ class HitungUlangPoin extends Command
         $kemarin = CarbonImmutable::parse($hariIni)->subDay()->toDateString();
         $dariOpsi = $this->option('dari');
         $sampaiOpsi = $this->option('sampai');
-        $eksplisit = $dariOpsi !== null || $sampaiOpsi !== null;
+        $penggantiOpsi = $this->option('mulai-berlaku');
+        $eksplisit = $dariOpsi !== null || $sampaiOpsi !== null || $penggantiOpsi !== null;
 
-        foreach (['dari' => $dariOpsi, 'sampai' => $sampaiOpsi] as $nama => $nilai) {
+        foreach (['dari' => $dariOpsi, 'sampai' => $sampaiOpsi, 'mulai-berlaku' => $penggantiOpsi] as $nama => $nilai) {
             if ($nilai !== null && ! self::tanggalSah((string) $nilai)) {
                 $this->components->error("Format --{$nama} harus Y-m-d, misalnya 2026-11-25.");
+
+                return self::FAILURE;
+            }
+        }
+
+        $pengganti = $penggantiOpsi !== null ? (string) $penggantiOpsi : null;
+
+        if ($pengganti !== null) {
+            $tersimpan = $service->mulaiBerlaku();
+
+            if ($tersimpan === null) {
+                $this->components->error('--mulai-berlaku hanya untuk memajukan, sedangkan poin otomatis berlaku mulai belum diisi di Pengaturan Presensi. Tanpa opsi ini, perintah sudah membatalkan semua catatan di rentang itu.');
+
+                return self::FAILURE;
+            }
+
+            if ($pengganti < $tersimpan) {
+                $this->components->error("--mulai-berlaku ({$pengganti}) tidak boleh lebih awal dari poin otomatis berlaku mulai yang tersimpan ({$tersimpan}); opsi ini hanya untuk memajukan.");
 
                 return self::FAILURE;
             }
@@ -98,6 +129,8 @@ class HitungUlangPoin extends Command
 
         $diproses = 0;
         $gagal = 0;
+        $dibatalkan = 0;
+        $siswaTerdampak = [];
 
         for ($tanggal = CarbonImmutable::parse($dari); $tanggal->toDateString() <= $sampai; $tanggal = $tanggal->addDay()) {
             $tanggalIni = $tanggal->toDateString();
@@ -106,7 +139,12 @@ class HitungUlangPoin extends Command
                 $diproses++;
 
                 try {
-                    $service->hitungUlang($siswaId, $tanggalIni);
+                    $jumlah = $service->hitungUlang($siswaId, $tanggalIni, $pengganti);
+
+                    if ($jumlah > 0) {
+                        $dibatalkan += $jumlah;
+                        $siswaTerdampak[$siswaId] = true;
+                    }
                 } catch (Throwable $galat) {
                     $gagal++;
                     report($galat);
@@ -115,7 +153,12 @@ class HitungUlangPoin extends Command
             }
         }
 
-        $ringkasan = "{$dari} sampai {$sampai}: {$jumlahTanggal} tanggal, {$diproses} siswa diproses, {$gagal} gagal.";
+        $terdampak = count($siswaTerdampak);
+        $ringkasan = "{$dari} sampai {$sampai}: {$jumlahTanggal} tanggal, {$diproses} siswa diproses, {$gagal} gagal. {$dibatalkan} catatan dibatalkan, {$terdampak} siswa terdampak.";
+
+        if ($pengganti !== null) {
+            $this->components->info("Batas masa berlaku pengganti {$pengganti} dipakai; pengaturan tidak diubah.");
+        }
 
         if ($gagal > 0) {
             $this->components->error($ringkasan);

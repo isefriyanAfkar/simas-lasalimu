@@ -16,7 +16,11 @@ use Spatie\LaravelSettings\Settings;
  *   ada penutupan jurnal.
  * - poin_mulai_berlaku: tanggal pertama (Y-m-d) poin otomatis (alpa,
  *   terlambat, bolos) berlaku. Tanggal sebelumnya tidak menghasilkan poin
- *   otomatis. Null berarti poin otomatis belum berlaku sama sekali.
+ *   otomatis. Null berarti poin otomatis belum berlaku sama sekali. Tidak
+ *   boleh tanggal lampau saat diisi: masa sebelum titik nol sudah
+ *   diwakili saldo awal dari aplikasi lama; hitung mundur berisiko
+ *   menghitung alpa dua kali dan melempar banyak siswa ke tahap tinggi
+ *   sekaligus.
  *
  * Docblock pada properti membuat spatie/laravel-settings berhenti memakai
  * tipe properti untuk cast (ia hanya membaca @var di docblock), jadi
