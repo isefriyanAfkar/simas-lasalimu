@@ -13,6 +13,7 @@ use App\Domains\Kesiswaan\Enums\JenisPoin;
 use App\Domains\Kesiswaan\Enums\SumberPoin;
 use App\Domains\Kesiswaan\Models\AturanPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
+use App\Domains\Kesiswaan\Models\SkorsingSiswa;
 use App\Domains\People\Models\Siswa;
 use Database\Seeders\AturanPoinSeeder;
 use Database\Seeders\PeranDanIzinSeeder;
@@ -22,7 +23,7 @@ use Tests\TestCase;
 
 /**
  * Pemeriksaan pemakaian oleh poin kesiswaan (catatan_poin, ringkasan_poin,
- * tindak_lanjut_poin) sebelum tahun ajaran atau rombel dihapus.
+ * tindak_lanjut_poin, skorsing_siswa) sebelum tahun ajaran atau rombel dihapus.
  */
 class PemakaianPoinTest extends TestCase
 {
@@ -94,6 +95,40 @@ class PemakaianPoinTest extends TestCase
         ]);
 
         $this->assertTahunAjaranDitolak('Tahun ajaran 2026/2027 sudah dipakai oleh 1 catatan poin, 1 ringkasan poin, dan 1 tindak lanjut poin dan tidak bisa dihapus.');
+    }
+
+    public function test_a_school_year_with_only_suspensions_cannot_be_deleted(): void
+    {
+        SkorsingSiswa::factory()->create(['siswa_id' => $this->siswa->id, 'rombel_id' => $this->rombel->id, 'tahun_ajaran_id' => $this->tahunAjaran->id]);
+        SkorsingSiswa::factory()->create(['siswa_id' => $this->siswa->id, 'rombel_id' => $this->rombel->id, 'tahun_ajaran_id' => $this->tahunAjaran->id, 'tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-11']);
+
+        $this->assertTahunAjaranDitolak('Tahun ajaran 2026/2027 sudah dipakai oleh 2 skorsing dan tidak bisa dihapus.');
+    }
+
+    public function test_a_school_year_with_a_point_follow_up_and_suspensions_names_each_count(): void
+    {
+        DB::table('tindak_lanjut_poin')->insert([
+            'siswa_id' => $this->siswa->id, 'tahun_ajaran_id' => $this->tahunAjaran->id, 'tahap' => 80, 'total_saat_tercapai' => 85,
+            'tercapai_pada' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        SkorsingSiswa::factory()->create(['siswa_id' => $this->siswa->id, 'rombel_id' => $this->rombel->id, 'tahun_ajaran_id' => $this->tahunAjaran->id]);
+
+        $this->assertTahunAjaranDitolak('Tahun ajaran 2026/2027 sudah dipakai oleh 1 tindak lanjut poin dan 1 skorsing dan tidak bisa dihapus.');
+    }
+
+    public function test_a_rombel_used_by_suspensions_cannot_be_deleted(): void
+    {
+        SkorsingSiswa::factory()->create(['siswa_id' => $this->siswa->id, 'rombel_id' => $this->rombel->id, 'tahun_ajaran_id' => $this->lain->id]);
+        SkorsingSiswa::factory()->create(['siswa_id' => $this->siswa->id, 'rombel_id' => $this->rombel->id, 'tahun_ajaran_id' => $this->lain->id, 'tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-11']);
+
+        try {
+            app(RombelService::class)->delete($this->rombel);
+            $this->fail('Rombel dengan skorsing terhapus.');
+        } catch (PelanggaranAturanAkademik $exception) {
+            $this->assertSame("Rombel {$this->rombel->nama} sudah dipakai oleh 2 skorsing dan tidak bisa dihapus.", $exception->getMessage());
+        }
+
+        $this->assertNotNull(Rombel::query()->find($this->rombel->id));
     }
 
     public function test_a_school_year_without_points_is_still_deleted_even_when_another_has_them(): void

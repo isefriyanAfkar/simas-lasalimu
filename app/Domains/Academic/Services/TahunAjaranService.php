@@ -183,8 +183,10 @@ class TahunAjaranService
             $jumlahRingkasanPoin = DB::table('ringkasan_poin')->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
             $jumlahTindakLanjutPoin = DB::table('tindak_lanjut_poin')->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
 
-            if ($jumlahCatatanPoin + $jumlahRingkasanPoin + $jumlahTindakLanjutPoin > 0) {
-                throw PelanggaranAturanAkademik::tahunAjaranDipakaiPoin($tahunAjaran->nama, $jumlahCatatanPoin, $jumlahRingkasanPoin, $jumlahTindakLanjutPoin);
+            $jumlahSkorsing = DB::table('skorsing_siswa')->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
+
+            if ($jumlahCatatanPoin + $jumlahRingkasanPoin + $jumlahTindakLanjutPoin + $jumlahSkorsing > 0) {
+                throw PelanggaranAturanAkademik::tahunAjaranDipakaiPoin($tahunAjaran->nama, $jumlahCatatanPoin, $jumlahRingkasanPoin, $jumlahTindakLanjutPoin, $jumlahSkorsing);
             }
 
             // A saved import, or one not over yet, keeps its school year

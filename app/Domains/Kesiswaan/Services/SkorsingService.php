@@ -1,0 +1,285 @@
+<?php
+
+namespace App\Domains\Kesiswaan\Services;
+
+use App\Domains\Academic\Services\PeriodeAkademik;
+use App\Domains\Academic\Services\RombelSiswa;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
+use App\Domains\Kesiswaan\Enums\TahapPoin;
+use App\Domains\Kesiswaan\Events\SkorsingBerubah;
+use App\Domains\Kesiswaan\Models\SkorsingSiswa;
+use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
+use App\Domains\People\Models\Siswa;
+use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Satu-satunya penulis skorsing_siswa. BK menjatuhkan skorsing (catat) dan
+ * membatalkannya (batal); skorsing tidak pernah diubah atau dihapus.
+ *
+ * Hak: hanya guru BK (PetugasKesiswaan::akunAdalahBk); yang lain ditolak
+ * dengan AuthorizationException, tidak bergantung pada layar.
+ *
+ * Kunci: catat dan batal berjalan dalam DB::transaction dan lebih dulu
+ * mengunci baris ringkasan_poin siswa untuk tahun ajaran skorsing itu
+ * (PoinService::kunciRingkasan), kunci yang sama dengan penulisan poin dan
+ * tindak lanjut, lalu memeriksa tumpang tindih dengan lockForUpdate. Dua
+ * skorsing bersamaan untuk siswa yang sama jadi berurutan.
+ *
+ * Aturan: kedua tanggal berada di tahun ajaran yang sama (dibaca lewat
+ * PeriodeAkademik::semesterPada; tanggal lampau dan masa depan boleh);
+ * rombel yang disalin adalah rombel siswa di tahun ajaran itu; dasar
+ * tindak lanjut, kalau diisi, harus tahap 80 milik siswa yang sama di
+ * tahun ajaran yang sama; skorsing aktif (belum dibatalkan) siswa yang
+ * sama tidak boleh beririsan, tetapi berdampingan (selesai H, mulai H+1)
+ * boleh.
+ *
+ * Log aktivitas ('kesiswaan', subjek siswa, pelaku) hanya memuat id
+ * skorsing, siswa, dan rentang tanggal. Catatan dan alasan batal adalah
+ * teks bebas BK dan tidak masuk log. Event SkorsingBerubah terpancar
+ * setelah commit.
+ */
+class SkorsingService
+{
+    public const string LOG_NAME = PoinService::LOG_NAME;
+
+    public function __construct(
+        private PoinService $poinService,
+        private PetugasKesiswaan $petugasKesiswaan,
+        private PeriodeAkademik $periodeAkademik,
+        private RombelSiswa $rombelSiswa,
+        private WaktuSekolah $waktuSekolah,
+    ) {}
+
+    /**
+     * Menjatuhkan skorsing. $data: siswa_id (wajib), tanggal_mulai dan
+     * tanggal_selesai (Y-m-d, wajib), tindak_lanjut_poin_id (boleh kosong),
+     * catatan (boleh kosong, paling banyak 2000 karakter).
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function catat(User $pelaku, array $data): SkorsingSiswa
+    {
+        $this->pastikanBk($pelaku);
+
+        $siswa = $this->siswa($data['siswa_id'] ?? null);
+        $mulai = $this->tanggal($data['tanggal_mulai'] ?? null, 'tanggal_mulai');
+        $selesai = $this->tanggal($data['tanggal_selesai'] ?? null, 'tanggal_selesai');
+
+        if ($selesai < $mulai) {
+            throw ValidationException::withMessages(['tanggal_selesai' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.']);
+        }
+
+        $tahunAjaranId = $this->tahunAjaranId($mulai, 'tanggal_mulai');
+
+        if ($this->tahunAjaranId($selesai, 'tanggal_selesai') !== $tahunAjaranId) {
+            throw ValidationException::withMessages(['tanggal_selesai' => 'Tanggal mulai dan tanggal selesai harus berada di tahun ajaran yang sama.']);
+        }
+
+        $dasarId = $this->idOpsional($data['tindak_lanjut_poin_id'] ?? null);
+        $catatan = $this->catatan($data['catatan'] ?? null);
+
+        return DB::transaction(function () use ($pelaku, $siswa, $mulai, $selesai, $tahunAjaranId, $dasarId, $catatan): SkorsingSiswa {
+            $this->poinService->kunciRingkasan($siswa, $tahunAjaranId);
+
+            $rombel = $this->rombelSiswa->rombelDi($siswa, $tahunAjaranId)
+                ?? throw ValidationException::withMessages(['siswa_id' => 'Siswa ini belum punya rombel di tahun ajaran skorsing itu.']);
+
+            if ($dasarId !== null) {
+                $this->pastikanDasarSah($dasarId, $siswa, $tahunAjaranId);
+            }
+
+            $beririsan = SkorsingSiswa::query()
+                ->where('siswa_id', $siswa->getKey())
+                ->whereNull('dibatalkan_pada')
+                ->where('tanggal_mulai', '<=', $selesai)
+                ->where('tanggal_selesai', '>=', $mulai)
+                ->lockForUpdate()
+                ->exists();
+
+            if ($beririsan) {
+                throw ValidationException::withMessages(['tanggal_mulai' => 'Siswa ini sudah punya skorsing aktif yang tanggalnya beririsan. Batalkan dulu skorsing yang lama kalau perlu diganti.']);
+            }
+
+            $skorsing = SkorsingSiswa::query()->create([
+                'siswa_id' => $siswa->getKey(),
+                'tahun_ajaran_id' => $tahunAjaranId,
+                'rombel_id' => $rombel->getKey(),
+                'tanggal_mulai' => $mulai,
+                'tanggal_selesai' => $selesai,
+                'tindak_lanjut_poin_id' => $dasarId,
+                'catatan' => $catatan,
+                'dicatat_oleh' => $pelaku->getKey(),
+            ]);
+
+            $this->catatLog($pelaku, $siswa, $skorsing, 'skorsing_dicatat', 'Skorsing siswa dicatat');
+            event(new SkorsingBerubah($siswa->getKey(), $mulai, $selesai));
+
+            return $skorsing;
+        });
+    }
+
+    /**
+     * Membatalkan skorsing dengan alasan wajib. Skorsing dibaca ulang di
+     * bawah kunci, jadi dua pembatalan bersamaan tidak bisa lolos keduanya
+     * dan model usang tidak menipu.
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function batal(User $pelaku, SkorsingSiswa|int $skorsing, string $alasan): SkorsingSiswa
+    {
+        $this->pastikanBk($pelaku);
+
+        $teksAlasan = trim($alasan);
+
+        if ($teksAlasan === '') {
+            throw ValidationException::withMessages(['alasan' => 'Alasan pembatalan wajib diisi.']);
+        }
+
+        $id = $skorsing instanceof SkorsingSiswa ? (int) $skorsing->getKey() : $skorsing;
+
+        return DB::transaction(function () use ($pelaku, $id, $teksAlasan): SkorsingSiswa {
+            $awal = SkorsingSiswa::query()->findOrFail($id);
+            $this->poinService->kunciRingkasan($awal->siswa_id, $awal->tahun_ajaran_id);
+
+            $terkini = SkorsingSiswa::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+
+            if ($terkini->dibatalkan()) {
+                throw ValidationException::withMessages(['alasan' => 'Skorsing ini sudah dibatalkan.']);
+            }
+
+            $terkini->update([
+                'dibatalkan_pada' => $this->waktuSekolah->sekarang(),
+                'dibatalkan_oleh' => $pelaku->getKey(),
+                'alasan_batal' => $teksAlasan,
+            ]);
+
+            $siswa = Siswa::query()->findOrFail($terkini->siswa_id);
+            $this->catatLog($pelaku, $siswa, $terkini, 'skorsing_dibatalkan', 'Skorsing siswa dibatalkan');
+            event(new SkorsingBerubah($terkini->siswa_id, $terkini->tanggal_mulai->toDateString(), $terkini->tanggal_selesai->toDateString()));
+
+            return $terkini;
+        });
+    }
+
+    /**
+     * @throws AuthorizationException
+     */
+    private function pastikanBk(User $pelaku): void
+    {
+        if (! $this->petugasKesiswaan->akunAdalahBk($pelaku)) {
+            throw new AuthorizationException('Hanya guru BK yang boleh mengelola skorsing.');
+        }
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function siswa(mixed $id): Siswa
+    {
+        $nilai = is_int($id) || is_string($id) ? filter_var($id, FILTER_VALIDATE_INT) : false;
+
+        return ($nilai === false ? null : Siswa::query()->find($nilai))
+            ?? throw ValidationException::withMessages(['siswa_id' => 'Siswa tidak ditemukan.']);
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function tanggal(mixed $tanggal, string $field): string
+    {
+        if (is_string($tanggal) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal) === 1) {
+            $terurai = CarbonImmutable::createFromFormat('Y-m-d', $tanggal);
+
+            if ($terurai?->format('Y-m-d') === $tanggal) {
+                return $tanggal;
+            }
+        }
+
+        throw ValidationException::withMessages([$field => 'Tanggal wajib diisi dengan tanggal yang valid.']);
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function tahunAjaranId(string $tanggal, string $field): int
+    {
+        $semester = $this->periodeAkademik->semesterPada($tanggal)
+            ?? throw ValidationException::withMessages([$field => 'Tanggal ini tidak berada di semester mana pun.']);
+
+        return (int) $semester->tahun_ajaran_id;
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function idOpsional(mixed $id): ?int
+    {
+        if ($id === null || $id === '') {
+            return null;
+        }
+
+        $nilai = is_int($id) || is_string($id) ? filter_var($id, FILTER_VALIDATE_INT) : false;
+
+        if ($nilai === false) {
+            throw ValidationException::withMessages(['tindak_lanjut_poin_id' => 'Dasar tindak lanjut tidak valid.']);
+        }
+
+        return $nilai;
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function catatan(mixed $nilai): ?string
+    {
+        $teks = is_string($nilai) ? trim($nilai) : '';
+
+        if ($teks === '') {
+            return null;
+        }
+
+        if (mb_strlen($teks) > 2000) {
+            throw ValidationException::withMessages(['catatan' => 'Catatan terlalu panjang (paling banyak 2000 karakter).']);
+        }
+
+        return $teks;
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function pastikanDasarSah(int $dasarId, Siswa $siswa, int $tahunAjaranId): void
+    {
+        $dasar = TindakLanjutPoin::query()->find($dasarId);
+
+        if ($dasar === null
+            || $dasar->siswa_id !== $siswa->getKey()
+            || $dasar->tahap !== TahapPoin::Tahap80
+            || $dasar->tahun_ajaran_id !== $tahunAjaranId) {
+            throw ValidationException::withMessages(['tindak_lanjut_poin_id' => 'Dasar skorsing harus tindak lanjut tahap 80 milik siswa ini di tahun ajaran yang sama.']);
+        }
+    }
+
+    private function catatLog(User $pelaku, Siswa $siswa, SkorsingSiswa $skorsing, string $event, string $deskripsi): void
+    {
+        activity(self::LOG_NAME)
+            ->causedBy($pelaku)
+            ->performedOn($siswa)
+            ->event($event)
+            ->withProperties([
+                'skorsing_id' => $skorsing->getKey(),
+                'siswa_id' => $skorsing->siswa_id,
+                'tanggal_mulai' => $skorsing->tanggal_mulai->toDateString(),
+                'tanggal_selesai' => $skorsing->tanggal_selesai->toDateString(),
+            ])
+            ->log($deskripsi);
+    }
+}

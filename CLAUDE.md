@@ -307,6 +307,26 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   boleh melihat rahasia (Pembina dan
   lainnya) juga tidak boleh mencatat butir rahasia: PoinService menolaknya
   dan PilihanAturanPoin::pelanggaranUntuk tidak menampilkannya.
+- Skorsing (tabel skorsing_siswa) hanya ditulis lewat
+  App\Domains\Kesiswaan\Services\SkorsingService: hanya BK, hanya catat dan
+  batal (tanpa ubah; koreksi rentang = batal lalu catat ulang), rentang
+  tanggal_mulai sampai tanggal_selesai inklusif di satu tahun ajaran,
+  tanggal lampau dan masa depan boleh, tidak beririsan dengan skorsing
+  aktif lain siswa yang sama, dasar opsional tindak lanjut tahap 80, di
+  bawah kunci PoinService::kunciRingkasan. Attendance membaca skorsing
+  hanya lewat kontrak SkorsingPresensi (interface di Attendance, diisi
+  Kesiswaan), tidak pernah dari tabelnya. Pada hari skorsing: penutupan
+  gerbang tidak membuat alpa dan tidak ada status baru di presensi_harian;
+  kehadiran kelas berstatus Skorsing yang mendahului status gerbang dan
+  tidak bisa ditimpa guru; hari itu keluar dari penyebut persen hadir;
+  tidak ada poin otomatis (catatan aktif dibatalkan dengan
+  PoinService::ALASAN_SKORSING). Mencatat dan membatalkan skorsing
+  menyesuaikan hari yang sudah ditutup di gerbang dan kelas; saat batal,
+  siswa yang hari itu Hadir di gerbang menjadi Hadir di kelas, yang lain
+  diproses ulang lewat logika penutupan. Fakta dan tanggal skorsing tidak
+  rahasia (dibaca lewat PoinSiswa menurut penonton); dasar, catatan, dan
+  alasan batal hanya untuk BK dan kepala sekolah, operator tidak melihat
+  apa pun, dan log aktivitas hanya memuat id, siswa, dan rentang.
 - Jam pelajaran pada suatu tanggal (jam ke berapa berlangsung pukul
   berapa, dan apakah hari itu ada pelajaran) tidak pernah di-query sendiri
   dari pola_jam, slot_pola_jam, pola_jam_mingguan, periode_khusus, atau
@@ -356,8 +376,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   pemiliknya boleh menghitung baris pertemuan_kelas, kehadiran_kelas, dan
   penggantian_guru sendiri, dengan sharedLock, hanya untuk pesan "sudah dipakai oleh N ...".
   Pemeriksaan yang sama (TahunAjaranService dan RombelService) boleh
-  menghitung catatan_poin, ringkasan_poin, dan tindak_lanjut_poin dengan
-  sharedLock, hanya untuk pesan "sudah dipakai oleh N ...".
+  menghitung catatan_poin, ringkasan_poin, tindak_lanjut_poin, dan
+  skorsing_siswa dengan sharedLock, hanya untuk pesan "sudah dipakai oleh
+  N ...".
 - Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
   disimpan atau dirakit sendiri. Selalu
   baca lewat $rombel->nama, atau App\Domains\Academic\Models\Rombel::namaDari()

@@ -174,6 +174,12 @@ class RombelService
                 throw PelanggaranAturanAkademik::rombelDipakaiCatatanPoin($terkunci->nama, $jumlahPoin);
             }
 
+            $jumlahSkorsing = DB::table('skorsing_siswa')->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahSkorsing > 0) {
+                throw PelanggaranAturanAkademik::rombelDipakaiSkorsing($terkunci->nama, $jumlahSkorsing);
+            }
+
             $terkunci->delete();
         });
     }

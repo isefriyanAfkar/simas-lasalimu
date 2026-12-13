@@ -518,6 +518,7 @@ class PoinSiswaTest extends TestCase
             'app/Domains/Kesiswaan/Services/PoinService.php',
             'app/Domains/Kesiswaan/Services/TahapanPoin.php',
             'app/Domains/Kesiswaan/Services/TindakLanjutService.php',
+            'app/Domains/Kesiswaan/Services/SkorsingService.php',
             'app/Domains/Kesiswaan/Services/PoinSiswa.php',
             'app/Domains/Academic/Services/TahunAjaranService.php',
             'app/Domains/Academic/Services/RombelService.php',
@@ -545,6 +546,44 @@ class PoinSiswaTest extends TestCase
         }
 
         $this->assertSame([], $pelanggar, 'Poin dibaca lewat PoinSiswa, ditulis lewat PoinService.');
+    }
+
+    /**
+     * Arsitektur: tabel dan model skorsing hanya disentuh di file yang
+     * diizinkan. SkorsingService satu-satunya penulis; TahunAjaranService
+     * dan RombelService hanya menghitung pemakaian sebelum menghapus.
+     */
+    public function test_skorsing_table_and_model_are_only_touched_in_allowed_files(): void
+    {
+        $diizinkan = [
+            'app/Domains/Kesiswaan/Models/',
+            'app/Domains/Kesiswaan/Services/SkorsingService.php',
+            'app/Domains/Academic/Services/TahunAjaranService.php',
+            'app/Domains/Academic/Services/RombelService.php',
+        ];
+        $pola = '/\bskorsing_siswa\b|\bSkorsingSiswa\b/';
+        $pelanggar = [];
+
+        foreach (File::allFiles(base_path('app')) as $berkas) {
+            $relatif = str_replace('\\', '/', substr($berkas->getPathname(), strlen(base_path()) + 1));
+
+            if (preg_match($pola, $berkas->getContents()) !== 1) {
+                continue;
+            }
+
+            $boleh = false;
+            foreach ($diizinkan as $awalan) {
+                if (str_starts_with($relatif, $awalan)) {
+                    $boleh = true;
+                }
+            }
+
+            if (! $boleh) {
+                $pelanggar[] = $relatif;
+            }
+        }
+
+        $this->assertSame([], $pelanggar, 'Skorsing ditulis lewat SkorsingService.');
     }
 
     private function pembaca(): PoinSiswa
