@@ -474,6 +474,39 @@ class PoinSiswaTest extends TestCase
         $this->assertCount(1, $this->pembaca()->queryTindakLanjut($bk)->get());
     }
 
+    public function test_the_active_opening_balance_is_read_for_viewers_who_may_see_the_student(): void
+    {
+        $saldo = $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 15, 'Dari aplikasi lama');
+        $operator = User::factory()->operator()->create();
+        $bk = $this->akunGuruBk();
+
+        $this->assertSame($saldo->id, $this->pembaca()->saldoAwalAktif($operator, $this->siswa)?->id);
+        $this->assertSame($saldo->id, $this->pembaca()->saldoAwalAktif($bk, $this->siswa)?->id);
+        $this->assertSame(15, $this->pembaca()->saldoAwalAktif($operator, $this->siswa)?->poin);
+        $this->assertNull($this->pembaca()->saldoAwalAktif($operator, $this->siswaBaru()));
+    }
+
+    public function test_a_cancelled_opening_balance_or_another_year_is_not_active(): void
+    {
+        $operator = User::factory()->operator()->create();
+        $saldo = $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 15, 'Dari aplikasi lama');
+        $this->assertNotNull($this->pembaca()->saldoAwalAktif($operator, $this->siswa));
+
+        $this->service()->batal($this->pelaku, $saldo, 'Salah');
+        $this->assertNull($this->pembaca()->saldoAwalAktif($operator, $this->siswa));
+
+        $lain = $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 9, 'Lagi');
+        $lain->update(['tahun_ajaran_id' => TahunAjaran::factory()->create(['status_aktif' => false])->id]);
+        $this->assertNull($this->pembaca()->saldoAwalAktif($operator, $this->siswa));
+    }
+
+    public function test_the_opening_balance_is_not_read_for_a_viewer_without_a_right(): void
+    {
+        $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 15, 'Dari aplikasi lama');
+
+        $this->assertNull($this->pembaca()->saldoAwalAktif($this->akunGuru(), $this->siswa));
+    }
+
     /**
      * Arsitektur: tabel dan model poin hanya disentuh di file yang diizinkan.
      * Tampilan membaca lewat PoinSiswa.

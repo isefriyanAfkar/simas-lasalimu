@@ -26,6 +26,8 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -38,8 +40,8 @@ use UnitEnum;
 
 /**
  * Catatan prestasi tahun ajaran aktif untuk operator, dan tempat operator
- * mencatat prestasi, membatalkannya, dan mencatat saldo awal poin dari
- * aplikasi lama. Semua penulisan lewat PoinService; tabel dibaca lewat
+ * mencatat prestasi, membatalkannya, dan mencatat serta membatalkan saldo
+ * awal poin dari aplikasi lama. Semua penulisan lewat PoinService; tabel dibaca lewat
  * PoinSiswa::queryCatatan (prestasi saja, dengan penyaringan rahasia
  * menurut penonton, jadi baris pelanggaran rahasia tidak pernah sampai ke
  * layar ini, juga untuk super admin). Tidak ada ekspor.
@@ -48,7 +50,9 @@ use UnitEnum;
  * Create:CatatanPrestasi. Keputusan: tidak ada izin batal prestasi
  * tersendiri, jadi izin Create:CatatanPrestasi dipakai juga sebagai hak
  * membatalkan catatan prestasi. Catat saldo awal memakai izin sendiri,
- * Create:SaldoAwalPoin, karena yang dipindahkan adalah poin pelanggaran.
+ * Create:SaldoAwalPoin, karena yang dipindahkan adalah poin pelanggaran;
+ * Batalkan saldo awal memakai izin yang sama dan hanya menampilkan saldo
+ * awal aktif siswa (dibaca lewat PoinSiswa::saldoAwalAktif).
  * Dikeluarkan dari Shield di config/filament-shield.php.
  */
 class CatatanPrestasi extends Page implements HasTable
@@ -145,6 +149,33 @@ class CatatanPrestasi extends Page implements HasTable
                         app(PoinService::class)->catatSaldoAwal(self::pelaku(), $siswa, $data['poin'], $data['keterangan']);
                     }, 'Saldo awal dicatat');
                 }),
+            Action::make('batalkanSaldoAwal')
+                ->label('Batalkan saldo awal')
+                ->icon(Heroicon::OutlinedXCircle)
+                ->color('gray')
+                ->visible(fn (): bool => self::pengguna()?->can('Create:SaldoAwalPoin') === true)
+                ->authorize(fn (): bool => self::pengguna()?->can('Create:SaldoAwalPoin') === true)
+                ->modalDescription('Poin saldo awal dikurangkan dari total siswa, dan tahap tata tertib yang tidak lagi berlaku ikut gugur. Catatannya tidak dihapus dan tetap terlihat sebagai dibatalkan.')
+                ->schema([
+                    self::pilihanSiswa()->live(),
+                    Text::make(fn (Get $get): string => self::uraianSaldoAwal($get('siswa_id')))
+                        ->key('saldoAwalAktif')
+                        ->visible(fn (Get $get): bool => filled($get('siswa_id'))),
+                    Textarea::make('alasan')
+                        ->label('Alasan pembatalan')
+                        ->rows(2)
+                        ->required()
+                        ->maxLength(500),
+                ])
+                ->action(function (array $data, Action $action): void {
+                    $this->jalankan($action, function () use ($data): void {
+                        $siswa = Siswa::query()->findOrFail($data['siswa_id']);
+                        $saldo = app(PoinSiswa::class)->saldoAwalAktif(self::pelaku(), $siswa)
+                            ?? throw ValidationException::withMessages(['siswa_id' => 'Siswa ini belum punya saldo awal di tahun ajaran aktif.']);
+
+                        app(PoinService::class)->batal(self::pelaku(), $saldo, $data['alasan']);
+                    }, 'Saldo awal dibatalkan');
+                }),
         ];
     }
 
@@ -209,6 +240,22 @@ class CatatanPrestasi extends Page implements HasTable
             ->getOptionLabelUsing(fn (mixed $value): ?string => is_numeric($value) ? app(PilihanSiswaPoin::class)->label((int) $value) : null)
             ->helperText('Ketik nama atau NIS. Hanya siswa aktif yang punya rombel di tahun ajaran aktif.')
             ->required();
+    }
+
+    /**
+     * Uraian saldo awal aktif siswa (poin, tanggal, keterangan) untuk modal
+     * pembatalan, dibaca lewat PoinSiswa.
+     */
+    private static function uraianSaldoAwal(mixed $siswaId): string
+    {
+        $siswa = is_numeric($siswaId) ? Siswa::query()->find((int) $siswaId) : null;
+        $saldo = $siswa === null ? null : app(PoinSiswa::class)->saldoAwalAktif(self::pelaku(), $siswa);
+
+        if ($saldo === null) {
+            return 'Siswa ini belum punya saldo awal di tahun ajaran aktif.';
+        }
+
+        return "Saldo awal aktif: {$saldo->poin} poin, dicatat {$saldo->tanggal->translatedFormat('d M Y')}. Keterangan: {$saldo->keterangan}";
     }
 
     /**

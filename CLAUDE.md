@@ -356,6 +356,13 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   - Kalau paratest akhir putaran gagal: cari commit penyebabnya dengan
     menjalankan HANYA test yang gagal per commit (git bisect), bukan
     paratest penuh berulang.
+  - Dilarang loop tunggu (`until`/`while` dengan `grep` atau `sleep`)
+    pada log, file keluaran, atau transkrip. Test dijalankan di
+    foreground dengan timeout; hanya paratest penuh akhir putaran yang
+    boleh di latar belakang, ditunggu lewat notifikasi selesai tanpa
+    polling.
+  - Subagen harus selesai tanpa pekerjaan latar belakang yang masih
+    berjalan sebelum melapor.
 - Skema hanya diubah lewat migration baru. Dilarang tanpa persetujuan:
   migrate:fresh, migrate:reset, db:wipe, menghapus kolom atau tabel, mengubah .env.
 - Satu tugas, satu commit. Berhenti dan laporkan setelah setiap tugas.

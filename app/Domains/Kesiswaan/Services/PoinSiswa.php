@@ -11,6 +11,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Enums\JenisPoin;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
+use App\Domains\Kesiswaan\Models\AturanPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\Kesiswaan\Models\RingkasanPoin;
 use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
@@ -163,6 +164,27 @@ class PoinSiswa
             ->orderByDesc('tanggal')
             ->orderByDesc('id')
             ->get();
+    }
+
+    /**
+     * Saldo awal yang masih berlaku (belum dibatalkan) milik siswa di tahun
+     * ajaran aktif, atau null kalau tidak ada, tidak ada tahun ajaran aktif,
+     * atau penonton tidak boleh melihat siswa itu (mengikuti bolehMelihat).
+     */
+    public function saldoAwalAktif(User $penonton, Siswa $siswa): ?CatatanPoin
+    {
+        $tahunAjaranId = $this->tahunAjaranId(null);
+
+        if ($tahunAjaranId === null || ! $this->bolehMelihat($penonton, $siswa)) {
+            return null;
+        }
+
+        return CatatanPoin::query()
+            ->where('siswa_id', $siswa->getKey())
+            ->where('tahun_ajaran_id', $tahunAjaranId)
+            ->whereNull('dibatalkan_pada')
+            ->whereHas('aturan', fn (Builder $aturan): Builder => $aturan->where('kode', AturanPoin::KODE_SALDO_AWAL))
+            ->first();
     }
 
     /**

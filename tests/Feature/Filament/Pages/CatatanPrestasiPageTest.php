@@ -5,8 +5,11 @@ namespace Tests\Feature\Filament\Pages;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Enums\JenisPoin;
+use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
+use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\Kesiswaan\Models\RingkasanPoin;
+use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Filament\Pages\CatatanPrestasi;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -254,5 +257,101 @@ class CatatanPrestasiPageTest extends TestCase
         $this->halaman()
             ->assertActionVisible('catatPrestasi')
             ->assertActionHidden('catatSaldoAwal');
+    }
+
+    public function test_cancelling_the_opening_balance_drops_the_follow_up_and_a_new_one_can_be_recorded(): void
+    {
+        $saldo = $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 60, 'Dari aplikasi lama');
+        $tugas = TindakLanjutPoin::query()->where('siswa_id', $this->siswa->id)->where('tahap', TahapPoin::Tahap50->value)->sole();
+        $this->assertSame(StatusTindakLanjut::Menunggu, $tugas->status);
+        $this->actingAs($this->operator);
+
+        $this->halaman()
+            ->callAction('batalkanSaldoAwal', ['siswa_id' => $this->siswa->id, 'alasan' => 'Salah angka'])
+            ->assertHasNoFormErrors()
+            ->assertNotified('Saldo awal dibatalkan');
+
+        $saldo = $saldo->fresh();
+        $this->assertSame(['Salah angka', $this->operator->id], [$saldo->alasan_batal, $saldo->dibatalkan_oleh]);
+        $this->assertNotNull($saldo->dibatalkan_pada);
+        $this->assertSame(0, RingkasanPoin::query()->where('siswa_id', $this->siswa->id)->sole()->total_pelanggaran);
+        $this->assertSame(StatusTindakLanjut::Gugur, $tugas->fresh()->status);
+
+        $this->halaman()
+            ->callAction('catatSaldoAwal', ['siswa_id' => $this->siswa->id, 'poin' => 6, 'keterangan' => 'Angka yang benar'])
+            ->assertHasNoFormErrors()
+            ->assertNotified('Saldo awal dicatat');
+
+        $this->assertSame(6, RingkasanPoin::query()->where('siswa_id', $this->siswa->id)->sole()->total_pelanggaran);
+    }
+
+    public function test_the_cancel_modal_shows_the_active_opening_balance_of_the_chosen_student(): void
+    {
+        $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 35, 'Asal aplikasi lama');
+        $this->actingAs($this->operator);
+
+        $halaman = $this->halaman()->mountAction('batalkanSaldoAwal');
+        $halaman->assertSchemaComponentHidden('saldoAwalAktif', 'mountedActionSchema0');
+
+        $halaman->setActionData(['siswa_id' => $this->siswa->id])
+            ->assertSchemaComponentVisible('saldoAwalAktif', 'mountedActionSchema0');
+
+        $uraian = $halaman->instance()->getSchemaComponent('mountedActionSchema0.saldoAwalAktif')->getContent();
+        $this->assertSame('Saldo awal aktif: 35 poin, dicatat 26 Nov 2026. Keterangan: Asal aplikasi lama', $uraian);
+    }
+
+    public function test_cancelling_the_opening_balance_without_a_reason_is_refused_on_the_reason_field(): void
+    {
+        $saldo = $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 60, 'Dari aplikasi lama');
+        $this->actingAs($this->operator);
+
+        $this->halaman()
+            ->callAction('batalkanSaldoAwal', ['siswa_id' => $this->siswa->id, 'alasan' => '   '])
+            ->assertHasFormErrors(['alasan']);
+
+        $this->assertNull($saldo->fresh()->dibatalkan_pada);
+        $this->assertSame(60, RingkasanPoin::query()->where('siswa_id', $this->siswa->id)->sole()->total_pelanggaran);
+    }
+
+    public function test_cancelling_the_opening_balance_is_written_to_the_activity_log(): void
+    {
+        $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 20, 'Dari aplikasi lama');
+        $this->actingAs($this->operator);
+
+        $this->halaman()->callAction('batalkanSaldoAwal', ['siswa_id' => $this->siswa->id, 'alasan' => 'Salah angka']);
+
+        $log = Activity::query()->where('event', 'catatan_dibatalkan')->sole();
+        $this->assertSame($this->operator->id, $log->causer_id);
+        $this->assertSame($this->siswa->id, $log->subject_id);
+        $this->assertSame($this->siswa->getMorphClass(), $log->subject_type);
+        $this->assertSame('Salah angka', $log->properties['alasan_batal']);
+    }
+
+    public function test_the_cancel_opening_balance_action_needs_the_opening_balance_permission(): void
+    {
+        $hanyaPrestasi = User::factory()->create();
+        $hanyaPrestasi->givePermissionTo('Create:CatatanPrestasi');
+        $this->actingAs($hanyaPrestasi);
+
+        $this->halaman()
+            ->assertActionVisible('catatPrestasi')
+            ->assertActionHidden('batalkanSaldoAwal');
+    }
+
+    public function test_a_student_without_an_active_opening_balance_is_refused_on_the_student_field(): void
+    {
+        $this->actingAs($this->operator);
+
+        $this->halaman()
+            ->callAction('batalkanSaldoAwal', ['siswa_id' => $this->siswa->id, 'alasan' => 'Salah angka'])
+            ->assertHasFormErrors(['siswa_id']);
+
+        $this->service()->catatSaldoAwal($this->pelaku, $this->siswa, 20, 'Dari aplikasi lama');
+        $this->halaman()->callAction('batalkanSaldoAwal', ['siswa_id' => $this->siswa->id, 'alasan' => 'Salah angka']);
+        $this->halaman()
+            ->callAction('batalkanSaldoAwal', ['siswa_id' => $this->siswa->id, 'alasan' => 'Lagi'])
+            ->assertHasFormErrors(['siswa_id']);
+
+        $this->assertSame(1, Activity::query()->where('event', 'catatan_dibatalkan')->count());
     }
 }
