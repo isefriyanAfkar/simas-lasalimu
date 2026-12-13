@@ -13,10 +13,7 @@ use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Domains\Attendance\Services\PenutupanJurnalService;
 use App\Domains\Attendance\Services\PenutupanPresensiService;
 use App\Domains\Attendance\Services\SkorsingPresensi;
-use App\Domains\Foundation\Enums\Jenjang;
-use App\Domains\Foundation\Settings\CatatanKesehatan;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
-use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\Kesiswaan\Models\SkorsingSiswa;
 use App\Domains\Kesiswaan\Services\SkorsingService;
 use App\Domains\People\Models\Siswa;
@@ -55,8 +52,6 @@ class SkorsingBersamaanTest extends TestCase
     }
     use JadwalMengajarContoh;
 
-    private ?Jenjang $jenjangSemula;
-
     private string $koneksiUtama;
 
     protected function setUp(): void
@@ -65,30 +60,18 @@ class SkorsingBersamaanTest extends TestCase
 
         Storage::fake('local');
         $this->koneksiUtama = DB::getDefaultConnection();
-        $this->jenjangSemula = app(PengaturanSekolah::class)->jenjang;
         $this->siapkanJadwalMengajar();
         MataPelajaran::query()->where('kode', 'BK')->update(['layanan' => LayananMapel::Bk->value]);
         $this->koneksiKedua();
     }
 
     /**
-     * Tabel settings tidak dikosongkan di antara test (DatabaseTerkomit),
-     * jadi pengaturannya dikembalikan.
+     * Koneksi bawaan dikembalikan sebelum tabel dikosongkan; tabel settings
+     * dipulihkan oleh DatabaseTerkomit.
      */
     protected function tearDown(): void
     {
         DB::setDefaultConnection($this->koneksiUtama);
-        $pengaturan = app(PengaturanPresensi::class);
-        $pengaturan->mulai_berlaku = null;
-        $pengaturan->jurnal_mulai_berlaku = null;
-        $pengaturan->save();
-        $sekolah = app(PengaturanSekolah::class);
-        $sekolah->jenjang = $this->jenjangSemula;
-        $sekolah->save();
-        $catatan = app(CatatanKesehatan::class);
-        $catatan->penutupan_jurnal_terakhir = null;
-        $catatan->save();
-        $this->app->forgetInstance(CatatanKesehatan::class);
 
         $this->tearDownTerkomit();
     }

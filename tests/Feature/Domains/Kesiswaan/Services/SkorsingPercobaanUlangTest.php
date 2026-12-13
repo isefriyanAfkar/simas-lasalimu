@@ -43,9 +43,7 @@ use Tests\TestCase;
  */
 class SkorsingPercobaanUlangTest extends TestCase
 {
-    use DatabaseTerkomit {
-        tearDown as tearDownTerkomit;
-    }
+    use DatabaseTerkomit;
     use JadwalMengajarContoh;
 
     private int $dihapus = 0;
@@ -75,15 +73,6 @@ class SkorsingPercobaanUlangTest extends TestCase
         Event::listen(SkorsingBerubah::class, function (): void {
             $this->skorsingBerubah++;
         });
-    }
-
-    protected function tearDown(): void
-    {
-        $pengaturan = app(PengaturanPresensi::class);
-        $pengaturan->mulai_berlaku = null;
-        $pengaturan->save();
-
-        $this->tearDownTerkomit();
     }
 
     public function test_catat_diulang_sesudah_deadlock_dan_tanpa_efek_ganda(): void

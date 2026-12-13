@@ -5,22 +5,46 @@ namespace Tests\Feature\Database;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Spatie\LaravelSettings\SettingsContainer;
 
 /**
- * For tests whose data must be committed, so a second connection ("kedua",
- * its own database session) sees it and waits on its locks: concurrency
- * tests. The tables are truncated before and after every test, except the
- * ones whose rows come from migrations.
+ * Untuk test yang datanya harus ter-commit, supaya koneksi kedua ("kedua",
+ * sesi database sendiri) melihatnya dan menunggu kuncinya: test konkurensi.
+ * Tabel dikosongkan sebelum dan sesudah setiap test, kecuali tabel yang
+ * barisnya berasal dari migration.
  *
- * Every test using this trait or the second connection stops before
- * writing to, migrating or truncating a database whose name, as the
- * connected server reports it, does not end in _test or _test_<number>.
+ * Tabel settings (spatie/laravel-settings) tidak dikosongkan, tetapi
+ * seluruh barisnya dicatat sesudah database dipastikan database test dan
+ * dikembalikan persis setelah test selesai: baris yang diubah dikembalikan,
+ * yang ditambah dihapus, yang dihapus dimasukkan lagi. Pemulihan berjalan
+ * lewat kait trait Laravel (setUpDatabaseTerkomit dan
+ * tearDownDatabaseTerkomit, lihat InteractsWithTestCaseLifecycle::setUpTraits),
+ * sehingga berlaku untuk setiap test pemakai trait ini tanpa kode tambahan,
+ * juga yang punya setUp atau tearDown sendiri, dan dijalankan di koneksi
+ * bawaan yang asli walaupun test memindahkan koneksi bawaan.
+ *
+ * Setiap test yang memakai trait ini atau koneksi kedua berhenti sebelum
+ * menulis ke, memigrasi, atau mengosongkan database yang namanya, menurut
+ * laporan server yang tersambung, tidak berakhiran _test atau _test_<angka>.
  */
 trait DatabaseTerkomit
 {
     use DatabaseTruncation;
 
     public const string KONEKSI_KEDUA = 'kedua';
+
+    /**
+     * Nama koneksi bawaan saat test dimulai, tempat tabel settings dicatat
+     * dan dikembalikan.
+     */
+    private ?string $koneksiPengaturanSemula = null;
+
+    /**
+     * Seluruh baris tabel settings saat test dimulai.
+     *
+     * @var list<array<string, mixed>>|null
+     */
+    private ?array $barisPengaturanSemula = null;
 
     /**
      * Rows the migrations insert, which the other tests rely on.
@@ -55,6 +79,53 @@ trait DatabaseTerkomit
     protected function beforeTruncatingDatabase(): void
     {
         self::pastikanDatabaseTest((string) config('database.default'));
+    }
+
+    /**
+     * Kait setUp trait: dipanggil Laravel sesudah truncateDatabaseTables
+     * (yang lebih dulu memanggil beforeTruncatingDatabase, jadi database
+     * sudah dipastikan database test) dan sebelum setUp test. Mencatat
+     * seluruh baris tabel settings.
+     */
+    protected function setUpDatabaseTerkomit(): void
+    {
+        $this->koneksiPengaturanSemula = (string) config('database.default');
+        $this->barisPengaturanSemula = DB::connection($this->koneksiPengaturanSemula)
+            ->table('settings')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (object $baris): array => (array) $baris)
+            ->all();
+    }
+
+    /**
+     * Kait tearDown trait: dijalankan Laravel sesudah tearDown test dan
+     * sebelum aplikasi dibuang. Mengembalikan isi tabel settings persis
+     * seperti yang dicatat, di koneksi bawaan yang asli, lalu melupakan
+     * instance settings di container supaya tidak ada nilai basi.
+     */
+    protected function tearDownDatabaseTerkomit(): void
+    {
+        if ($this->barisPengaturanSemula === null || $this->koneksiPengaturanSemula === null) {
+            return;
+        }
+
+        $koneksi = DB::connection($this->koneksiPengaturanSemula);
+        $koneksi->rollBack(0);
+        $baris = $this->barisPengaturanSemula;
+        $koneksi->transaction(function () use ($koneksi, $baris): void {
+            $koneksi->table('settings')->delete();
+
+            if ($baris !== []) {
+                $koneksi->table('settings')->insert($baris);
+            }
+        });
+
+        foreach ($this->app->make(SettingsContainer::class)->getSettingClasses() as $kelas) {
+            $this->app->forgetInstance($kelas);
+        }
+
+        $this->barisPengaturanSemula = null;
     }
 
     protected function tearDown(): void

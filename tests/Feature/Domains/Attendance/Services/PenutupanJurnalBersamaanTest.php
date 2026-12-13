@@ -5,11 +5,8 @@ namespace Tests\Feature\Domains\Attendance\Services;
 use App\Domains\Academic\Models\PenugasanMengajar;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Services\PenutupanJurnalService;
-use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Services\IsolasiSnapshot;
-use App\Domains\Foundation\Settings\CatatanKesehatan;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
-use App\Domains\Foundation\Settings\PengaturanSekolah;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
@@ -24,41 +21,15 @@ use Tests\TestCase;
  */
 class PenutupanJurnalBersamaanTest extends TestCase
 {
-    use DatabaseTerkomit {
-        tearDown as tearDownTerkomit;
-    }
+    use DatabaseTerkomit;
     use JadwalMengajarContoh;
-
-    private ?Jenjang $jenjangSemula;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->jenjangSemula = app(PengaturanSekolah::class)->jenjang;
         $this->siapkanJadwalMengajar();
         $this->jurnalMulaiBerlaku('2026-12-07');
-    }
-
-    /**
-     * Tabel settings tidak dikosongkan di antara test (DatabaseTerkomit),
-     * jadi pengaturannya dikembalikan.
-     */
-    protected function tearDown(): void
-    {
-        $this->jurnalMulaiBerlaku(null);
-        $pengaturan = app(PengaturanSekolah::class);
-        $pengaturan->jenjang = $this->jenjangSemula;
-        $pengaturan->save();
-
-        // jalankan() men-commit penutupan_jurnal_terakhir; tabel settings
-        // tidak di-truncate (exceptTables), jadi direset eksplisit.
-        $catatan = app(CatatanKesehatan::class);
-        $catatan->penutupan_jurnal_terakhir = null;
-        $catatan->save();
-        $this->app->forgetInstance(CatatanKesehatan::class);
-
-        $this->tearDownTerkomit();
     }
 
     /**

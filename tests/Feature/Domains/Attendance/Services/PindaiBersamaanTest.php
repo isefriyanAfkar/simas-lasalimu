@@ -53,13 +53,11 @@ class PindaiBersamaanTest extends TestCase
     }
 
     /**
-     * The settings table is kept between tests (DatabaseTerkomit), so the
-     * start date is put back.
+     * Waktu uji dilepas; tabel settings dipulihkan oleh DatabaseTerkomit.
      */
     protected function tearDown(): void
     {
         CarbonImmutable::setTestNow();
-        $this->mulaiBerlaku(null);
 
         $this->tearDownTerkomit();
     }

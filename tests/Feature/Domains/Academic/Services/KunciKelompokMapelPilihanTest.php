@@ -33,9 +33,7 @@ use Throwable;
  */
 class KunciKelompokMapelPilihanTest extends TestCase
 {
-    use DatabaseTerkomit {
-        tearDown as tearDownTerkomit;
-    }
+    use DatabaseTerkomit;
 
     private const string BERJALAN = 'berjalan';
 
@@ -46,30 +44,11 @@ class KunciKelompokMapelPilihanTest extends TestCase
      */
     private array $hasil = [];
 
-    private ?Jenjang $jenjangSemula = null;
-
-    /**
-     * The settings table is not emptied between committed tests (its rows
-     * come from migrations), so the school level set here is put back.
-     */
-    protected function tearDown(): void
-    {
-        if (isset($this->app)) {
-            DB::connection()->rollBack(0);
-            $pengaturan = app(PengaturanSekolah::class);
-            $pengaturan->jenjang = $this->jenjangSemula;
-            $pengaturan->save();
-        }
-
-        $this->tearDownTerkomit();
-    }
-
     public function test_a_second_join_of_the_same_group_waits_for_the_first(): void
     {
         $this->travelTo('2026-11-26 09:00:00');
         $this->seed(PeranDanIzinSeeder::class);
         $pengaturan = app(PengaturanSekolah::class);
-        $this->jenjangSemula = $pengaturan->jenjang;
         $pengaturan->jenjang = Jenjang::Sma;
         $pengaturan->save();
         $operator = User::factory()->operator()->create();

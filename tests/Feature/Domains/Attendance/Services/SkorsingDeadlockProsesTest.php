@@ -75,10 +75,6 @@ class SkorsingDeadlockProsesTest extends TestCase
         }
 
         DB::setDefaultConnection($this->koneksiUtama);
-        $pengaturan = app(PengaturanPresensi::class);
-        $pengaturan->mulai_berlaku = null;
-        $pengaturan->jurnal_mulai_berlaku = null;
-        $pengaturan->save();
 
         $this->tearDownTerkomit();
     }
