@@ -275,4 +275,37 @@ class CatatPelanggaranPageTest extends TestCase
 
         $this->halaman()->assertActionHidden(TestAction::make('batalkan')->table($otomatis->fresh()));
     }
+
+    public function test_the_cancel_button_is_hidden_on_an_opening_balance_row_for_bk(): void
+    {
+        $saldo = $this->service()->catatSaldoAwal(User::factory()->operator()->create(), $this->siswa, 30, 'Dari aplikasi lama');
+        $this->actingAs($this->bk);
+
+        $this->halaman()
+            ->assertCanSeeTableRecords([$saldo])
+            ->assertActionHidden(TestAction::make('batalkan')->table($saldo));
+    }
+
+    public function test_a_direct_call_by_bk_does_not_cancel_an_opening_balance(): void
+    {
+        $saldo = $this->service()->catatSaldoAwal(User::factory()->operator()->create(), $this->siswa, 30, 'Dari aplikasi lama');
+        $this->actingAs($this->bk);
+
+        try {
+            $this->halaman()->callAction(TestAction::make('batalkan')->table($saldo), ['alasan' => 'Mau batal']);
+        } catch (Throwable) {
+            // Penolakan lewat galat uji juga sah; yang dibuktikan adalah saldo awal tidak berubah.
+        }
+
+        $this->assertNull($saldo->fresh()->dibatalkan_pada);
+        $this->assertSame(30, RingkasanPoin::query()->where('siswa_id', $this->siswa->id)->sole()->total_pelanggaran);
+    }
+
+    public function test_bk_still_sees_the_cancel_button_on_an_ordinary_manual_violation(): void
+    {
+        $catatan = $this->service()->catatPelanggaran($this->pembina, $this->siswa, $this->aturan('I.A.1'), '2026-11-20', null);
+        $this->actingAs($this->bk);
+
+        $this->halaman()->assertActionVisible(TestAction::make('batalkan')->table($catatan));
+    }
 }

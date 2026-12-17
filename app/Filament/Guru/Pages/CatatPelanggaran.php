@@ -170,7 +170,7 @@ class CatatPelanggaran extends Page implements HasTable
                     ->icon(Heroicon::OutlinedXCircle)
                     ->color('danger')
                     ->modalDescription('Poin pelanggaran ini dikurangkan dari total siswa. Catatannya tidak dihapus dan tetap terlihat sebagai dibatalkan.')
-                    ->visible(fn (CatatanPoin $record): bool => self::bolehMembatalkan() && ! $record->dibatalkan() && $record->sumber === SumberPoin::Manual && $record->jenis === JenisPoin::Pelanggaran)
+                    ->visible(fn (CatatanPoin $record): bool => self::bolehMembatalkan() && ! $record->dibatalkan() && $record->sumber === SumberPoin::Manual && $record->jenis === JenisPoin::Pelanggaran && $record->aturan->kode !== AturanPoin::KODE_SALDO_AWAL)
                     ->authorize(fn (): bool => self::bolehMembatalkan())
                     ->schema([
                         Textarea::make('alasan')
