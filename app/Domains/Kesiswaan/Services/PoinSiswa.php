@@ -316,6 +316,88 @@ class PoinSiswa
     }
 
     /**
+     * Query daftar siswa tahun ajaran aktif untuk tabel layar (belum
+     * diurutkan): siswa yang boleh dilihat penonton (batasiSiswa) dan
+     * punya penempatan rombel di tahun ajaran aktif, apa pun statusnya
+     * (yang keluar atau lulus tetap muncul). Tiap baris membawa
+     * total_pelanggaran, total_prestasi (0 kalau belum ada ringkasan), dan
+     * tahap_poin (null kalau belum ada tahap) dari ringkasan tahun ajaran
+     * aktif: total penuh termasuk butir rahasia, tanpa membaca catatan.
+     * Satu siswa satu baris (ringkasan unik per siswa dan tahun ajaran).
+     * Tanpa tahun ajaran aktif tidak ada baris (whereRaw 0 = 1).
+     *
+     * @return Builder<Siswa>
+     */
+    public function queryDaftarSiswa(User $penonton): Builder
+    {
+        $tahunAjaranId = $this->tahunAjaranId(null);
+        $query = $this->batasiSiswa($penonton, Siswa::query());
+
+        if ($tahunAjaranId === null) {
+            return $query->whereRaw('0 = 1');
+        }
+
+        return $this->rombelSiswa->punyaPenempatanTahunAjaranAktif($query)
+            ->select('siswa.*')
+            ->selectRaw('COALESCE(ringkasan_poin.total_pelanggaran, 0) as total_pelanggaran')
+            ->selectRaw('COALESCE(ringkasan_poin.total_prestasi, 0) as total_prestasi')
+            ->selectRaw('ringkasan_poin.tahap as tahap_poin')
+            ->leftJoin('ringkasan_poin', function ($join) use ($tahunAjaranId): void {
+                $join->on('ringkasan_poin.siswa_id', '=', 'siswa.id')
+                    ->where('ringkasan_poin.tahun_ajaran_id', '=', $tahunAjaranId);
+            });
+    }
+
+    /**
+     * Urutan bawaan hasil queryDaftarSiswa: total pelanggaran terbanyak
+     * dulu, lalu NIS sebagai angka naik.
+     *
+     * @param  Builder<Siswa>  $query
+     * @return Builder<Siswa>
+     */
+    public function urutkanDaftarSiswa(Builder $query): Builder
+    {
+        return $query->orderByDesc('total_pelanggaran')->urutanNis();
+    }
+
+    /**
+     * Menyaring hasil queryDaftarSiswa menurut tahap: nilai tahap (25, 50,
+     * dan seterusnya), "belum" untuk siswa yang belum punya tahap, atau
+     * kosong untuk tidak menyaring.
+     *
+     * @param  Builder<Siswa>  $query
+     * @return Builder<Siswa>
+     */
+    public function saringTahapDaftarSiswa(Builder $query, int|string|null $tahap): Builder
+    {
+        if ($tahap === null || $tahap === '') {
+            return $query;
+        }
+
+        if ($tahap === 'belum') {
+            return $query->whereNull('ringkasan_poin.tahap');
+        }
+
+        return $query->where('ringkasan_poin.tahap', (int) $tahap);
+    }
+
+    /**
+     * Apakah penonton hanya punya hak wali kelas: bukan BK, kepala sekolah,
+     * super admin, operator, maupun Pembina (aturan yang sama dengan
+     * batasiSiswa), tetapi mewalikan rombel di tahun ajaran aktif.
+     */
+    public function adalahHanyaWaliKelas(User $penonton): bool
+    {
+        $ptk = $penonton->ptk;
+
+        if ($ptk === null || $this->bolehMelihatRahasia($penonton) || $penonton->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value]) || $this->petugasKesiswaan->adalahPembina($ptk)) {
+            return false;
+        }
+
+        return $this->waliKelasService->rombelDiwalikan($ptk) !== [];
+    }
+
+    /**
      * Query tindak lanjut tahun ajaran aktif lintas siswa (belum diurutkan)
      * untuk daftar kerja BK, semua kolom dimuat. Hanya penonton yang boleh
      * melihat rahasia (BK dan kepala sekolah) mendapat baris; penonton lain,

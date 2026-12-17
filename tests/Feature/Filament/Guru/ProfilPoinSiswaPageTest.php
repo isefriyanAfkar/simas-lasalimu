@@ -13,6 +13,7 @@ use App\Domains\Kesiswaan\Services\TindakLanjutService;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Guru\Pages\ProfilPoinSiswa;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -74,11 +75,149 @@ class ProfilPoinSiswaPageTest extends TestCase
         Livewire::test(ProfilPoinSiswa::class)->assertForbidden();
     }
 
-    public function test_without_a_chosen_student_the_page_asks_to_choose_one(): void
+    public function test_without_a_chosen_student_the_page_shows_the_student_list(): void
     {
         $this->actingAs($this->bk);
 
-        $this->halaman()->assertSee('Pilih siswa');
+        $this->halaman()
+            ->assertCanSeeTableRecords([$this->siswa, $this->siswaLain])
+            ->assertSee($this->siswa->nis)
+            ->assertSee($this->siswa->user->name)
+            ->assertSee($this->rombel->nama)
+            ->assertSee('Tahap 25 poin')
+            ->assertSee('Belum ada tahap')
+            ->assertDontSee('Catatan poin');
+    }
+
+    public function test_the_list_shows_totals_of_the_student_with_zero_for_a_student_without_notes(): void
+    {
+        $this->actingAs($this->bk);
+
+        $halaman = $this->halaman();
+        $halaman->assertTableColumnStateSet('total_pelanggaran', 30, $this->siswa)
+            ->assertTableColumnStateSet('total_prestasi', 0, $this->siswa)
+            ->assertTableColumnStateSet('total_pelanggaran', 0, $this->siswaLain)
+            ->assertTableColumnStateSet('rombel', $this->rombelLain->nama, $this->siswaLain)
+            ->assertTableColumnStateSet('tahap', 'Belum ada tahap', $this->siswaLain);
+        $this->assertSame([$this->siswa->id, $this->siswaLain->id], $halaman->instance()->getTableRecords()->pluck('id')->all());
+    }
+
+    public function test_a_homeroom_teacher_sees_only_the_students_of_the_own_rombel_in_the_list(): void
+    {
+        $this->actingAs($this->akunWaliKelas($this->rombel));
+
+        $this->halaman()
+            ->assertCanSeeTableRecords([$this->siswa])
+            ->assertCanNotSeeTableRecords([$this->siswaLain]);
+    }
+
+    public function test_the_list_can_be_filtered_by_rombel_and_by_stage(): void
+    {
+        $this->actingAs($this->bk);
+
+        $this->halaman()
+            ->filterTable('rombel', $this->rombelLain->id)
+            ->assertCanSeeTableRecords([$this->siswaLain])
+            ->assertCanNotSeeTableRecords([$this->siswa])
+            ->resetTableFilters()
+            ->filterTable('tahap', '25')
+            ->assertCanSeeTableRecords([$this->siswa])
+            ->assertCanNotSeeTableRecords([$this->siswaLain])
+            ->resetTableFilters()
+            ->filterTable('tahap', 'belum')
+            ->assertCanSeeTableRecords([$this->siswaLain])
+            ->assertCanNotSeeTableRecords([$this->siswa]);
+    }
+
+    public function test_the_list_can_be_searched_by_name_and_by_nis(): void
+    {
+        $this->actingAs($this->bk);
+
+        $this->halaman()
+            ->searchTable($this->siswaLain->nis)
+            ->assertCanSeeTableRecords([$this->siswaLain])
+            ->assertCanNotSeeTableRecords([$this->siswa])
+            ->searchTable($this->siswa->user->name)
+            ->assertCanSeeTableRecords([$this->siswa])
+            ->assertCanNotSeeTableRecords([$this->siswaLain]);
+    }
+
+    public function test_a_row_links_to_the_profile_of_the_student(): void
+    {
+        $this->actingAs($this->bk);
+
+        $halaman = $this->halaman();
+
+        $this->assertSame(ProfilPoinSiswa::getUrl(['siswa' => $this->siswa->id]), $halaman->instance()->getTable()->getRecordUrl($this->siswa));
+        $this->actingAs($this->bk)->get('/guru/profil-poin-siswa?siswa='.$this->siswa->id)->assertOk()->assertSee('Kembali ke daftar');
+    }
+
+    public function test_the_list_does_not_run_more_queries_when_there_are_more_students(): void
+    {
+        $this->actingAs($this->bk);
+        $this->tambahSiswaBerpoin(2);
+        $sedikit = $this->jumlahQueryDaftar();
+        $this->tambahSiswaBerpoin(7);
+
+        $banyak = $this->jumlahQueryDaftar();
+
+        $this->assertSame($sedikit, $banyak);
+    }
+
+    private function tambahSiswaBerpoin(int $jumlah): void
+    {
+        for ($i = 0; $i < $jumlah; $i++) {
+            $siswa = Siswa::factory()->create();
+            PenempatanRombel::factory()->for($siswa)->for($i % 2 === 0 ? $this->rombel : $this->rombelLain)->create();
+            $this->service()->catatPelanggaran($this->bk, $siswa, $this->aturan('I.A.1'), '2026-11-22', 'Biasa');
+        }
+    }
+
+    private function jumlahQueryDaftar(): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->halaman()->assertSuccessful();
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    }
+
+    public function test_the_note_about_secret_rows_shows_in_the_list_and_profile_for_the_pembina_and_homeroom_teacher_but_not_for_bk_and_principal(): void
+    {
+        $keterangan = 'Total termasuk catatan yang hanya dapat dilihat BK dan kepala sekolah.';
+
+        foreach ([$this->akunPembina(), $this->akunWaliKelas($this->rombel)] as $akun) {
+            $this->actingAs($akun);
+            $this->halaman()->assertSee($keterangan);
+            $this->halaman($this->siswa)->assertSee($keterangan);
+        }
+
+        foreach ([$this->bk, $this->akunKepalaSekolah()] as $akun) {
+            $this->actingAs($akun);
+            $this->halaman()->assertDontSee($keterangan);
+            $this->halaman($this->siswa)->assertDontSee($keterangan);
+        }
+    }
+
+    public function test_the_homeroom_only_note_shows_for_a_homeroom_teacher_and_not_for_bk_or_the_pembina(): void
+    {
+        $keterangan = 'Wali kelas hanya melihat siswa rombelnya.';
+
+        $this->actingAs($this->akunWaliKelas($this->rombel));
+        $this->halaman()->assertSee($keterangan);
+
+        foreach ([$this->bk, $this->akunPembina()] as $akun) {
+            $this->actingAs($akun);
+            $this->halaman()->assertDontSee($keterangan);
+        }
+    }
+
+    public function test_the_profile_links_back_to_the_list(): void
+    {
+        $this->actingAs($this->bk);
+
+        $this->halaman($this->siswa)->assertSee('Kembali ke daftar')->assertSee(ProfilPoinSiswa::getUrl());
     }
 
     public function test_bk_sees_the_summary_every_row_and_the_follow_up_details(): void

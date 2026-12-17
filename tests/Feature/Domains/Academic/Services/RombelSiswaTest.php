@@ -112,6 +112,23 @@ class RombelSiswaTest extends TestCase
         $this->assertSame(0, $queries);
     }
 
+    public function test_students_with_a_placement_in_the_active_school_year_include_those_who_left_and_exclude_other_years(): void
+    {
+        $lalu = TahunAjaran::factory()->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27']);
+        $aktif = $this->siswa('Ani');
+        $keluar = $this->siswa('Budi', StatusSiswa::Keluar);
+        $tahunLalu = $this->siswa('Citra');
+        $tanpa = $this->siswa('Dewi');
+        PenempatanRombel::factory()->for($aktif)->for(Rombel::factory()->for($this->aktif)->create())->create();
+        PenempatanRombel::factory()->for($keluar)->for(Rombel::factory()->for($this->aktif)->create())->create();
+        PenempatanRombel::factory()->for($tahunLalu)->for(Rombel::factory()->for($lalu)->create())->create();
+
+        $id = $this->reader()->punyaPenempatanTahunAjaranAktif(Siswa::query())->orderBy('id')->pluck('id')->all();
+
+        $this->assertSame([$aktif->id, $keluar->id], $id);
+        $this->assertNotContains($tanpa->id, $id);
+    }
+
     private function reader(): RombelSiswa
     {
         return app(RombelSiswa::class);

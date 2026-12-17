@@ -113,6 +113,21 @@ class RombelSiswa
     }
 
     /**
+     * Untuk daftar: siswa yang punya penempatan di tahun ajaran aktif, apa
+     * pun statusnya (yang keluar atau lulus tetap ikut). Tanpa tahun ajaran
+     * aktif tidak ada siswa yang cocok.
+     *
+     * @param  Builder<Siswa>  $query
+     * @return Builder<Siswa>
+     */
+    public function punyaPenempatanTahunAjaranAktif(Builder $query): Builder
+    {
+        $aktifId = $this->periodeAkademik->tahunAjaranAktif()?->getKey();
+
+        return $query->whereHas('penempatanRombel', fn ($penempatan) => $penempatan->where('tahun_ajaran_id', $aktifId ?? 0));
+    }
+
+    /**
      * The rombel of the active school year, in display order, as id => "X-1",
      * for list filters.
      *

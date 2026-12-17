@@ -5,6 +5,8 @@ namespace Tests\Feature\Domains\Kesiswaan\Services;
 use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
+use App\Domains\Academic\Services\PenempatanRombelService;
+use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Academic\Services\WaliKelasService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
@@ -12,11 +14,13 @@ use App\Domains\Kesiswaan\Enums\JenisPoin;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
+use App\Domains\Kesiswaan\Models\RingkasanPoin;
 use App\Domains\Kesiswaan\Models\SkorsingSiswa;
 use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Domains\Kesiswaan\Services\PetugasKesiswaan;
 use App\Domains\Kesiswaan\Services\PoinSiswa;
 use App\Domains\Kesiswaan\Services\SkorsingService;
+use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Domains\People\Models\WaliMurid;
@@ -756,6 +760,130 @@ class PoinSiswaTest extends TestCase
         $this->assertStringContainsString('Tahap 80 poin', $pilihan[$fixture['dasar']->id]);
         $this->assertSame([], $this->pembaca()->pilihanDasarSkorsing($this->siswa->id, $this->akunGuru()));
         $this->assertSame([], $this->pembaca()->pilihanDasarSkorsing($this->siswa->id, User::factory()->operator()->create()));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function idDaftar(User $penonton): array
+    {
+        return $this->pembaca()->queryDaftarSiswa($penonton)->get()->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+    }
+
+    public function test_the_student_list_counts_a_student_without_a_summary_as_zero_and_orders_by_violation_total_then_nis(): void
+    {
+        $bk = $this->akunGuruBk();
+        $tanpaRingkasan = $this->siswaBaru();
+        $tanpaRingkasan->update(['nis' => '20260002']);
+        $this->siswa->update(['nis' => '20260009']);
+        $setara = $this->siswaBaru();
+        $setara->update(['nis' => '20260001']);
+        $this->service()->catatPelanggaran($bk, $setara, $this->aturan('I.A.1'), '2026-11-22', 'Biasa');
+        $tanpaRingkasanLain = $this->siswaBaru();
+        $tanpaRingkasanLain->update(['nis' => '9999']);
+
+        $daftar = $this->pembaca()->urutkanDaftarSiswa($this->pembaca()->queryDaftarSiswa($bk))->get();
+
+        $this->assertSame(['20260009', '20260001', '9999', '20260002'], $daftar->pluck('nis')->all());
+        $this->assertSame([30, 10, 0, 0], $daftar->map(fn (Siswa $siswa): int => (int) $siswa->total_pelanggaran)->all());
+        $this->assertSame([0, 0, 0, 0], $daftar->map(fn (Siswa $siswa): int => (int) $siswa->total_prestasi)->all());
+        $this->assertSame([25, null, null, null], $daftar->map(fn (Siswa $siswa): ?int => $siswa->tahap_poin === null ? null : (int) $siswa->tahap_poin)->all());
+    }
+
+    public function test_the_student_list_keeps_students_who_left_but_drops_students_without_a_placement_in_the_active_year(): void
+    {
+        $bk = $this->akunGuruBk();
+        $keluar = $this->siswaBaru();
+        $this->service()->catatPelanggaran($bk, $keluar, $this->aturan('I.A.1'), '2026-11-22', 'Biasa');
+        $keluar->update(['status' => StatusSiswa::Keluar, 'tanggal_keluar' => '2026-11-25']);
+        $tanpaPenempatan = Siswa::factory()->create();
+        $tahunLain = TahunAjaran::factory()->create(['status_aktif' => false]);
+        $hanyaTahunLain = Siswa::factory()->create();
+        PenempatanRombel::factory()->for($hanyaTahunLain)->for(Rombel::factory()->for($tahunLain)->create())->create();
+
+        $id = $this->idDaftar($bk);
+
+        $this->assertContains($keluar->id, $id);
+        $this->assertContains($this->siswa->id, $id);
+        $this->assertNotContains($tanpaPenempatan->id, $id);
+        $this->assertNotContains($hanyaTahunLain->id, $id);
+        $this->assertCount(2, $id);
+    }
+
+    public function test_the_student_list_reads_totals_of_the_active_year_only_and_lists_a_student_once(): void
+    {
+        $bk = $this->akunGuruBk();
+        $tahunLain = TahunAjaran::factory()->create(['status_aktif' => false]);
+        $rombelLain = Rombel::factory()->for($tahunLain)->create();
+        PenempatanRombel::factory()->for($this->siswa)->for($rombelLain)->create();
+        RingkasanPoin::query()->create(['siswa_id' => $this->siswa->id, 'tahun_ajaran_id' => $tahunLain->id, 'total_pelanggaran' => 99, 'total_prestasi' => 77, 'tahap' => TahapPoin::Tahap80->value]);
+
+        $daftar = $this->pembaca()->queryDaftarSiswa($bk)->get();
+
+        $this->assertCount(1, $daftar);
+        $this->assertSame(30, (int) $daftar->first()->total_pelanggaran);
+        $this->assertSame(0, (int) $daftar->first()->total_prestasi);
+        $this->assertSame(25, (int) $daftar->first()->tahap_poin);
+    }
+
+    public function test_the_student_list_shows_a_student_moved_between_rombel_once_with_the_new_rombel_and_the_sum_of_both_notes(): void
+    {
+        $bk = $this->akunGuruBk();
+        $rombelBaru = Rombel::factory()->for($this->tahunAjaran)->create();
+        app(PenempatanRombelService::class)->pindahkan(User::factory()->operator()->create(), $this->siswa, $rombelBaru);
+        $this->service()->catatPelanggaran($bk, $this->siswa, $this->aturan('I.A.1'), '2026-11-24', 'Di rombel baru');
+
+        $query = $this->pembaca()->queryDaftarSiswa($bk);
+        $daftar = app(RombelSiswa::class)->denganRombelTahunAjaranAktif($query)->get();
+
+        $this->assertSame(1, $this->pembaca()->queryDaftarSiswa($bk)->count());
+        $this->assertCount(1, $daftar);
+        $this->assertSame(40, (int) $daftar->first()->total_pelanggaran);
+        $this->assertSame($rombelBaru->id, app(RombelSiswa::class)->rombelTermuat($daftar->first())?->id);
+    }
+
+    public function test_the_student_list_is_limited_to_the_own_rombel_for_a_homeroom_teacher_and_open_for_the_others(): void
+    {
+        $rombelLain = Rombel::factory()->for($this->tahunAjaran)->create();
+        $siswaLain = Siswa::factory()->create();
+        PenempatanRombel::factory()->for($siswaLain)->for($rombelLain)->create();
+        $kepala = $this->akunGuru();
+        $pembina = $this->akunGuru();
+        $this->aturPengaturan(kepala: $kepala->ptk, pembina: $pembina->ptk);
+
+        $this->assertSame([$this->siswa->id], $this->idDaftar($this->akunWaliKelas($this->rombel)));
+        $this->assertEqualsCanonicalizing([$this->siswa->id, $siswaLain->id], $this->idDaftar($this->akunGuruBk()));
+        $this->assertEqualsCanonicalizing([$this->siswa->id, $siswaLain->id], $this->idDaftar($kepala));
+        $this->assertEqualsCanonicalizing([$this->siswa->id, $siswaLain->id], $this->idDaftar($pembina));
+        $this->assertSame([], $this->idDaftar($this->akunGuru()));
+    }
+
+    public function test_the_stage_filter_selects_a_stage_or_students_without_one(): void
+    {
+        $bk = $this->akunGuruBk();
+        $tanpaTahap = $this->siswaBaru();
+
+        $tahap25 = $this->pembaca()->saringTahapDaftarSiswa($this->pembaca()->queryDaftarSiswa($bk), TahapPoin::Tahap25->value)->get()->pluck('id')->all();
+        $belum = $this->pembaca()->saringTahapDaftarSiswa($this->pembaca()->queryDaftarSiswa($bk), 'belum')->get()->pluck('id')->all();
+        $tahap50 = $this->pembaca()->saringTahapDaftarSiswa($this->pembaca()->queryDaftarSiswa($bk), TahapPoin::Tahap50->value)->get()->pluck('id')->all();
+        $semua = $this->pembaca()->saringTahapDaftarSiswa($this->pembaca()->queryDaftarSiswa($bk), null)->get();
+
+        $this->assertSame([$this->siswa->id], $tahap25);
+        $this->assertSame([$tanpaTahap->id], $belum);
+        $this->assertSame([], $tahap50);
+        $this->assertCount(2, $semua);
+    }
+
+    public function test_only_a_homeroom_teacher_without_other_duties_is_marked_as_homeroom_only(): void
+    {
+        $wali = $this->akunWaliKelas($this->rombel);
+        $waliPembina = $this->akunWaliKelas(Rombel::factory()->for($this->tahunAjaran)->create());
+        $this->aturPengaturan(pembina: $waliPembina->ptk);
+
+        $this->assertTrue($this->pembaca()->adalahHanyaWaliKelas($wali));
+        $this->assertFalse($this->pembaca()->adalahHanyaWaliKelas($waliPembina));
+        $this->assertFalse($this->pembaca()->adalahHanyaWaliKelas($this->akunGuruBk()));
+        $this->assertFalse($this->pembaca()->adalahHanyaWaliKelas($this->akunGuru()));
     }
 
     private function pembaca(): PoinSiswa

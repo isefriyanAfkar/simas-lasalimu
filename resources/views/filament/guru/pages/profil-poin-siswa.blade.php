@@ -1,7 +1,7 @@
 {{--
-    Profil poin siswa (panel guru), dirancang untuk layar HP: pilihan siswa
-    di atas, lalu ringkasan, catatan, tindak lanjut, dan skorsing tahun ajaran
-    aktif. Semua data sudah disaring PoinSiswa menurut penonton; kolom teks
+    Profil poin siswa (panel guru), dirancang untuk layar HP: tanpa siswa
+    terpilih tampil daftar siswa; dengan siswa terpilih tampil ringkasan,
+    catatan, tindak lanjut, dan skorsing tahun ajaran aktif. Semua data sudah disaring PoinSiswa menurut penonton; kolom teks
     bebas tindak lanjut dan skorsing hanya ditampilkan kalau $bolehRahasia.
 --}}
 <x-filament-panels::page>
@@ -21,13 +21,20 @@
     </style>
 
     <div class="profil-poin">
-        <div class="kartu">
-            {{ $this->form }}
-        </div>
-
         @if ($siswa === null)
-            <div class="kosong">Pilih siswa untuk melihat profil poinnya di tahun ajaran aktif.</div>
+            @if ($hanyaWaliKelas)
+                <div class="kosong">Wali kelas hanya melihat siswa rombelnya.</div>
+            @endif
+            @if ($tampilkanKeteranganRahasia)
+                <div class="kosong">Total termasuk catatan yang hanya dapat dilihat BK dan kepala sekolah.</div>
+            @endif
+
+            {{ $this->table }}
         @else
+            <div>
+                <a href="{{ $urlDaftar }}" class="kosong" style="text-decoration: underline;">Kembali ke daftar</a>
+            </div>
+
             <div class="kartu">
                 <div class="judul-bagian">{{ $siswa->user->name }} (NIS {{ $siswa->nis }}) · {{ $rombel?->nama ?? 'Tanpa rombel di tahun ajaran aktif' }}</div>
                 @if ($ringkasan === null)
@@ -47,6 +54,9 @@
                             <div class="angka-besar">{{ $ringkasan['tahap']?->label() ?? 'Belum ada tahap' }}</div>
                         </div>
                     </div>
+                    @if ($tampilkanKeteranganRahasia)
+                        <div class="kosong" style="margin-top: 0.5rem;">Total termasuk catatan yang hanya dapat dilihat BK dan kepala sekolah.</div>
+                    @endif
                 @endif
             </div>
 

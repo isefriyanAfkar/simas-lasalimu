@@ -4,15 +4,19 @@ namespace App\Filament\Guru\Pages;
 
 use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Foundation\Models\User;
-use App\Domains\Kesiswaan\Services\PilihanSiswaPoin;
+use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Services\PoinSiswa;
 use App\Domains\People\Models\Siswa;
 use BackedEnum;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
-use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Concerns\InteractsWithTable;
+use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\Attributes\Url;
 
 /**
@@ -20,17 +24,22 @@ use Livewire\Attributes\Url;
  * membaca, untuk guru BK, kepala sekolah, Pembina Kesiswaan, dan wali kelas
  * (PoinSiswa::bolehMembukaProfil). Semua data dibaca lewat PoinSiswa
  * (ringkasan, catatan, tindak lanjut, skorsing), yang menyaring baris rahasia
- * dan kolom teks bebas BK menurut penonton. Pilihan siswa dari
- * PilihanSiswaPoin dengan batas penonton (wali kelas hanya siswa
- * rombelnya).
+ * dan kolom teks bebas BK menurut penonton.
+ *
+ * Tanpa siswa terpilih halaman menampilkan daftar siswa tahun ajaran aktif
+ * (PoinSiswa::queryDaftarSiswa, dibatasi menurut penonton: wali kelas hanya
+ * siswa rombelnya), dengan total pelanggaran, total prestasi, dan tahap penuh
+ * dari ringkasan. Klik baris membuka profil siswa itu (?siswa=id).
  *
  * Siswa terpilih dibaca dari properti siswaId (juga dari query string
  * ?siswa=). Properti itu bisa dimanipulasi, jadi setiap render menilai ulang
  * PoinSiswa::bolehMelihat dan menolak dengan 403; id yang tidak ada juga 403.
  * Halaman guru tidak memakai izin Shield.
  */
-class ProfilPoinSiswa extends Page
+class ProfilPoinSiswa extends Page implements HasTable
 {
+    use InteractsWithTable;
+
     protected string $view = 'filament.guru.pages.profil-poin-siswa';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUserCircle;
@@ -61,7 +70,6 @@ class ProfilPoinSiswa extends Page
     public function mount(): void
     {
         $this->siswaTerpilih();
-        $this->getSchema('form')?->fill(['siswaId' => $this->siswaId]);
     }
 
     public function updatedSiswaId(): void
@@ -69,18 +77,52 @@ class ProfilPoinSiswa extends Page
         $this->siswaTerpilih();
     }
 
-    public function form(Schema $schema): Schema
+    public function table(Table $table): Table
     {
-        return $schema->components([
-            Select::make('siswaId')
-                ->label('Siswa')
-                ->placeholder('Ketik nama atau NIS')
-                ->searchable()
-                ->live()
-                ->getSearchResultsUsing(fn (string $search): array => app(PilihanSiswaPoin::class)->cari($search, self::pelaku()))
-                ->getOptionLabelUsing(fn (mixed $value): ?string => is_numeric($value) ? app(PilihanSiswaPoin::class)->label((int) $value, self::pelaku()) : null)
-                ->helperText('Wali kelas hanya melihat siswa rombelnya.'),
-        ]);
+        return $table
+            ->query(fn (): Builder => app(RombelSiswa::class)->denganRombelTahunAjaranAktif(
+                app(PoinSiswa::class)->queryDaftarSiswa(self::pelaku())->with('user'),
+            ))
+            ->defaultSort(fn (Builder $query): Builder => app(PoinSiswa::class)->urutkanDaftarSiswa($query))
+            ->defaultPaginationPageOption(25)
+            ->recordUrl(fn (Siswa $record): string => self::getUrl(['siswa' => $record->getKey()]))
+            ->filters([
+                SelectFilter::make('rombel')
+                    ->label('Rombel')
+                    ->options(fn (): array => app(RombelSiswa::class)->opsiRombelTahunAjaranAktif())
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                        ? app(RombelSiswa::class)->diRombel($query, (int) $data['value'])
+                        : $query),
+                SelectFilter::make('tahap')
+                    ->label('Tahap')
+                    ->options(self::opsiTahap())
+                    ->query(fn (Builder $query, array $data): Builder => app(PoinSiswa::class)->saringTahapDaftarSiswa($query, $data['value'] ?? null)),
+            ])
+            ->columns([
+                TextColumn::make('nis')
+                    ->label('NIS')
+                    ->searchable()
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => self::urutanNis($query, $direction)),
+                TextColumn::make('user.name')
+                    ->label('Nama')
+                    ->searchable(),
+                TextColumn::make('rombel')
+                    ->label('Rombel')
+                    ->state(fn (Siswa $record): string => app(RombelSiswa::class)->rombelTermuat($record)->nama ?? 'Tanpa rombel'),
+                TextColumn::make('total_pelanggaran')
+                    ->label('Total pelanggaran')
+                    ->state(fn (Siswa $record): int => (int) $record->getAttribute('total_pelanggaran'))
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('total_pelanggaran', $direction)),
+                TextColumn::make('total_prestasi')
+                    ->label('Total prestasi')
+                    ->state(fn (Siswa $record): int => (int) $record->getAttribute('total_prestasi'))
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('total_prestasi', $direction)),
+                TextColumn::make('tahap')
+                    ->label('Tahap')
+                    ->state(fn (Siswa $record): string => self::labelTahap($record->getAttribute('tahap_poin'))),
+            ])
+            ->emptyStateHeading('Belum ada siswa')
+            ->emptyStateDescription('Tidak ada siswa yang bisa Anda lihat di tahun ajaran aktif.');
     }
 
     /**
@@ -89,13 +131,16 @@ class ProfilPoinSiswa extends Page
     protected function getViewData(): array
     {
         $siswa = $this->siswaTerpilih();
-
-        if ($siswa === null) {
-            return ['siswa' => null];
-        }
-
         $pembaca = app(PoinSiswa::class);
         $pengguna = self::pelaku();
+        $umum = [
+            'tampilkanKeteranganRahasia' => ! $pembaca->bolehMelihatRahasia($pengguna),
+            'hanyaWaliKelas' => $pembaca->adalahHanyaWaliKelas($pengguna),
+        ];
+
+        if ($siswa === null) {
+            return ['siswa' => null, ...$umum];
+        }
 
         return [
             'siswa' => $siswa,
@@ -105,6 +150,8 @@ class ProfilPoinSiswa extends Page
             'tindakLanjut' => $pembaca->tindakLanjut($pengguna, $siswa),
             'skorsing' => $pembaca->skorsing($siswa, $pengguna),
             'bolehRahasia' => $pembaca->bolehMelihatRahasia($pengguna),
+            'urlDaftar' => self::getUrl(),
+            ...$umum,
         ];
     }
 
@@ -123,6 +170,36 @@ class ProfilPoinSiswa extends Page
         abort_unless($siswa !== null && app(PoinSiswa::class)->bolehMelihat(self::pelaku(), $siswa), 403);
 
         return $siswa;
+    }
+
+    /**
+     * NIS sebagai angka (urutan yang sama dengan daftar siswa lain).
+     *
+     * @param  Builder<Siswa>  $query
+     * @return Builder<Siswa>
+     */
+    private static function urutanNis(Builder $query, string $direction): Builder
+    {
+        return $query->urutanNis($direction);
+    }
+
+    /**
+     * @return array<int|string, string>
+     */
+    private static function opsiTahap(): array
+    {
+        $opsi = [];
+
+        foreach (TahapPoin::cases() as $tahap) {
+            $opsi[(string) $tahap->value] = $tahap->label();
+        }
+
+        return $opsi + ['belum' => 'Belum ada tahap'];
+    }
+
+    private static function labelTahap(mixed $nilai): string
+    {
+        return $nilai === null ? 'Belum ada tahap' : (TahapPoin::tryFrom((int) $nilai)?->label() ?? 'Belum ada tahap');
     }
 
     private static function pengguna(): ?User
