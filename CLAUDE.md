@@ -312,7 +312,20 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   tanggal_tindakan. Daftar tindak lanjut lintas siswa untuk BK dibaca lewat
   PoinSiswa::queryTindakLanjut (hanya BK dan kepala sekolah yang mendapat
   baris), dan pilihan siswa menurut penonton lewat PilihanSiswaPoin::cari
-  dengan penonton (wali kelas hanya siswa rombelnya). Pencatat yang tidak
+  dengan penonton (wali kelas hanya siswa rombelnya). Daftar siswa
+  dengan total dan tahap (Profil Poin Siswa) dibaca lewat
+  PoinSiswa::queryDaftarSiswa: siswa yang boleh dilihat penonton dan punya
+  penempatan di tahun ajaran aktif apa pun statusnya, total dan tahap
+  penuh dari ringkasan; penonton selain BK dan kepala sekolah diberi
+  keterangan bahwa total termasuk catatan yang hanya dapat dilihat BK dan
+  kepala sekolah. Angka dasbor E-POIN (tindak lanjut menunggu, siswa per
+  tahap, skorsing hari ini) dibaca lewat PoinSiswa::ringkasanDasbor, hanya
+  untuk BK dan kepala sekolah (penonton lain mendapat nol). Surat tindak
+  lanjut hanya dicetak BK lewat
+  App\Domains\Kesiswaan\Services\SuratTindakLanjut untuk baris Menunggu
+  dan Selesai, dari satu templat resources/views/cetak/surat-tindak-lanjut.blade.php,
+  tanpa rincian pelanggaran dan tanpa hasil atau catatan BK; nomor surat
+  diketik saat cetak dan tidak disimpan. Pencatat yang tidak
   boleh melihat rahasia (Pembina dan
   lainnya) juga tidak boleh mencatat butir rahasia: PoinService menolaknya
   dan PilihanAturanPoin::pelanggaranUntuk tidak menampilkannya.
@@ -384,6 +397,11 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   tidak terisi, dan buka kunci hanya lewat JurnalMengajarService (dan
   Service penutupan jurnal untuk jam tidak terisi, serta
   SinkronAlasanJurnalService untuk alasan otomatis dari presensi PTK).
+  Kegagalan penutupan gerbang dan penutupan jurnal, selain Log::error,
+  dicatat lewat KesehatanServer::catatPenutupanGagal di settings
+  CatatanKesehatan (waktu, jenis, pesan singkat); peringatannya tampil di
+  Kesehatan Server dan dasbor admin paling lama 48 jam, dan hilang bila
+  penutupan jenis yang sama berhasil sesudahnya.
   Modul ini tidak pernah
   mengambil kunci identitas (KunciIdentitas) dan tidak pernah menulis
   presensi_harian; status gerbang siswa dibaca lewat PresensiGerbang.
