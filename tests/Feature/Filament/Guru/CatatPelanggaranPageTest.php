@@ -308,4 +308,14 @@ class CatatPelanggaranPageTest extends TestCase
 
         $this->halaman()->assertActionVisible(TestAction::make('batalkan')->table($catatan));
     }
+
+    public function test_the_cancel_dialog_names_the_student_the_rule_and_the_points_of_the_record(): void
+    {
+        $catatan = $this->service()->catatPelanggaran($this->pembina, $this->siswa, $this->aturan('I.A.1'), '2026-11-20', null);
+        $this->actingAs($this->bk);
+
+        $this->halaman()
+            ->mountAction(TestAction::make('batalkan')->table($catatan))
+            ->assertMountedActionModalSee('Batalkan pelanggaran '.$this->siswa->user->name.': I.A.1 — '.$this->aturan('I.A.1')->uraian.' (10 poin)? Poin ini dikurangkan dari total siswa. Catatannya tidak dihapus dan tetap terlihat sebagai dibatalkan.');
+    }
 }
