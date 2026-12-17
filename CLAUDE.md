@@ -286,9 +286,10 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   generik); tanpa poin, aturan, kode, uraian, keterangan, alasan, id
   catatan, maupun tahun ajaran. Tahapan dan tindak lanjut otomatis (buat,
   aktifkan kembali, gugur; tabel tindak_lanjut_poin) hanya lewat
-  App\Domains\Kesiswaan\Services\TahapanPoin (tahap baru tidak dibuat atau
-  diaktifkan kembali kalau tahap yang lebih tinggi sudah selesai di tahun
-  ajaran itu), yang hanya dipanggil
+  App\Domains\Kesiswaan\Services\TahapanPoin (status tahap mengikuti total
+  saat ini; baris Selesai tidak pernah diubah; baris yang gugur karena
+  dilampaui hidup lagi saat total kembali ke rentangnya; alasan gugur
+  diperbarui saat total turun di bawah ambang), yang hanya dipanggil
   PoinService::perbaruiRingkasan di bawah kunci dan transaksi yang sama;
   event TahapPoinTercapai (ShouldDispatchAfterCommit) baru terpancar
   setelah commit. Penanganan tindak lanjut oleh BK (menunggu menjadi
