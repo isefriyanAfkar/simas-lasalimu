@@ -17,35 +17,47 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The only place that writes homeroom teachers (wali_kelas).
+ * Satu-satunya tempat yang menulis wali kelas (wali_kelas).
  *
- * Rules:
- * - only for a rombel of the active school year or a later one; an earlier
- *   school year is only read. Without an active school year nothing is
- *   written
- * - the teacher is a PTK of kind guru whose status is aktif when set
- * - a rombel has at most one active homeroom teacher, and a teacher is
- *   homeroom of at most one active rombel per school year (an active row of
- *   last year does not block this year). Both are checked under locks and
- *   guarded by unique indexes on a generated column; a violation that still
- *   happens becomes a field error (KeunikanDatabase)
- * - the dates lie inside the rombel's school year
- * - ganti() and akhiri() are dated today or earlier: a homeroom teacher is
- *   active while not ended, so a later date would take effect at once
- * - ganti() ends the current one and starts the new one on the same date,
- *   with a reason, in one transaction: a refused new teacher leaves the old
- *   one active. akhiri() ends one with a date and a reason
- * - a teacher whose status changes keeps the homeroom role; peringatan()
- *   tells the rombel page to change it
- * - every change is logged explicitly, with the rombel as subject
+ * Aturan:
+ * - hanya untuk rombel tahun ajaran aktif atau yang lebih baru; tahun ajaran
+ *   yang lebih lama hanya dibaca. Tanpa tahun ajaran aktif tidak ada yang
+ *   ditulis
+ * - guru adalah PTK berjenis guru yang berstatus aktif saat ditetapkan
+ * - sebuah rombel punya paling banyak satu wali kelas aktif, dan seorang
+ *   guru menjadi wali kelas paling banyak satu rombel aktif per tahun ajaran
+ *   (baris aktif tahun lalu tidak menghalangi tahun ini). Keduanya diperiksa
+ *   di bawah kunci dan dijaga indeks unik pada kolom turunan; pelanggaran
+ *   yang tetap terjadi menjadi galat kolom (KeunikanDatabase)
+ * - tanggal berada di dalam tahun ajaran rombel
+ * - masa wali tidak boleh tumpang tindih di rombel yang sama. Setiap masa
+ *   adalah rentang [tanggal_mulai, tanggal_selesai], dan tanggal_selesai
+ *   kosong berarti masih aktif (tanpa batas). Masa baru dari tetapkan()
+ *   adalah [tanggal_mulai baru, tanpa batas). Tumpang tindih bila rombel itu
+ *   masih punya wali aktif (ditolak dengan pesan "sudah punya wali kelas"),
+ *   atau bila ada baris yang sudah diakhiri dengan tanggal_mulai baru lebih
+ *   awal daripada tanggal_selesai baris itu (galat pada tanggal_mulai); ini
+ *   mencakup tanggal mulai yang lebih awal daripada tanggal mulai baris lama
+ *   mana pun. Tanggal yang sama tidak dianggap tumpang tindih: wali lama
+ *   berakhir dan wali baru mulai pada tanggal yang sama, seperti ganti()
+ * - ganti() dan akhiri() bertanggal hari ini atau lebih awal: wali kelas
+ *   aktif selama belum diakhiri, jadi tanggal yang lebih akhir langsung
+ *   berlaku
+ * - ganti() mengakhiri wali sekarang dan memulai wali baru pada tanggal yang
+ *   sama, dengan alasan, dalam satu transaksi: guru baru yang ditolak
+ *   membiarkan wali lama tetap aktif. akhiri() mengakhiri seorang wali
+ *   dengan tanggal dan alasan
+ * - guru yang statusnya berubah tetap memegang peran wali kelas; peringatan()
+ *   memberi tahu halaman rombel untuk menggantinya
+ * - setiap perubahan dicatat eksplisit di log, dengan rombel sebagai subjek
  *
- * Locks, in this order: the rombel's school year (shared), the rombel (for
- * update), the teacher (shared), then the rombel's homeroom rows and the
- * teacher's homeroom rows of that school year (for update). The school
- * year comes first because a homeroom row refers to it and
- * TahunAjaranService::delete holds it while it counts rombel. No identity
- * lock. RombelService::delete locks the rombel and then counts these rows,
- * the same direction.
+ * Kunci, berurutan: tahun ajaran rombel (shared), rombel (for update), guru
+ * (shared), lalu baris wali kelas rombel (termasuk yang sudah diakhiri,
+ * untuk pemeriksaan tumpang tindih) dan baris wali kelas guru di tahun ajaran
+ * itu (for update). Tahun ajaran lebih dulu karena baris wali kelas merujuknya
+ * dan TahunAjaranService::delete menahannya saat menghitung rombel. Tanpa
+ * kunci identitas. RombelService::delete mengunci rombel lalu menghitung
+ * baris ini, arah yang sama.
  */
 class WaliKelasService
 {
@@ -62,6 +74,11 @@ class WaliKelasService
     public function __construct(private PeriodeAkademik $periodeAkademik, private WaktuSekolah $waktuSekolah) {}
 
     /**
+     * Menetapkan wali kelas pertama sebuah rombel, atau wali baru sesudah
+     * wali sebelumnya diakhiri. Tanggal mulai tidak boleh tumpang tindih
+     * dengan masa wali yang sudah diakhiri di rombel itu (galat pada
+     * tanggal_mulai, tidak menulis apa pun).
+     *
      * @param  array<string, mixed>  $data  ptk_id, tanggal_mulai (Y-m-d)
      *
      * @throws ValidationException
@@ -89,6 +106,14 @@ class WaliKelasService
 
             if ($galatTanggal !== null) {
                 $galat['tanggal_mulai'] = $galatTanggal;
+            }
+
+            if ($galatTanggal === null) {
+                $galatTanggal = $this->galatTumpangTindih((string) $data['tanggal_mulai'], $terkunci);
+
+                if ($galatTanggal !== null) {
+                    $galat['tanggal_mulai'] = $galatTanggal;
+                }
             }
 
             if ($galat !== [] || $ptk === null) {
@@ -301,6 +326,31 @@ class WaliKelasService
     private function kunciWaliAktif(Rombel $rombel): ?WaliKelas
     {
         return WaliKelas::query()->where('rombel_id', $rombel->getKey())->whereNull('tanggal_selesai')->lockForUpdate()->first();
+    }
+
+    /**
+     * Galat bila tanggal mulai wali baru tumpang tindih dengan masa wali yang
+     * sudah diakhiri di rombel itu: tanggal mulai baru lebih awal daripada
+     * tanggal selesai terbesar. Tanggal yang sama bukan tumpang tindih.
+     * Dibaca di bawah kunci rombel yang sama (lockForUpdate).
+     */
+    private function galatTumpangTindih(string $tanggalMulai, Rombel $rombel): ?string
+    {
+        $akhir = WaliKelas::query()
+            ->with('ptk')
+            ->where('rombel_id', $rombel->getKey())
+            ->whereNotNull('tanggal_selesai')
+            ->orderByDesc('tanggal_selesai')
+            ->lockForUpdate()
+            ->first();
+
+        if ($akhir === null || $tanggalMulai >= $akhir->tanggal_selesai->toDateString()) {
+            return null;
+        }
+
+        $selesai = $akhir->tanggal_selesai->toDateString();
+
+        return "Tanggal mulai tumpang tindih dengan masa wali kelas {$akhir->ptk->nama_lengkap} ({$akhir->tanggal_mulai->toDateString()} sampai {$selesai}). Pilih tanggal {$selesai} atau sesudahnya.";
     }
 
     private function galatPtk(?Ptk $ptk, Rombel $rombel, TahunAjaran $tahunAjaran): ?string

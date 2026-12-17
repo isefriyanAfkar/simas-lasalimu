@@ -294,6 +294,89 @@ class WaliKelasServiceTest extends TestCase
         $this->assertSame([], $this->service()->rombelDiwalikan($this->hafida));
     }
 
+    public function test_a_new_homeroom_teacher_cannot_start_inside_the_period_of_an_ended_one(): void
+    {
+        $this->waliBerakhir('2026-07-13', '2026-10-31');
+        $pesan = 'Tanggal mulai tumpang tindih dengan masa wali kelas Hafida (2026-07-13 sampai 2026-10-31). Pilih tanggal 2026-10-31 atau sesudahnya.';
+
+        foreach (['2026-09-01', '2026-10-30'] as $mulai) {
+            $this->assertValidationError('tanggal_mulai', $pesan, fn () => $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->darto->id, 'tanggal_mulai' => $mulai]));
+        }
+
+        $this->assertSame(1, WaliKelas::query()->count());
+        $this->assertSame(1, Activity::query()->where('event', 'wali_kelas_ditetapkan')->count());
+    }
+
+    public function test_a_new_homeroom_teacher_cannot_start_before_an_ended_one_started(): void
+    {
+        $this->waliBerakhir('2026-08-01', '2026-10-31');
+
+        $this->assertValidationError('tanggal_mulai', 'Tanggal mulai tumpang tindih dengan masa wali kelas Hafida (2026-08-01 sampai 2026-10-31). Pilih tanggal 2026-10-31 atau sesudahnya.', fn () => $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->darto->id, 'tanggal_mulai' => '2026-07-20']));
+        $this->assertSame(1, WaliKelas::query()->count());
+        $this->assertSame(1, Activity::query()->where('event', 'wali_kelas_ditetapkan')->count());
+    }
+
+    public function test_a_new_homeroom_teacher_may_start_on_the_end_date_of_the_old_one_or_later(): void
+    {
+        $this->waliBerakhir('2026-07-13', '2026-10-31');
+
+        $sama = $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->darto->id, 'tanggal_mulai' => '2026-10-31']);
+
+        $this->assertSame('2026-10-31', $sama->tanggal_mulai->toDateString());
+        $this->assertSame(2, WaliKelas::query()->count());
+    }
+
+    public function test_a_new_homeroom_teacher_may_start_the_day_after_the_old_one_ended(): void
+    {
+        $this->waliBerakhir('2026-07-13', '2026-10-31');
+
+        $sesudah = $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->darto->id, 'tanggal_mulai' => '2026-11-01']);
+
+        $this->assertSame('2026-11-01', $sesudah->tanggal_mulai->toDateString());
+        $this->assertSame(2, WaliKelas::query()->count());
+    }
+
+    public function test_setting_the_same_active_homeroom_teacher_again_on_the_same_date_is_refused_and_changes_nothing(): void
+    {
+        $fajar = $this->guru('FAJAR');
+        $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $fajar->id, 'tanggal_mulai' => '2026-07-13']);
+
+        try {
+            $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $fajar->id, 'tanggal_mulai' => '2026-07-13']);
+            $this->fail('The same active homeroom teacher was set again.');
+        } catch (PelanggaranAturanAkademik $exception) {
+            $this->assertSame('X-A sudah punya wali kelas, FAJAR. Pakai Ganti wali kelas.', $exception->getMessage());
+        }
+
+        $this->assertSame(1, WaliKelas::query()->count());
+        $this->assertSame('2026-07-13', WaliKelas::query()->sole()->tanggal_mulai->toDateString());
+        $this->assertNull(WaliKelas::query()->sole()->tanggal_selesai);
+        $this->assertSame(1, Activity::query()->where('event', 'wali_kelas_ditetapkan')->count());
+    }
+
+    public function test_another_teacher_cannot_start_before_the_active_homeroom_teacher_started(): void
+    {
+        $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->hafida->id, 'tanggal_mulai' => '2026-08-01']);
+
+        try {
+            $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->darto->id, 'tanggal_mulai' => '2026-07-20']);
+            $this->fail('A teacher was set before the active homeroom teacher started.');
+        } catch (PelanggaranAturanAkademik $exception) {
+            $this->assertSame('X-A sudah punya wali kelas, Hafida. Pakai Ganti wali kelas.', $exception->getMessage());
+        }
+
+        $this->assertSame(1, WaliKelas::query()->count());
+        $this->assertSame([$this->hafida->id, '2026-08-01', null], [WaliKelas::query()->sole()->ptk_id, WaliKelas::query()->sole()->tanggal_mulai->toDateString(), WaliKelas::query()->sole()->tanggal_selesai]);
+        $this->assertSame(1, Activity::query()->where('event', 'wali_kelas_ditetapkan')->count());
+    }
+
+    private function waliBerakhir(string $mulai, string $selesai): WaliKelas
+    {
+        $wali = $this->service()->tetapkan($this->operator, $this->xa, ['ptk_id' => $this->hafida->id, 'tanggal_mulai' => $mulai]);
+
+        return $this->service()->akhiri($this->operator, $wali, ['tanggal_selesai' => $selesai, 'catatan' => 'Cuti panjang']);
+    }
+
     private function rombel(TahunAjaran $tahunAjaran, string $penanda): Rombel
     {
         return app(RombelService::class)->create(['tahun_ajaran_id' => $tahunAjaran->id, 'tingkat' => 10, 'penanda' => $penanda]);
