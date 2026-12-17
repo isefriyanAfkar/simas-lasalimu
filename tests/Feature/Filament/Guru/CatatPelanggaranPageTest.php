@@ -166,6 +166,21 @@ class CatatPelanggaranPageTest extends TestCase
         $this->assertSame(0, CatatanPoin::query()->count());
     }
 
+    public function test_a_future_date_shows_the_same_message_as_the_service_on_the_date_field(): void
+    {
+        $this->actingAs($this->pembina);
+
+        $halaman = $this->halaman()
+            ->callAction('catatPelanggaran', ['siswa_id' => $this->siswa->id, 'aturan_poin_id' => $this->aturan('I.A.1')->id, 'tanggal' => '2026-11-27'])
+            ->assertHasFormErrors(['tanggal']);
+
+        $this->assertSame(
+            ['Tanggal tidak boleh sesudah hari ini.'],
+            $halaman->errors()->get('mountedActions.0.data.tanggal'),
+        );
+        $this->assertSame(0, CatatanPoin::query()->count());
+    }
+
     public function test_an_achievement_rule_is_not_offered_on_this_page(): void
     {
         $this->actingAs($this->pembina);

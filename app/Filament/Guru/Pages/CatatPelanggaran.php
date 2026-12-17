@@ -107,6 +107,7 @@ class CatatPelanggaran extends Page implements HasTable
                     DatePicker::make('tanggal')
                         ->label('Tanggal')
                         ->maxDate(fn (): string => app(WaktuSekolah::class)->hariIni())
+                        ->validationMessages(['before_or_equal' => 'Tanggal tidak boleh sesudah hari ini.'])
                         ->helperText('Bawaannya hari ini. Tanggal harus di dalam semester aktif dan tidak sesudah hari ini.')
                         ->required(),
                     Textarea::make('keterangan')

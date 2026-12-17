@@ -248,6 +248,30 @@ class CatatanPrestasiPageTest extends TestCase
         return ['nol' => [0, 'Asal', 'poin'], 'seratus satu' => [101, 'Asal', 'poin'], 'tanpa keterangan' => [20, '', 'keterangan']];
     }
 
+    #[DataProvider('poinSaldoAwalDiLuarRentang')]
+    public function test_an_out_of_range_opening_balance_shows_the_same_message_as_the_service(mixed $poin): void
+    {
+        $this->actingAs($this->operator);
+
+        $halaman = $this->halaman()
+            ->callAction('catatSaldoAwal', ['siswa_id' => $this->siswa->id, 'poin' => $poin, 'keterangan' => 'Asal'])
+            ->assertHasFormErrors(['poin']);
+
+        $this->assertSame(
+            ['Poin saldo awal harus bilangan bulat antara 1 dan 100.'],
+            $halaman->errors()->get('mountedActions.0.data.poin'),
+        );
+        $this->assertSame(0, CatatanPoin::query()->count());
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function poinSaldoAwalDiLuarRentang(): array
+    {
+        return ['nol' => [0], 'seratus satu' => [101], 'pecahan' => ['12,5'], 'huruf' => ['abc'], 'negatif' => [-3]];
+    }
+
     public function test_the_opening_balance_action_needs_its_own_permission(): void
     {
         $hanyaPrestasi = User::factory()->create();

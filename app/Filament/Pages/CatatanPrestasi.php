@@ -134,7 +134,11 @@ class CatatanPrestasi extends Page implements HasTable
                         ->required()
                         ->integer()
                         ->minValue(1)
-                        ->maxValue(100),
+                        ->maxValue(100)
+                        ->validationMessages(array_fill_keys(
+                            ['numeric', 'integer', 'min', 'max'],
+                            'Poin saldo awal harus bilangan bulat antara 1 dan 100.',
+                        )),
                     Textarea::make('keterangan')
                         ->label('Keterangan')
                         ->helperText('Wajib, misalnya asal poinnya.')
