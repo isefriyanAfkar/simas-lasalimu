@@ -25,6 +25,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -93,10 +94,14 @@ class Skorsing extends Page implements HasTable
                         ->afterStateUpdated(fn (Set $set): mixed => $set('tindak_lanjut_poin_id', null)),
                     DatePicker::make('tanggal_mulai')
                         ->label('Tanggal mulai')
+                        ->live()
+                        ->afterStateUpdated(fn (DatePicker $component) => self::hapusGalatTanggal($component))
                         ->required(),
                     DatePicker::make('tanggal_selesai')
                         ->label('Tanggal selesai')
                         ->helperText('Hari terakhir skorsing, termasuk dihitung.')
+                        ->live()
+                        ->afterStateUpdated(fn (DatePicker $component) => self::hapusGalatTanggal($component))
                         ->required(),
                     Select::make('tindak_lanjut_poin_id')
                         ->label('Dasar (tindak lanjut tahap 80)')
@@ -190,6 +195,18 @@ class Skorsing extends Page implements HasTable
                         Notification::make()->success()->title('Skorsing dibatalkan')->send();
                     }),
             ]);
+    }
+
+    /**
+     * Menghapus galat kedua field tanggal dari form aksi catat begitu salah
+     * satunya diubah, karena galat rentang dari Service bisa menempel di
+     * tanggal mulai maupun tanggal selesai.
+     */
+    private static function hapusGalatTanggal(DatePicker $komponen): void
+    {
+        $awalan = Str::beforeLast($komponen->getStatePath(), '.');
+
+        $komponen->getLivewire()->resetErrorBag([$awalan.'.tanggal_mulai', $awalan.'.tanggal_selesai']);
     }
 
     private static function adalahBk(): bool

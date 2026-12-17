@@ -165,6 +165,53 @@ class SkorsingPageTest extends TestCase
             ->assertHasFormErrors(['tanggal_selesai']);
     }
 
+    public function test_the_date_errors_disappear_when_the_wrong_date_is_corrected_without_saving_again(): void
+    {
+        $siswaLain = $this->siswaBaru();
+        $this->actingAs($this->bk);
+
+        $halaman = $this->halaman()
+            ->mountAction('catat')
+            ->fillForm(['siswa_id' => $siswaLain->id, 'tanggal_mulai' => '2026-12-04', 'tanggal_selesai' => '2026-11-30'])
+            ->callMountedAction()
+            ->assertHasFormErrors(['tanggal_selesai']);
+
+        $halaman->set('mountedActions.0.data.tanggal_selesai', '2026-12-08');
+
+        $this->assertSame([], array_keys($halaman->errors()->toArray()));
+    }
+
+    public function test_an_error_on_the_start_date_disappears_when_the_end_date_is_corrected(): void
+    {
+        $this->actingAs($this->bk);
+
+        $halaman = $this->halaman()
+            ->mountAction('catat')
+            ->fillForm(['siswa_id' => $this->siswa->id, 'tanggal_mulai' => '2026-11-26', 'tanggal_selesai' => '2026-12-02'])
+            ->callMountedAction()
+            ->assertHasFormErrors(['tanggal_mulai']);
+
+        $halaman->set('mountedActions.0.data.tanggal_selesai', '2026-11-25');
+
+        $this->assertSame([], array_keys($halaman->errors()->toArray()));
+    }
+
+    public function test_an_error_on_the_end_date_disappears_when_the_start_date_is_corrected(): void
+    {
+        $siswaLain = $this->siswaBaru();
+        $this->actingAs($this->bk);
+
+        $halaman = $this->halaman()
+            ->mountAction('catat')
+            ->fillForm(['siswa_id' => $siswaLain->id, 'tanggal_mulai' => '2026-12-04', 'tanggal_selesai' => '2026-11-30'])
+            ->callMountedAction()
+            ->assertHasFormErrors(['tanggal_selesai']);
+
+        $halaman->set('mountedActions.0.data.tanggal_mulai', '2026-11-28');
+
+        $this->assertSame([], array_keys($halaman->errors()->toArray()));
+    }
+
     public function test_required_fields_are_refused_on_the_form(): void
     {
         $this->actingAs($this->bk);
