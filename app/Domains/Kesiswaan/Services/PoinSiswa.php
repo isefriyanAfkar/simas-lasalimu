@@ -8,6 +8,7 @@ use App\Domains\Academic\Services\RombelSiswa;
 use App\Domains\Academic\Services\WaliKelasService;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Kesiswaan\Enums\JenisPoin;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
@@ -66,6 +67,7 @@ class PoinSiswa
         private WaliKelasService $waliKelasService,
         private RombelSiswa $rombelSiswa,
         private PeriodeAkademik $periodeAkademik,
+        private WaktuSekolah $waktuSekolah,
     ) {}
 
     /**
@@ -507,6 +509,53 @@ class PoinSiswa
             ->get()
             ->mapWithKeys(fn (TindakLanjutPoin $tugas): array => [(int) $tugas->getKey() => "{$tugas->tahap->label()}, tercapai {$tugas->tercapai_pada->translatedFormat('d M Y')} ({$tugas->status->label()})"])
             ->all();
+    }
+
+    /**
+     * Angka dasbor tahun ajaran aktif: jumlah tindak lanjut yang menunggu,
+     * jumlah siswa per tahap (kunci nilai tahap, semua tahap ada, bawaan 0),
+     * dan jumlah skorsing yang berlaku hari ini (tidak dibatalkan, rentang
+     * inklusif, tanggal dari WaktuSekolah). Hanya angka agregat. Penonton
+     * yang tidak boleh melihat rahasia (hanya BK dan kepala sekolah boleh),
+     * atau tanpa tahun ajaran aktif, mendapat nol semua.
+     *
+     * @return array{menunggu: int, per_tahap: array<int, int>, skorsing_hari_ini: int}
+     */
+    public function ringkasanDasbor(User $penonton): array
+    {
+        $perTahap = [];
+        foreach (TahapPoin::cases() as $tahap) {
+            $perTahap[$tahap->value] = 0;
+        }
+
+        $tahunAjaranId = $this->tahunAjaranId(null);
+
+        if ($tahunAjaranId === null || ! $this->bolehMelihatRahasia($penonton)) {
+            return ['menunggu' => 0, 'per_tahap' => $perTahap, 'skorsing_hari_ini' => 0];
+        }
+
+        $hariIni = $this->waktuSekolah->hariIni();
+        $menunggu = $this->queryTindakLanjut($penonton, StatusTindakLanjut::Menunggu)->count();
+        $skorsing = $this->querySkorsing($penonton)
+            ->whereNull('skorsing_siswa.dibatalkan_pada')
+            ->whereDate('skorsing_siswa.tanggal_mulai', '<=', $hariIni)
+            ->whereDate('skorsing_siswa.tanggal_selesai', '>=', $hariIni)
+            ->count();
+
+        $jumlahPerTahap = RingkasanPoin::query()
+            ->where('tahun_ajaran_id', $tahunAjaranId)
+            ->whereNotNull('tahap')
+            ->selectRaw('tahap, COUNT(*) as jumlah')
+            ->groupBy('tahap')
+            ->pluck('jumlah', 'tahap');
+
+        foreach ($jumlahPerTahap as $tahap => $jumlah) {
+            if (array_key_exists((int) $tahap, $perTahap)) {
+                $perTahap[(int) $tahap] = (int) $jumlah;
+            }
+        }
+
+        return ['menunggu' => $menunggu, 'per_tahap' => $perTahap, 'skorsing_hari_ini' => $skorsing];
     }
 
     private function tahunAjaranId(?TahunAjaran $tahunAjaran): ?int

@@ -886,6 +886,80 @@ class PoinSiswaTest extends TestCase
         $this->assertFalse($this->pembaca()->adalahHanyaWaliKelas($this->akunGuru()));
     }
 
+    public function test_the_dashboard_counts_only_waiting_follow_ups_of_the_active_year(): void
+    {
+        $bk = $this->akunGuruBk();
+        $tahunLain = TahunAjaran::factory()->create(['status_aktif' => false]);
+        $siswaLain = $this->siswaBaru();
+        $this->buatTindakLanjut($siswaLain, $this->tahunAjaran, TahapPoin::Tahap50, StatusTindakLanjut::Selesai);
+        $this->buatTindakLanjut($siswaLain, $this->tahunAjaran, TahapPoin::Tahap70, StatusTindakLanjut::Gugur);
+        $this->buatTindakLanjut($siswaLain, $tahunLain, TahapPoin::Tahap25, StatusTindakLanjut::Menunggu);
+        $this->buatTindakLanjut($siswaLain, $this->tahunAjaran, TahapPoin::Tahap80, StatusTindakLanjut::Menunggu);
+
+        $this->assertSame(2, $this->pembaca()->ringkasanDasbor($bk)['menunggu']);
+    }
+
+    public function test_the_dashboard_counts_students_per_stage_of_the_active_year_with_zeros(): void
+    {
+        $bk = $this->akunGuruBk();
+        $tahunLain = TahunAjaran::factory()->create(['status_aktif' => false]);
+        $this->buatRingkasan($this->siswaBaru(), $this->tahunAjaran, TahapPoin::Tahap50);
+        $this->buatRingkasan($this->siswaBaru(), $this->tahunAjaran, TahapPoin::Tahap50);
+        $this->buatRingkasan($this->siswaBaru(), $this->tahunAjaran, null);
+        $this->buatRingkasan($this->siswaBaru(), $tahunLain, TahapPoin::Tahap100);
+
+        $this->assertSame([25 => 1, 50 => 2, 70 => 0, 80 => 0, 100 => 0], $this->pembaca()->ringkasanDasbor($bk)['per_tahap']);
+    }
+
+    public function test_the_dashboard_counts_skorsing_in_force_today_inclusive_of_both_ends(): void
+    {
+        $bk = $this->akunGuruBk();
+        $service = app(SkorsingService::class);
+        $service->catat($bk, ['siswa_id' => $this->siswaBaru()->id, 'tanggal_mulai' => '2026-11-26', 'tanggal_selesai' => '2026-11-28']);
+        $service->catat($bk, ['siswa_id' => $this->siswaBaru()->id, 'tanggal_mulai' => '2026-11-24', 'tanggal_selesai' => '2026-11-26']);
+        $service->catat($bk, ['siswa_id' => $this->siswaBaru()->id, 'tanggal_mulai' => '2026-11-20', 'tanggal_selesai' => '2026-11-25']);
+        $service->catat($bk, ['siswa_id' => $this->siswaBaru()->id, 'tanggal_mulai' => '2026-11-27', 'tanggal_selesai' => '2026-11-30']);
+        $dibatalkan = $service->catat($bk, ['siswa_id' => $this->siswaBaru()->id, 'tanggal_mulai' => '2026-11-25', 'tanggal_selesai' => '2026-11-27']);
+        $service->batal($bk, $dibatalkan, 'Salah catat');
+
+        $this->assertSame(2, $this->pembaca()->ringkasanDasbor($bk)['skorsing_hari_ini']);
+    }
+
+    public function test_the_dashboard_is_all_zeros_for_viewers_who_may_not_see_secrets(): void
+    {
+        $bk = $this->akunGuruBk();
+        $this->buatTindakLanjut($this->siswaBaru(), $this->tahunAjaran, TahapPoin::Tahap50, StatusTindakLanjut::Menunggu);
+        $this->buatRingkasan($this->siswaBaru(), $this->tahunAjaran, TahapPoin::Tahap50);
+        app(SkorsingService::class)->catat($bk, ['siswa_id' => $this->siswaBaru()->id, 'tanggal_mulai' => '2026-11-26', 'tanggal_selesai' => '2026-11-27']);
+        $this->assertSame(1, $this->pembaca()->ringkasanDasbor($bk)['skorsing_hari_ini']);
+        $pembina = $this->akunGuru();
+        $this->aturPengaturan(pembina: $pembina->ptk);
+        $nol = ['menunggu' => 0, 'per_tahap' => [25 => 0, 50 => 0, 70 => 0, 80 => 0, 100 => 0], 'skorsing_hari_ini' => 0];
+
+        foreach ([$pembina, $this->akunWaliKelas($this->rombel), User::factory()->operator()->create(), User::factory()->superAdmin()->create(), $this->akunGuru()] as $penonton) {
+            $this->assertSame($nol, $this->pembaca()->ringkasanDasbor($penonton));
+        }
+    }
+
+    public function test_the_dashboard_is_all_zeros_without_an_active_school_year(): void
+    {
+        $bk = $this->akunGuruBk();
+        $this->assertSame(1, $this->pembaca()->ringkasanDasbor($bk)['menunggu']);
+        TahunAjaran::query()->update(['status_aktif' => false]);
+
+        $this->assertSame(['menunggu' => 0, 'per_tahap' => [25 => 0, 50 => 0, 70 => 0, 80 => 0, 100 => 0], 'skorsing_hari_ini' => 0], $this->pembaca()->ringkasanDasbor($bk));
+    }
+
+    private function buatTindakLanjut(Siswa $siswa, TahunAjaran $tahunAjaran, TahapPoin $tahap, StatusTindakLanjut $status): TindakLanjutPoin
+    {
+        return TindakLanjutPoin::query()->create(['siswa_id' => $siswa->id, 'tahun_ajaran_id' => $tahunAjaran->id, 'tahap' => $tahap, 'total_saat_tercapai' => $tahap->value, 'tercapai_pada' => '2026-11-20', 'status' => $status]);
+    }
+
+    private function buatRingkasan(Siswa $siswa, TahunAjaran $tahunAjaran, ?TahapPoin $tahap): RingkasanPoin
+    {
+        return RingkasanPoin::query()->create(['siswa_id' => $siswa->id, 'tahun_ajaran_id' => $tahunAjaran->id, 'total_pelanggaran' => 0, 'total_prestasi' => 0, 'tahap' => $tahap]);
+    }
+
     private function pembaca(): PoinSiswa
     {
         return app(PoinSiswa::class);
