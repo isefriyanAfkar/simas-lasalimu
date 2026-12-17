@@ -10,6 +10,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use RuntimeException;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Tests\TestCase;
@@ -46,6 +47,7 @@ class KesehatanServerTest extends TestCase
             ['nama' => 'Penjadwal (schedule:run)', 'nilai' => 'terakhir berjalan 07/12/2026 07.08', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Cron menjalankan schedule:run setiap menit. Lebih dari 5 menit tanpa catatan berarti cron tidak berjalan.'],
             ['nama' => 'Batas foto', 'nilai' => '15 MB (unggahan sementara Livewire 15 MB)', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Batas PemrosesFoto dan unggahan sementara Livewire harus sama, supaya guru selalu melihat pesan yang sama.'],
             ['nama' => 'Penutupan jurnal terakhir berhasil', 'nilai' => '07/12/2026 00.15', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Penutupan jurnal (simas:tutup-jurnal) berjalan setiap 15 menit. Lebih dari 1 hari tanpa penutupan yang berhasil berarti ada tanggal yang gagal ditutup; lihat log aplikasi.'],
+            ['nama' => 'Penutupan gagal terakhir', 'nilai' => 'tidak ada', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Penutupan presensi gerbang dan jurnal yang gagal dicatat di sini sampai penutupan jenis yang sama berhasil lagi, paling lama 48 jam.'],
             ['nama' => 'Hari pelajaran dan hari gerbang siswa', 'nilai' => 'cocok', 'cukup' => true, 'tanda' => 'Cukup', 'alasan' => 'Hari yang punya pelajaran di jadwal jam pelajaran mingguan harus punya jam gerbang siswa di Pengaturan Presensi, dan sebaliknya.'],
         ], $this->service()->nilai($this->bacaan()));
     }
@@ -95,6 +97,7 @@ class KesehatanServerTest extends TestCase
             ['Penjadwal (schedule:run)', 'terakhir berjalan 07/12/2026 07.04', false, 'Kurang'],
             ['Batas foto', '15 MB (unggahan sementara Livewire 12 MB)', false, 'Kurang'],
             ['Penutupan jurnal terakhir berhasil', '06/12/2026 07.09', false, 'Perlu dicek'],
+            ['Penutupan gagal terakhir', 'tidak ada', true, 'Cukup'],
             ['Hari pelajaran dan hari gerbang siswa', 'Sabtu: ada pelajaran, tetapi tidak ada jam gerbang siswa. Minggu: ada jam gerbang siswa, tetapi tidak ada pelajaran.', false, 'Perlu dicek'],
         ], array_map(fn (array $baris): array => [$baris['nama'], $baris['nilai'], $baris['cukup'], $baris['tanda']], $hasil));
     }
@@ -162,7 +165,7 @@ class KesehatanServerTest extends TestCase
     {
         $hasil = $this->service()->periksa();
 
-        $this->assertCount(15, $hasil);
+        $this->assertCount(16, $hasil);
         $this->assertSame(PHP_VERSION, $hasil[0]['nilai']);
         $this->assertSame('Info', $hasil[1]['tanda']);
         $this->assertSame((string) ini_get('upload_max_filesize'), $hasil[2]['nilai']);
@@ -229,6 +232,144 @@ class KesehatanServerTest extends TestCase
         $this->assertSame('terakhir berjalan 07/12/2026 07.08', $this->baris('Penjadwal (schedule:run)')['nilai']);
     }
 
+    public function test_penutupan_gagal_menyimpan_jenis_waktu_dan_pesan_satu_baris_paling_banyak_200_karakter(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 07:08:30', (string) config('app.timezone')));
+        $pesan = "Baris pertama\n\n  baris   kedua\t".str_repeat('x', 400);
+
+        $this->service()->catatPenutupanGagal('gerbang', new RuntimeException($pesan));
+
+        $this->app->forgetInstance(CatatanKesehatan::class);
+        $catatan = app(CatatanKesehatan::class);
+        $this->assertSame('gerbang', $catatan->penutupan_gagal_jenis);
+        $this->assertSame(CarbonImmutable::parse('2026-12-07 07:08:30', (string) config('app.timezone'))->getTimestamp(), $catatan->penutupan_gagal_pada);
+        $this->assertStringStartsWith('RuntimeException: Baris pertama baris kedua xxx', (string) $catatan->penutupan_gagal_pesan);
+        $this->assertLessThanOrEqual(200, mb_strlen((string) $catatan->penutupan_gagal_pesan));
+        $this->assertDoesNotMatchRegularExpression('/[\r\n\t]|\s{2}/', (string) $catatan->penutupan_gagal_pesan);
+    }
+
+    public function test_penutupan_gagal_tidak_melempar_galat_walau_penyimpanan_gagal(): void
+    {
+        $this->app->instance(CatatanKesehatan::class, new class extends CatatanKesehatan
+        {
+            public function save(): static
+            {
+                throw new RuntimeException('Penyimpanan gagal.');
+            }
+        });
+        $this->withoutExceptionHandling();
+
+        $this->service()->catatPenutupanGagal('jurnal', new RuntimeException('Galat uji.'));
+
+        $this->assertTrue(true);
+    }
+
+    public function test_penutupan_gagal_terbuka_untuk_kegagalan_baru(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 07:00:00', (string) config('app.timezone')));
+        $this->service()->catatPenutupanGagal('gerbang', new RuntimeException('Galat uji.'));
+        $this->travel(2)->hours();
+
+        $terbuka = $this->service()->penutupanGagalTerbuka();
+
+        $this->assertNotNull($terbuka);
+        $this->assertSame('gerbang', $terbuka['jenis']);
+        $this->assertSame('Penutupan presensi gerbang (simas:tutup-presensi)', $terbuka['label']);
+        $this->assertSame('RuntimeException: Galat uji.', $terbuka['pesan']);
+        $this->assertSame('2026-12-07 07:00:00', $terbuka['pada']->format('Y-m-d H:i:s'));
+    }
+
+    public function test_penutupan_gagal_jurnal_punya_label_perintah_jurnal(): void
+    {
+        $this->service()->catatPenutupanGagal('jurnal', new RuntimeException('Galat uji.'));
+
+        $this->assertSame('Penutupan jurnal (simas:tutup-jurnal)', $this->service()->penutupanGagalTerbuka()['label'] ?? null);
+    }
+
+    public function test_penutupan_gagal_gerbang_tertutup_oleh_penutupan_gerbang_berhasil_sesudahnya(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 07:00:00', (string) config('app.timezone')));
+        $this->service()->catatPenutupanGagal('gerbang', new RuntimeException('Galat uji.'));
+        $this->travel(15)->minutes();
+        $this->service()->catatPenutupanGerbang();
+
+        $this->assertNull($this->service()->penutupanGagalTerbuka());
+    }
+
+    public function test_penutupan_gagal_jurnal_tetap_terbuka_walau_penutupan_gerbang_berhasil(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 07:00:00', (string) config('app.timezone')));
+        $this->service()->catatPenutupanGagal('jurnal', new RuntimeException('Galat uji.'));
+        $this->travel(15)->minutes();
+        $this->service()->catatPenutupanGerbang();
+
+        $this->assertSame('jurnal', $this->service()->penutupanGagalTerbuka()['jenis'] ?? null);
+
+        $this->service()->catatPenutupanJurnal();
+
+        $this->assertNull($this->service()->penutupanGagalTerbuka());
+    }
+
+    public function test_penutupan_gagal_lebih_dari_48_jam_lalu_tidak_lagi_terbuka(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 07:00:00', (string) config('app.timezone')));
+        $this->service()->catatPenutupanGagal('gerbang', new RuntimeException('Galat uji.'));
+
+        $this->travel(48)->hours();
+        $this->assertNotNull($this->service()->penutupanGagalTerbuka());
+
+        $this->travel(1)->minutes();
+        $this->assertNull($this->service()->penutupanGagalTerbuka());
+    }
+
+    public function test_tanpa_kegagalan_tidak_ada_penutupan_gagal_terbuka(): void
+    {
+        $this->assertNull($this->service()->penutupanGagalTerbuka());
+    }
+
+    public function test_penutupan_gerbang_yang_berhasil_tercatat(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 07:08:30', (string) config('app.timezone')));
+
+        $this->service()->catatPenutupanGerbang();
+
+        $this->app->forgetInstance(CatatanKesehatan::class);
+        $this->assertSame(CarbonImmutable::parse('2026-12-07 07:08:30', (string) config('app.timezone'))->getTimestamp(), app(CatatanKesehatan::class)->penutupan_gerbang_terakhir);
+    }
+
+    public function test_baris_penutupan_gagal_terakhir_memuat_label_waktu_dan_pesan_saat_terbuka_dan_tidak_ada_saat_tertutup(): void
+    {
+        $tutup = $this->service()->nilai($this->bacaan());
+        $this->assertSame(['Penutupan gagal terakhir', 'tidak ada', true, 'Cukup'], $this->ambil($tutup, 'Penutupan gagal terakhir', ['nama', 'nilai', 'cukup', 'tanda']));
+
+        $buka = $this->service()->nilai($this->bacaan(['penutupan_gagal' => [
+            'jenis' => 'gerbang',
+            'label' => 'Penutupan presensi gerbang (simas:tutup-presensi)',
+            'pada' => CarbonImmutable::parse('2026-12-07 06:30:00', 'Asia/Makassar'),
+            'pesan' => 'RuntimeException: Galat uji.',
+        ]]));
+        $this->assertSame(
+            ['Penutupan presensi gerbang (simas:tutup-presensi), 07/12/2026 06.30: RuntimeException: Galat uji.', false, 'Perlu dicek', 'Ada penutupan yang gagal dan belum berhasil lagi. Lihat log aplikasi untuk rincian; penutupan dicoba lagi otomatis di jalan berikutnya.'],
+            $this->ambil($buka, 'Penutupan gagal terakhir', ['nilai', 'cukup', 'tanda', 'alasan']),
+        );
+    }
+
+    /**
+     * @param  list<array{nama: string, nilai: string, cukup: bool, tanda: string, alasan: string}>  $hasil
+     * @param  list<string>  $kolom
+     * @return list<mixed>
+     */
+    private function ambil(array $hasil, string $nama, array $kolom): array
+    {
+        foreach ($hasil as $baris) {
+            if ($baris['nama'] === $nama) {
+                return array_map(fn (string $satu): mixed => $baris[$satu], $kolom);
+            }
+        }
+
+        $this->fail("Baris {$nama} tidak ada.");
+    }
+
     private function service(): KesehatanServer
     {
         return app(KesehatanServer::class);
@@ -252,11 +393,11 @@ class KesehatanServerTest extends TestCase
      * Bacaan server yang memenuhi semua syarat, kecuali $ubah.
      *
      * @param  array<string, mixed>  $ubah
-     * @return array{versi_php: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, hari_tidak_cocok: list<string>}
+     * @return array{versi_php: string, driver_database: string, versi_database: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, penutupan_gagal: array{jenis: string, label: string, pada: CarbonImmutable, pesan: string}|null, hari_tidak_cocok: list<string>}
      */
     private function bacaan(array $ubah = []): array
     {
-        /** @var array{versi_php: string, driver_database: string, versi_database: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, hari_tidak_cocok: list<string>} */
+        /** @var array{versi_php: string, driver_database: string, versi_database: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, penutupan_gagal: array{jenis: string, label: string, pada: CarbonImmutable, pesan: string}|null, hari_tidak_cocok: list<string>} */
         return [
             'versi_php' => '8.4.12',
             'driver_database' => 'mysql',
@@ -274,6 +415,7 @@ class KesehatanServerTest extends TestCase
             'batas_livewire_kb' => 15360,
             'jurnal_mulai_berlaku' => '2026-12-01',
             'penutupan_jurnal_terakhir' => CarbonImmutable::parse('2026-12-07 00:15:00', 'Asia/Makassar'),
+            'penutupan_gagal' => null,
             'hari_tidak_cocok' => [],
             ...$ubah,
         ];

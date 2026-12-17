@@ -12,6 +12,8 @@ use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\PenutupanPresensiService;
+use App\Domains\Foundation\Services\KesehatanServer;
+use App\Domains\Foundation\Settings\CatatanKesehatan;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
@@ -104,6 +106,41 @@ class PenutupanPresensiPercobaanUlangTest extends TestCase
         $this->assertSame(4, PenutupanPresensi::query()->count());
         $this->assertSame(StatusPresensi::Alpa, PresensiHarian::query()->where('tanggal', '2026-12-01')->where('siswa_id', $this->budi->id)->sole()->status);
         $this->assertSame(1, PenutupanPresensi::query()->where('tanggal', '2026-12-01')->where('kelompok', 'siswa')->sole()->jumlah_alpa);
+    }
+
+    public function test_pasangan_yang_terus_gagal_tercatat_untuk_kesehatan_server_dan_penutupan_gerbang_terakhir_tidak_diperbarui(): void
+    {
+        Log::spy();
+        $gagal = true;
+        $this->gagalkanInsertAlpa('2026-12-01', 'siswa', 3, $gagal);
+
+        $this->jalankan('2026-12-02 17:01:00');
+
+        Log::shouldHaveReceived('error')->once()->withArgs(fn (string $pesan, array $konteks): bool => $pesan === 'Penutupan presensi 2026-12-01 siswa gagal.');
+        $this->app->forgetInstance(CatatanKesehatan::class);
+        $catatan = app(CatatanKesehatan::class);
+        $this->assertSame('gerbang', $catatan->penutupan_gagal_jenis);
+        $this->assertSame(CarbonImmutable::parse('2026-12-02 17:01:00', 'Asia/Makassar')->getTimestamp(), $catatan->penutupan_gagal_pada);
+        $this->assertStringStartsWith('QueryException: ', (string) $catatan->penutupan_gagal_pesan);
+        $this->assertNull($catatan->penutupan_gerbang_terakhir);
+        $this->assertSame('gerbang', app(KesehatanServer::class)->penutupanGagalTerbuka()['jenis'] ?? null);
+
+        $gagal = false;
+        $this->jalankan('2026-12-02 17:30:00');
+
+        $this->app->forgetInstance(CatatanKesehatan::class);
+        $this->assertSame(CarbonImmutable::parse('2026-12-02 17:30:00', 'Asia/Makassar')->getTimestamp(), app(CatatanKesehatan::class)->penutupan_gerbang_terakhir);
+        $this->assertNull(app(KesehatanServer::class)->penutupanGagalTerbuka());
+    }
+
+    public function test_jalan_tanpa_galat_mencatat_penutupan_gerbang_terakhir_dan_tanpa_kegagalan(): void
+    {
+        $this->jalankan('2026-12-01 17:01:00');
+
+        $this->app->forgetInstance(CatatanKesehatan::class);
+        $catatan = app(CatatanKesehatan::class);
+        $this->assertSame(CarbonImmutable::parse('2026-12-01 17:01:00', 'Asia/Makassar')->getTimestamp(), $catatan->penutupan_gerbang_terakhir);
+        $this->assertNull($catatan->penutupan_gagal_pada);
     }
 
     public function test_transaksi_yang_gagal_sekali_karena_deadlock_diulang_tanpa_log_galat_dan_tanpa_event_ganda(): void

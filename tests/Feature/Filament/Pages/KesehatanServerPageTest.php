@@ -3,11 +3,15 @@
 namespace Tests\Feature\Filament\Pages;
 
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\KesehatanServer;
+use App\Domains\Foundation\Settings\CatatanKesehatan;
 use App\Filament\Pages\LihatKesehatanServer;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Livewire\Livewire;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -77,6 +81,29 @@ class KesehatanServerPageTest extends TestCase
             ->assertDontSee((string) config('app.key'))
             ->assertDontSee('APP_KEY')
             ->assertDontSee('DB_PASSWORD');
+    }
+
+    public function test_baris_penutupan_gagal_terakhir_tidak_ada_saat_tertutup_dan_memuat_label_dan_pesan_saat_terbuka(): void
+    {
+        $this->app->forgetInstance(CatatanKesehatan::class);
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 06:30:00', (string) config('app.timezone')));
+        $admin = User::factory()->superAdmin()->create();
+
+        $this->actingAs($admin)
+            ->get(LihatKesehatanServer::getUrl())
+            ->assertOk()
+            ->assertSeeText('Penutupan gagal terakhir')
+            ->assertSeeText('tidak ada')
+            ->assertDontSeeText('Ada penutupan yang gagal dan belum berhasil lagi.');
+
+        app(KesehatanServer::class)->catatPenutupanGagal('jurnal', new RuntimeException('Galat uji.'));
+
+        $this->actingAs($admin)
+            ->get(LihatKesehatanServer::getUrl())
+            ->assertOk()
+            ->assertSeeText('Penutupan jurnal (simas:tutup-jurnal), 07/12/2026 06.30: RuntimeException: Galat uji.')
+            ->assertSeeText('Perlu dicek')
+            ->assertSeeText('Ada penutupan yang gagal dan belum berhasil lagi. Lihat log aplikasi untuk rincian; penutupan dicoba lagi otomatis di jalan berikutnya.');
     }
 
     public function test_ada_di_grup_pengaturan(): void

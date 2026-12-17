@@ -97,7 +97,9 @@ class PenutupanJurnalService
     /**
      * Menutup setiap tanggal yang sudah waktunya; mengembalikan yang
      * ditutup, urut dari yang terlama. Galat di satu tanggal dicatat di log
-     * aplikasi dan transaksinya dibatalkan; tanggal lain tetap diproses, dan
+     * aplikasi dan untuk Kesehatan Server (KesehatanServer::catatPenutupanGagal,
+     * jenis jurnal, di luar transaksi yang sudah di-rollback), dan
+     * transaksinya dibatalkan; tanggal lain tetap diproses, dan
      * tanggal yang gagal dicoba lagi di jalan berikutnya. Kalau tidak ada
      * tanggal yang gagal, waktunya dicatat untuk Kesehatan Server
      * (KesehatanServer::catatPenutupanJurnal).
@@ -132,6 +134,7 @@ class PenutupanJurnalService
                 $tertutup = $this->tutup($hari);
             } catch (Throwable $galat) {
                 Log::error("Penutupan jurnal tanggal {$hari} gagal.", ['exception' => $galat]);
+                $this->kesehatanServer->catatPenutupanGagal('jurnal', $galat);
                 $adaGalat = true;
 
                 continue;

@@ -169,10 +169,15 @@ class PenutupanJurnalTest extends TestCase
         Log::shouldHaveReceived('error')->once()->withArgs(fn (string $pesan, array $konteks): bool => $pesan === 'Penutupan jurnal tanggal 2026-12-08 gagal.'
             && $konteks['exception'] instanceof RuntimeException && $konteks['exception']->getMessage() === 'Galat uji.');
         $this->assertSame('belum pernah tercatat', $this->barisPenutupanDiKesehatanServer());
+        $this->app->forgetInstance(CatatanKesehatan::class);
+        $this->assertSame('jurnal', app(CatatanKesehatan::class)->penutupan_gagal_jenis);
+        $this->assertSame('RuntimeException: Galat uji.', app(CatatanKesehatan::class)->penutupan_gagal_pesan);
+        $this->assertSame('2026-12-10 06:00:00', app(KesehatanServer::class)->penutupanGagalTerbuka()['pada']->format('Y-m-d H:i:s'));
 
         $this->instance(PertemuanGuru::class, $asli);
         $this->assertSame(['2026-12-08'], array_column($this->tutup('2026-12-10 06:15:00'), 'tanggal'));
         $this->assertSame('10/12/2026 06.15', $this->barisPenutupanDiKesehatanServer());
+        $this->assertNull(app(KesehatanServer::class)->penutupanGagalTerbuka());
     }
 
     public function test_dijalankan_dua_kali_tetap_satu_baris(): void

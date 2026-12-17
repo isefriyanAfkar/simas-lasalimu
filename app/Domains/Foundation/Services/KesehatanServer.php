@@ -7,6 +7,7 @@ use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Pemeriksaan kesehatan server untuk halaman Kesehatan Server (hanya
@@ -32,6 +33,12 @@ use Illuminate\Support\Facades\DB;
  *   tertutup tanpa galat). Selama jurnal belum berlaku
  *   (PengaturanPresensi::jurnal_mulai_berlaku kosong) baris ini tidak
  *   diperiksa;
+ * - penutupan gagal terakhir (catatPenutupanGagal, dipanggil
+ *   PenutupanPresensiService dan PenutupanJurnalService): ditandai Perlu
+ *   dicek selama kegagalannya belum lebih dari 48 jam dan belum ada
+ *   penutupan berhasil jenis yang sama sesudahnya (catatPenutupanGerbang
+ *   atau catatPenutupanJurnal); dibaca lewat penutupanGagalTerbuka, yang
+ *   juga dipakai widget dasbor;
  * - hari pelajaran cocok dengan hari gerbang siswa (KecocokanHariSekolah,
  *   diisi Attendance); hari yang tidak cocok ditandai Perlu dicek;
  * - diagnosis proxy (hanya Info): IP terdeteksi untuk permintaan ini dan
@@ -42,6 +49,10 @@ use Illuminate\Support\Facades\DB;
 class KesehatanServer
 {
     private const int MENIT_JADWAL_MAKS = 5;
+
+    private const int JAM_GAGAL_MAKS = 48;
+
+    private const int PESAN_MAKS_KARAKTER = 200;
 
     public function __construct(private WaktuSekolah $waktuSekolah) {}
 
@@ -83,6 +94,7 @@ class KesehatanServer
             'batas_livewire_kb' => $batasLivewire,
             'jurnal_mulai_berlaku' => app(PengaturanPresensi::class)->jurnal_mulai_berlaku,
             'penutupan_jurnal_terakhir' => is_int($penutupan) ? CarbonImmutable::createFromTimestamp($penutupan, date_default_timezone_get()) : null,
+            'penutupan_gagal' => $this->penutupanGagalTerbuka(),
             'hari_tidak_cocok' => app(KecocokanHariSekolah::class)->ketidakcocokan(),
         ]), ...$this->barisProxy((string) request()->ip(), request()->headers->has('X-Forwarded-For'))];
     }
@@ -107,7 +119,7 @@ class KesehatanServer
     /**
      * Menilai satu bacaan server.
      *
-     * @param  array{versi_php: string, driver_database: string, versi_database: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, hari_tidak_cocok: list<string>}  $bacaan
+     * @param  array{versi_php: string, driver_database: string, versi_database: string, upload_max_filesize: string|false, post_max_size: string|false, memory_limit: string|false, max_execution_time: string|false, gd: bool, exif: bool, zona_aplikasi: string, zona_sekolah: string, jadwal_terakhir: CarbonImmutable|null, sekarang: CarbonImmutable, batas_livewire_kb: int|null, jurnal_mulai_berlaku: string|null, penutupan_jurnal_terakhir: CarbonImmutable|null, penutupan_gagal: array{jenis: string, label: string, pada: CarbonImmutable, pesan: string}|null, hari_tidak_cocok: list<string>}  $bacaan
      * @return list<array{nama: string, nilai: string, cukup: bool, tanda: string, alasan: string}>
      */
     public function nilai(array $bacaan): array
@@ -118,6 +130,7 @@ class KesehatanServer
         $penutupan = $bacaan['penutupan_jurnal_terakhir'];
         $jurnalBerlaku = $bacaan['jurnal_mulai_berlaku'] !== null;
         $penutupanCukup = ! $jurnalBerlaku || ($penutupan !== null && $penutupan->greaterThanOrEqualTo($bacaan['sekarang']->subDay()));
+        $gagal = $bacaan['penutupan_gagal'];
         $batasFotoMb = intdiv(PemrosesFoto::MAKS_BYTE, 1024 * 1024);
         $batasLivewireMb = $bacaan['batas_livewire_kb'] === null ? null : intdiv($bacaan['batas_livewire_kb'], 1024);
 
@@ -155,6 +168,15 @@ class KesehatanServer
                 $penutupanCukup ? 'Cukup' : 'Perlu dicek',
             ),
             self::baris(
+                'Penutupan gagal terakhir',
+                $gagal === null ? 'tidak ada' : "{$gagal['label']}, {$gagal['pada']->setTimezone($bacaan['sekarang']->getTimezone())->format('d/m/Y H.i')}: {$gagal['pesan']}",
+                $gagal === null,
+                $gagal === null
+                    ? 'Penutupan presensi gerbang dan jurnal yang gagal dicatat di sini sampai penutupan jenis yang sama berhasil lagi, paling lama 48 jam.'
+                    : 'Ada penutupan yang gagal dan belum berhasil lagi. Lihat log aplikasi untuk rincian; penutupan dicoba lagi otomatis di jalan berikutnya.',
+                $gagal === null ? 'Cukup' : 'Perlu dicek',
+            ),
+            self::baris(
                 'Hari pelajaran dan hari gerbang siswa',
                 $bacaan['hari_tidak_cocok'] === [] ? 'cocok' : implode(' ', $bacaan['hari_tidak_cocok']),
                 $bacaan['hari_tidak_cocok'] === [],
@@ -184,6 +206,78 @@ class KesehatanServer
         $catatan = app(CatatanKesehatan::class);
         $catatan->penutupan_jurnal_terakhir = $this->waktuSekolah->sekarang()->getTimestamp();
         $catatan->save();
+    }
+
+    /**
+     * Mencatat bahwa penutupan presensi gerbang baru saja selesai tanpa
+     * pasangan (tanggal, kelompok) yang gagal (dipanggil
+     * PenutupanPresensiService::jalankan).
+     */
+    public function catatPenutupanGerbang(): void
+    {
+        $catatan = app(CatatanKesehatan::class);
+        $catatan->penutupan_gerbang_terakhir = $this->waktuSekolah->sekarang()->getTimestamp();
+        $catatan->save();
+    }
+
+    /**
+     * Mencatat penutupan ($jenis: 'gerbang' atau 'jurnal') yang gagal:
+     * waktu, jenis, dan pesan galat dijadikan satu baris paling banyak
+     * PESAN_MAKS_KARAKTER karakter. Dipanggil sesudah transaksi yang gagal
+     * di-rollback, jadi catatan ini tidak ikut hilang. Tidak pernah melempar
+     * galat ke pemanggil: kegagalan menyimpan hanya dilaporkan lewat report().
+     */
+    public function catatPenutupanGagal(string $jenis, Throwable $galat): void
+    {
+        try {
+            $pesan = trim((string) preg_replace('/\s+/u', ' ', class_basename($galat).': '.$galat->getMessage()));
+            $catatan = app(CatatanKesehatan::class);
+            $catatan->penutupan_gagal_pada = $this->waktuSekolah->sekarang()->getTimestamp();
+            $catatan->penutupan_gagal_jenis = $jenis;
+            $catatan->penutupan_gagal_pesan = mb_strimwidth($pesan, 0, self::PESAN_MAKS_KARAKTER, '…');
+            $catatan->save();
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * Kegagalan penutupan terakhir yang masih perlu diperhatikan: tidak
+     * lebih lama dari JAM_GAGAL_MAKS jam yang lalu, dan belum ada penutupan
+     * berhasil jenis yang sama sesudahnya (gerbang: penutupan_gerbang_terakhir,
+     * jurnal: penutupan_jurnal_terakhir). Null kalau tidak ada.
+     *
+     * @return array{jenis: string, label: string, pada: CarbonImmutable, pesan: string}|null
+     */
+    public function penutupanGagalTerbuka(): ?array
+    {
+        $catatan = app(CatatanKesehatan::class);
+        $gagalPada = $catatan->penutupan_gagal_pada;
+        $jenis = $catatan->penutupan_gagal_jenis;
+
+        if ($gagalPada === null || ! in_array($jenis, ['gerbang', 'jurnal'], true)) {
+            return null;
+        }
+
+        $sekarang = $this->waktuSekolah->sekarang();
+        $pada = CarbonImmutable::createFromTimestamp($gagalPada, $sekarang->getTimezone());
+
+        if ($pada->lessThan($sekarang->subHours(self::JAM_GAGAL_MAKS))) {
+            return null;
+        }
+
+        $berhasil = $jenis === 'gerbang' ? $catatan->penutupan_gerbang_terakhir : $catatan->penutupan_jurnal_terakhir;
+
+        if ($berhasil !== null && $berhasil > $gagalPada) {
+            return null;
+        }
+
+        return [
+            'jenis' => $jenis,
+            'label' => $jenis === 'gerbang' ? 'Penutupan presensi gerbang (simas:tutup-presensi)' : 'Penutupan jurnal (simas:tutup-jurnal)',
+            'pada' => $pada,
+            'pesan' => (string) $catatan->penutupan_gagal_pesan,
+        ];
     }
 
     /**

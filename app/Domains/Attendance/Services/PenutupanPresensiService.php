@@ -15,6 +15,7 @@ use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Foundation\Enums\Hari;
+use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Siswa;
@@ -80,6 +81,7 @@ class PenutupanPresensiService
         private PeriodeAkademik $periodeAkademik,
         private HariWajibPtkService $hariWajibPtk,
         private SkorsingPresensi $skorsingPresensi,
+        private KesehatanServer $kesehatanServer,
     ) {}
 
     /**
@@ -89,7 +91,11 @@ class PenutupanPresensiService
      * ATTEMPTS kali saat deadlock atau galat konkurensi lain. Pasangan yang
      * tetap gagal dicatat dengan Log::error, tidak dikembalikan sebagai
      * ditutup (barisnya ikut di-rollback), dan dicoba lagi di jalan
-     * berikutnya; pasangan lain dan hari sesudahnya tetap ditutup.
+     * berikutnya; pasangan lain dan hari sesudahnya tetap ditutup. Setiap
+     * kegagalan juga dicatat untuk Kesehatan Server
+     * (KesehatanServer::catatPenutupanGagal, jenis gerbang), di luar
+     * transaksi yang sudah di-rollback. Kalau tidak ada pasangan yang
+     * gagal, waktunya dicatat (KesehatanServer::catatPenutupanGerbang).
      *
      * @return list<array{tanggal: string, kelompok: string, hari_sekolah: bool, alpa: int, tanpa_pulang: int}>
      */
@@ -109,6 +115,7 @@ class PenutupanPresensiService
             ->map(fn (PenutupanPresensi $baris): string => $baris->tanggal->toDateString().' '.$baris->kelompok->value)
             ->flip();
         $hasil = [];
+        $adaGalat = false;
 
         for ($tanggal = CarbonImmutable::parse($mulaiBerlaku); $tanggal->toDateString() <= $hariIni; $tanggal = $tanggal->addDay()) {
             foreach (KelompokPresensi::cases() as $kelompok) {
@@ -128,6 +135,8 @@ class PenutupanPresensiService
                     $tertutup = $this->tutup($kelompok, $hari);
                 } catch (Throwable $galat) {
                     Log::error("Penutupan presensi {$hari} {$kelompok->value} gagal.", ['exception' => $galat]);
+                    $this->kesehatanServer->catatPenutupanGagal('gerbang', $galat);
+                    $adaGalat = true;
 
                     continue;
                 }
@@ -136,6 +145,10 @@ class PenutupanPresensiService
                     $hasil[] = $tertutup;
                 }
             }
+        }
+
+        if (! $adaGalat) {
+            $this->kesehatanServer->catatPenutupanGerbang();
         }
 
         return $hasil;
