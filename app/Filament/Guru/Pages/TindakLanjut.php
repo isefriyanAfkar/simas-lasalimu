@@ -89,15 +89,18 @@ class TindakLanjut extends Page implements HasTable
                     ->searchable(),
                 TextColumn::make('rombel_nama')
                     ->label('Rombel')
-                    ->state(fn (TindakLanjutPoin $record): ?string => app(RombelSiswa::class)->rombelTahunAjaranAktif($record->siswa)?->nama),
+                    ->state(fn (TindakLanjutPoin $record): ?string => app(RombelSiswa::class)->rombelTahunAjaranAktif($record->siswa)?->nama)
+                    ->visibleFrom('md'),
                 TextColumn::make('tahap_label')
                     ->label('Tahap')
                     ->state(fn (TindakLanjutPoin $record): string => $record->tahap->label()),
                 TextColumn::make('total_saat_tercapai')
-                    ->label('Total saat tercapai'),
+                    ->label('Total saat tercapai')
+                    ->visibleFrom('md'),
                 TextColumn::make('tercapai_pada')
                     ->label('Tercapai')
-                    ->date('d M Y'),
+                    ->date('d M Y')
+                    ->visibleFrom('md'),
                 TextColumn::make('status_label')
                     ->label('Status')
                     ->badge()
@@ -110,21 +113,26 @@ class TindakLanjut extends Page implements HasTable
                 TextColumn::make('tanggal_tindakan')
                     ->label('Tanggal tindakan')
                     ->date('d M Y')
-                    ->placeholder('—'),
+                    ->placeholder('—')
+                    ->visibleFrom('md'),
                 TextColumn::make('hasil')
                     ->label('Hasil')
                     ->placeholder('—')
-                    ->wrap(),
+                    ->wrap()
+                    ->visibleFrom('md'),
                 TextColumn::make('nomor_surat')
                     ->label('Nomor surat')
-                    ->placeholder('—'),
+                    ->placeholder('—')
+                    ->visibleFrom('md'),
                 TextColumn::make('penangan.name')
                     ->label('Ditangani oleh')
-                    ->placeholder('—'),
+                    ->placeholder('—')
+                    ->visibleFrom('md'),
                 TextColumn::make('alasan_gugur')
                     ->label('Alasan gugur')
                     ->placeholder('—')
-                    ->wrap(),
+                    ->wrap()
+                    ->visibleFrom('md'),
             ])
             ->emptyStateHeading('Tidak ada tindak lanjut')
             ->emptyStateDescription('Tindak lanjut muncul otomatis saat total poin pelanggaran seorang siswa mencapai tahap tata tertib.')

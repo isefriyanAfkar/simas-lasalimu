@@ -74,6 +74,21 @@ class TindakLanjutPageTest extends TestCase
             ->assertTableColumnStateSet('status_label', 'Menunggu', $this->tugas);
     }
 
+    public function test_secondary_columns_are_hidden_on_small_screens(): void
+    {
+        $this->actingAs($this->bk);
+
+        $tabel = $this->halaman()->instance()->getTable();
+
+        foreach (['siswa.user.name', 'tahap_label', 'status_label'] as $kolom) {
+            $this->assertNull($tabel->getColumn($kolom)->getVisibleFrom(), "Kolom {$kolom} harus tampil di semua lebar.");
+        }
+
+        foreach (['rombel_nama', 'total_saat_tercapai', 'tercapai_pada', 'tanggal_tindakan', 'hasil', 'nomor_surat', 'penangan.name', 'alasan_gugur'] as $kolom) {
+            $this->assertSame('md', $tabel->getColumn($kolom)->getVisibleFrom(), "Kolom {$kolom} harus tersembunyi di bawah lebar md.");
+        }
+    }
+
     public function test_the_status_filter_separates_waiting_completed_and_dropped_rows(): void
     {
         $selesai = $this->tindakLanjutLain(StatusTindakLanjut::Selesai);
