@@ -90,8 +90,30 @@ class HariIniPageTest extends TestCase
         Livewire::test(HariIni::class)
             ->assertSeeText('Senin, 7 Desember 2026')
             ->assertSeeText('Hafida, S.Pd.')
-            ->assertSeeTextInOrder(['Sekarang', 'Jam ke-4–5 · 09.15–10.45', 'X-A · Matematika', 'Jam lain hari ini', 'Jam ke-1–2 · 07.00–08.30', 'X-A · Matematika'])
+            ->assertSeeTextInOrder(['Berikutnya', 'Jam ke-4–5 · 09.15–10.45', 'X-A · Matematika', 'Jam lain hari ini', 'Jam ke-1–2 · 07.00–08.30', 'X-A · Matematika'])
             ->assertDontSeeText('Tidak ada jam mengajar hari ini.');
+    }
+
+    public function test_kartu_utama_berjudul_berikutnya_bila_blok_belum_mulai(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 06:30:00', 'Asia/Jakarta'));
+        $this->actingAs($this->hafida->user);
+
+        Livewire::test(HariIni::class)
+            ->assertSeeHtml('<div class="judul-kartu">Berikutnya</div>')
+            ->assertDontSeeHtml('<div class="judul-kartu">Sekarang</div>')
+            ->assertSeeText('Mulai pukul 07.00');
+    }
+
+    public function test_kartu_utama_berjudul_sekarang_bila_blok_sedang_berlangsung(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 09:30:00', 'Asia/Jakarta'));
+        $this->actingAs($this->hafida->user);
+
+        Livewire::test(HariIni::class)
+            ->assertSeeHtml('<div class="judul-kartu">Sekarang</div>')
+            ->assertDontSeeHtml('<div class="judul-kartu">Berikutnya</div>')
+            ->assertSeeText('Sedang berlangsung');
     }
 
     public function test_guru_tanpa_jam_mengajar_hari_ini(): void

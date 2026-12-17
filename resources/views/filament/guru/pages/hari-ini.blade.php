@@ -1,6 +1,6 @@
 {{--
     Hari ini (panel guru), dirancang untuk layar HP (sekitar 390 px):
-    satu kolom, kartu "Sekarang" di atas, jam lain di bawahnya.
+    satu kolom, kartu utama ("Sekarang" atau "Berikutnya") di atas, jam lain di bawahnya.
 --}}
 <x-filament-panels::page>
     <style>
@@ -36,7 +36,7 @@
             </div>
         @else
             <div class="kartu utama">
-                <div class="judul-kartu">Sekarang</div>
+                <div class="judul-kartu">{{ $judulSekarang }}</div>
                 <div class="jam">{{ $sekarang->jam() }} · {{ $sekarang->pukul() }}</div>
                 <div class="sasaran">{{ $sekarang->label() }}</div>
                 <div class="keterangan">{{ $keadaanSekarang }}</div>

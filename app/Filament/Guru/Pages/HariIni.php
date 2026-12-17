@@ -18,7 +18,8 @@ use Filament\Support\Icons\Heroicon;
 /**
  * Halaman awal panel guru: jam mengajar guru yang masuk pada hari ini
  * (PertemuanGuru), dengan blok yang sedang berlangsung atau berikutnya di
- * kartu "Sekarang" dan blok lain di bawahnya. Setiap blok menyebut apakah
+ * kartu utama dan blok lain di bawahnya. Kartu utama berjudul "Sekarang",
+ * atau "Berikutnya" bila blok itu belum mulai. Setiap blok menyebut apakah
  * jurnalnya sudah diisi dan menautkan ke Isi jurnal, kecuali blok yang
  * diserahkan kepada guru pengganti atau sudah ditukar. Blok yang guru ini
  * gantikan dan blok di luar jadwal disebut begitu. Tautan Mengajar di luar
@@ -60,6 +61,7 @@ class HariIni extends Page
             'namaGuru' => $ptk->nama_lengkap,
             'libur' => $hari->libur,
             'sekarang' => $sekarang,
+            'judulSekarang' => $sekarang !== null && $this->belumMulai($sekarang) ? 'Berikutnya' : 'Sekarang',
             'keadaanSekarang' => $sekarang === null ? null : $this->keadaan($sekarang),
             'lain' => array_values(array_filter($hari->blok, fn (BlokPertemuan $blok): bool => $blok !== $sekarang)),
             'tautanJurnal' => fn (BlokPertemuan $blok): string => IsiJurnal::getUrl(['blok' => $blok->kunci()]),
@@ -116,9 +118,17 @@ class HariIni extends Page
         $sekarang = app(WaktuSekolah::class)->sekarang();
 
         return match (true) {
-            $sekarang < $blok->mulaiPada => 'Mulai pukul '.str_replace(':', '.', $blok->mulai),
+            $this->belumMulai($blok) => 'Mulai pukul '.str_replace(':', '.', $blok->mulai),
             $sekarang >= $blok->selesaiPada => 'Sudah selesai',
             default => 'Sedang berlangsung',
         };
+    }
+
+    /**
+     * Apakah blok belum mulai pada waktu sekolah sekarang.
+     */
+    private function belumMulai(BlokPertemuan $blok): bool
+    {
+        return app(WaktuSekolah::class)->sekarang() < $blok->mulaiPada;
     }
 }
