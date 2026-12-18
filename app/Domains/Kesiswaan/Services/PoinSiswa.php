@@ -461,13 +461,13 @@ class PoinSiswa
      * rombel saat dijatuhkan dimuat.
      *
      * Fakta skorsing (tanggal, rombel, status batal) bukan rahasia dan
-     * mengikuti bolehMelihat: BK, kepala sekolah, Pembina, dan wali kelas
+     * mengikuti peran kesiswaan: BK, kepala sekolah, Pembina, dan wali kelas
      * (hanya rombelnya dan tahun ajaran aktif). Super admin dan operator
      * tidak melihat apa pun tentang skorsing karena perannya (kecuali PTK-nya
-     * BK atau kepala sekolah). Dasar tindak lanjut, catatan, dan alasan batal
-     * adalah teks bebas BK: hanya dimuat untuk penonton yang boleh melihat
-     * rahasia (select kolom, bukan disembunyikan sesudah dimuat). Kosong
-     * kalau penonton tidak berhak.
+     * BK, kepala sekolah, Pembina, atau wali kelas). Dasar tindak lanjut,
+     * catatan, dan alasan batal adalah teks bebas BK: hanya dimuat untuk
+     * penonton yang boleh melihat rahasia (select kolom, bukan
+     * disembunyikan sesudah dimuat). Kosong kalau penonton tidak berhak.
      *
      * @return Collection<int, SkorsingSiswa>
      */
@@ -481,7 +481,7 @@ class PoinSiswa
             return new Collection;
         }
 
-        if (! $melihatRahasia && ($penonton->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value]) || ! $this->bolehMelihat($penonton, $siswa, $tahunAjaran))) {
+        if (! $melihatRahasia && ! $this->bolehMelihatFaktaSkorsing($penonton, $siswa, $tahunAjaran)) {
             return new Collection;
         }
 
@@ -493,6 +493,28 @@ class PoinSiswa
             ->orderByDesc('tanggal_mulai')
             ->orderByDesc('id')
             ->get();
+    }
+
+    /**
+     * Apakah penonton yang tidak boleh melihat rahasia boleh melihat fakta
+     * skorsing siswa itu: hanya menurut peran kesiswaan (Pembina, dan wali
+     * kelas untuk siswa rombelnya di tahun ajaran aktif). Peran super admin
+     * dan operator tidak menambah hak, tetapi juga tidak menghapus hak wali
+     * kelas atau Pembina pada akun yang sama.
+     */
+    private function bolehMelihatFaktaSkorsing(User $penonton, Siswa $siswa, ?TahunAjaran $tahunAjaran): bool
+    {
+        if (! $this->bolehMembukaProfilSiswa($penonton, $siswa)) {
+            return false;
+        }
+
+        if ($tahunAjaran === null || ! $this->adalahHanyaWaliKelas($penonton)) {
+            return true;
+        }
+
+        $aktif = $this->periodeAkademik->tahunAjaranAktif();
+
+        return $aktif !== null && $tahunAjaran->getKey() === $aktif->getKey();
     }
 
     /**

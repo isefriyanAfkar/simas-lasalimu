@@ -400,6 +400,24 @@ class ProfilPoinSiswaPageTest extends TestCase
         }
     }
 
+    #[DataProvider('perananPanelYangBukanPeranKesiswaan')]
+    public function test_a_panel_role_that_is_also_a_homeroom_teacher_sees_the_skorsing_facts_of_the_own_rombel_without_free_text(string $peran): void
+    {
+        $this->siapkanSkorsing();
+        $akun = $this->akunWaliKelas($this->rombel);
+        $akun->assignRole($peran);
+        $this->actingAs($akun);
+
+        $this->halaman($this->siswa)
+            ->assertSee('Skorsing')
+            ->assertSee('23 Nov 2026')
+            ->assertSee('27 Nov 2026')
+            ->assertSee('Dibatalkan')
+            ->assertDontSee('Catatan skorsing BK')
+            ->assertDontSee('Alasan batal skorsing')
+            ->assertDontSee('Dasar skorsing');
+    }
+
     public function test_a_student_without_skorsing_shows_an_empty_message(): void
     {
         $this->actingAs($this->bk);
