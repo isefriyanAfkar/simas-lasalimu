@@ -442,9 +442,11 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
     relevan), `vendor/bin/pint --test`, dan
     `vendor/bin/phpstan analyse --memory-limit=1G` (Larastan level 5, app/
     dan database/).
-  - Paratest penuh (`php artisan test --parallel --processes=6 --compact`)
+  - Paratest penuh (`php artisan test --parallel --processes=4 --compact`)
     sekali di akhir setiap putaran, dijalankan di latar belakang selama
-    laporan disusun.
+    laporan disusun. Bawaan 4 proses (ukuran di ac339a2 sesudah penyetelan
+    MariaDB laptop, buffer pool 1G dan flush 2: 6 proses 1099 dtk, 4 proses
+    825 dtk; sebelum penyetelan 1835 dtk di 3e175ce).
   - Kalau paratest akhir putaran gagal: cari commit penyebabnya dengan
     menjalankan HANYA test yang gagal per commit (git bisect), bukan
     paratest penuh berulang.
