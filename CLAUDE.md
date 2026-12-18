@@ -160,7 +160,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   presensi kelas per mapel dan jurnal mengajar yang terbentuk darinya,
   dengan panel guru /guru), dan Kesiswaan (E-POIN: aturan poin, catatan
   pelanggaran dan prestasi, saldo awal, tahapan tata tertib dan tindak
-  lanjutnya, skorsing, surat, dan rekap). Jangan membuat tabel atau kode
+  lanjutnya, skorsing, surat, dan rekap), serta dokumen resmi
+  (persetujuan kepala sekolah dan verifikasi QR, intinya di Foundation).
+  Jangan membuat tabel atau kode
   untuk presensi kegiatan, perpustakaan, notifikasi (termasuk pengiriman
   ke orang tua atau WA Gateway; E-POIN hanya menyediakan titik sambung),
   atau halaman jurnal publik.
@@ -321,11 +323,15 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   kepala sekolah. Angka dasbor E-POIN (tindak lanjut menunggu, siswa per
   tahap, skorsing hari ini) dibaca lewat PoinSiswa::ringkasanDasbor, hanya
   untuk BK dan kepala sekolah (penonton lain mendapat nol). Surat tindak
-  lanjut hanya dicetak BK lewat
+  lanjut adalah dokumen resmi: hanya disusun BK lewat
   App\Domains\Kesiswaan\Services\SuratTindakLanjut untuk baris Menunggu
   dan Selesai, dari satu templat resources/views/cetak/surat-tindak-lanjut.blade.php,
-  tanpa rincian pelanggaran dan tanpa hasil atau catatan BK; nomor surat
-  diketik saat cetak dan tidak disimpan. Pencatat yang tidak
+  tanpa rincian pelanggaran dan tanpa hasil atau catatan BK. Nomor surat
+  adalah isian dokumen (wajib; diisi otomatis dari
+  tindak_lanjut_poin.nomor_surat bila sudah terisi) dan dibekukan di
+  salinan; surat final hanya dicetak sesudah disetujui kepala sekolah dan
+  membaca nomor hanya dari salinan. Kolom tindak_lanjut_poin.nomor_surat
+  tetap hanya diisi lewat Selesaikan. Pencatat yang tidak
   boleh melihat rahasia (Pembina dan
   lainnya) juga tidak boleh mencatat butir rahasia: PoinService menolaknya
   dan PilihanAturanPoin::pelanggaranUntuk tidak menampilkannya.
@@ -422,6 +428,28 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   pernah dirakit sendiri. Selalu baca lewat $ptk->nama_lengkap, atau
   App\Domains\People\Models\Ptk::namaLengkapDari() kalau belum memegang model.
   Berlaku untuk wali kelas, jadwal, jurnal, rapor, dan modul lain.
+- Dokumen resmi (tabel dokumen_resmi dan persetujuan_dokumen) hanya
+  ditulis lewat App\Domains\Foundation\Services\DokumenResmiService:
+  Draf → Menunggu → Disetujui atau Ditolak (catatan wajib), Disetujui →
+  Dicabut (alasan wajib); Ditolak dan Dicabut akhir. Golongan cetakan
+  ditetapkan di kode per jenis lewat kontrak JenisDokumen (Foundation,
+  diisi domain lain, didaftarkan di AppServiceProvider), tanpa tabel
+  templat. Yang menyetujui, menolak, dan mencabut hanya PTK yang saat itu
+  menjadi kepala sekolah di PengaturanSekolah, dari panel /guru, sesudah
+  konfirmasi kata sandi paling lama 15 menit sebelumnya, tanpa
+  persetujuan massal. Saat disetujui: nama, NIP, dan jabatan kepala
+  sekolah disalin, waktu persetujuan dari WaktuSekolah::sekarang (tidak
+  bisa diisi), dan isi dibekukan sebagai salinan JSON kanonik (hanya
+  teks dan angka, tanpa logo) beserta sidik sha256; setiap persetujuan
+  punya kode verifikasi acak sendiri. Cetak final selalu dari salinan,
+  dan QR hanya tercetak sesudah disetujui; sebelumnya hanya pratinjau
+  bertanda "DRAF — belum disetujui". Mengubah isian dokumen yang sudah
+  disetujui menggugurkan persetujuannya dan mengembalikannya ke
+  Menunggu; perubahan data sumber tidak. Riwayat kepala sekolah cukup
+  dari log Pengaturan Sekolah dan salinan penanda tangan, tanpa tabel
+  riwayat jabatan. Halaman publik /verifikasi/{kode} hanya menampilkan
+  status (Sah, Dicabut, Tidak ditemukan) dan kolom publik jenis itu,
+  tidak pernah data pribadi. Cetakan sistem lain tidak memakai modul ini.
 - Penghapusan:
   - Data yang punya riwayat dan dirujuk data lain tidak dihapus, tetapi
     diganti statusnya (nonaktifkan dan aktifkan), seperti mata pelajaran dan
