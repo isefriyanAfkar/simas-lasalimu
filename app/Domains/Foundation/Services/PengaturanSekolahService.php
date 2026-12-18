@@ -32,8 +32,9 @@ use Spatie\LaravelSettings\Exceptions\MissingSettings;
  *   aktif (bukan tendik). Kepala sekolah tersimpan yang kemudian bukan
  *   guru aktif tidak menghalangi penyimpanan isian lain; layar memberi
  *   peringatan lewat kepalaSekolahBukanGuruAktif. PTK dibaca lewat kontrak CalonKepalaSekolah
- *   (diisi People), jadi Foundation tidak bergantung pada People. Ini
- *   sementara sampai ada riwayat jabatan di langkah verifikasi dokumen;
+ *   (diisi People), jadi Foundation tidak bergantung pada People. Tidak
+ *   ada tabel riwayat jabatan; pergantiannya tercatat di log (lihat
+ *   bawah) dan dokumen resmi menyalin penanda tangan saat disetujui;
  * - pembina_kesiswaan_ptk_id, kalau diisi dan diubah, harus guru berstatus
  *   aktif (kontrak CalonPembinaKesiswaan, diisi People); boleh kosong.
  *   Pembina tersimpan yang kemudian tidak aktif tidak menghalangi

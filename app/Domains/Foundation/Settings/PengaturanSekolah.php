@@ -18,8 +18,9 @@ use Spatie\LaravelSettings\Settings;
  *   foldernya sendiri (PengaturanSekolahService::LOGO_DIRECTORY dan
  *   LOGO_INSTANSI_DIRECTORY). Logo instansi tampil di kiri kop cetak.
  * - kepala_sekolah_ptk_id: PTK aktif yang menandatangani dokumen cetak;
- *   nama bergelar dan NIP dibaca lewat Ptk. Ini sementara: kelak diganti
- *   riwayat jabatan di langkah verifikasi dokumen.
+ *   nama bergelar dan NIP dibaca lewat Ptk. Tidak ada tabel riwayat
+ *   jabatan: pergantiannya tercatat di log pengaturan, dan dokumen resmi
+ *   menyalin penanda tangan saat disetujui.
  * - pembina_kesiswaan_ptk_id: guru aktif yang menjadi Pembina Kesiswaan di
  *   E-POIN; hak E-POIN dibaca lewat PetugasKesiswaan. Kosong sampai diisi.
  * - tempat_tanda_tangan: kota di atas tanda tangan ("Lasalimu, 7 Desember

@@ -16,6 +16,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Policies\ActivityPolicy;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
 use App\Domains\Foundation\Services\CalonPembinaKesiswaan;
+use App\Domains\Foundation\Services\DaftarJenisDokumen;
 use App\Domains\Foundation\Services\KecocokanHariSekolah;
 use App\Domains\Foundation\Services\KesehatanServer;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
@@ -50,6 +51,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(LoginResponse::class, ResponsLogin::class);
         $this->app->bind(HariLiburPelajaran::class, HariLiburUntukPelajaran::class);
         $this->app->bind(CalonKepalaSekolah::class, KepalaSekolahDariPtk::class);
+        $this->app->singleton(DaftarJenisDokumen::class);
         $this->app->bind(CalonPembinaKesiswaan::class, PembinaKesiswaanDariPtk::class);
         $this->app->bind(KecocokanHariSekolah::class, KecocokanHariPelajaranGerbang::class);
         $this->app->bind(PelepasanKartu::class, PelepasanKartuPresensi::class);

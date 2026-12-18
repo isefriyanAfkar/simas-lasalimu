@@ -12,7 +12,8 @@ use App\Domains\People\Models\Ptk;
  * (App\Domains\Foundation\Services\PengaturanSekolahService), diikat di
  * AppServiceProvider: pilihan dan guruAktif hanya guru (bukan tendik)
  * berstatus aktif; aktif untuk kepala sekolah tersimpan: PTK berstatus aktif,
- * jenis apa pun. Hanya membaca.
+ * jenis apa pun; nip membaca NIP PTK untuk disalin ke persetujuan dokumen
+ * resmi. Hanya membaca.
  */
 class KepalaSekolahDariPtk implements CalonKepalaSekolah
 {
@@ -45,5 +46,12 @@ class KepalaSekolahDariPtk implements CalonKepalaSekolah
     public function namaLengkap(int $ptkId): ?string
     {
         return Ptk::query()->with('user')->find($ptkId)?->nama_lengkap;
+    }
+
+    public function nip(int $ptkId): ?string
+    {
+        $nip = Ptk::query()->whereKey($ptkId)->value('nip');
+
+        return $nip === null || trim((string) $nip) === '' ? null : (string) $nip;
     }
 }

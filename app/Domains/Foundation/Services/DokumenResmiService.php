@@ -1,0 +1,437 @@
+<?php
+
+namespace App\Domains\Foundation\Services;
+
+use App\Domains\Foundation\Enums\AksiDokumen;
+use App\Domains\Foundation\Enums\StatusDokumen;
+use App\Domains\Foundation\Enums\StatusPersetujuan;
+use App\Domains\Foundation\Models\DokumenResmi;
+use App\Domains\Foundation\Models\PersetujuanDokumen;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanSekolah;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+
+/**
+ * Satu-satunya penulis dokumen_resmi dan persetujuan_dokumen.
+ *
+ * Mesin status: Draf, lalu Menunggu (ajukan), lalu Disetujui (setujui) atau
+ * Ditolak (tolak, catatan wajib); Disetujui bisa Dicabut (cabut, alasan
+ * wajib). Ditolak dan Dicabut akhir: penyusun membuat dokumen baru. Mengubah
+ * isian dokumen yang sudah Disetujui menggugurkan persetujuannya dan
+ * mengembalikan dokumen ke Menunggu; perubahan data sumber di luar isian
+ * tidak menggugurkan apa pun.
+ *
+ * Hak: penyusun (susun, ubahIsian, ajukan) ditentukan jenisnya
+ * (JenisDokumen::bolehMenyusun). Yang menyetujui, menolak, dan mencabut
+ * hanya PTK yang SAAT ITU menjadi kepala sekolah di PengaturanSekolah dan
+ * masih aktif (CalonKepalaSekolah::aktif); akun lain ditolak dengan
+ * AuthorizationException, tidak bergantung pada layar. Konfirmasi kata
+ * sandi dijaga lapisan halaman, bukan Service ini.
+ *
+ * Persetujuan: pratinjau (isi saat ini ditambah penanda tangan yang sedang
+ * menjabat) dihitung sidiknya; setujui menolak bila sidik yang dilihat
+ * kepala sekolah berbeda. Salinan beku berbentuk JSON kanonik
+ * (SalinanKanonik): versi_salinan, jenis, isi, penanda_tangan (nama, nip,
+ * jabatan), dan disetujui_pada dari WaktuSekolah::sekarang (tidak bisa
+ * diisi); hanya teks dan angka, tanpa logo. Sidiknya sha256 dari JSON itu;
+ * cetak final harus lewat salinanTerverifikasi. Setiap persetujuan
+ * mendapat kode verifikasi baru (KodeVerifikasi). Di produksi, setujui
+ * ditolak bila alamat dasar QR (AlamatVerifikasi) bukan https atau mengarah
+ * ke localhost atau 127.0.0.1.
+ *
+ * Paling banyak satu dokumen aktif (draf, menunggu, disetujui) per jenis
+ * dan sumber, dan satu persetujuan sah per dokumen, dijaga di bawah
+ * DB::transaction dan lockForUpdate. Log aktivitas ('dokumen-resmi')
+ * dicatat eksplisit di transaksi yang sama dan hanya memuat id dokumen,
+ * jenis, dan status baru; tanpa isian, catatan, alasan, atau nama.
+ */
+class DokumenResmiService
+{
+    public const string LOG_NAME = 'dokumen-resmi';
+
+    public const string JABATAN_PENANDA_TANGAN = 'Kepala Sekolah';
+
+    public const int VERSI_SALINAN = 1;
+
+    public function __construct(
+        private DaftarJenisDokumen $daftarJenis,
+        private CalonKepalaSekolah $calonKepalaSekolah,
+        private SalinanKanonik $kanonik,
+        private KodeVerifikasi $kodeVerifikasi,
+        private AlamatVerifikasi $alamatVerifikasi,
+        private WaktuSekolah $waktuSekolah,
+    ) {}
+
+    /**
+     * Menyusun dokumen baru berstatus Draf untuk $sumberId.
+     *
+     * @param  array<string, mixed>  $isian
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function susun(User $pelaku, string $jenis, int $sumberId, array $isian): DokumenResmi
+    {
+        $penanganJenis = $this->daftarJenis->ambil($jenis);
+        $this->pastikanBolehMenyusun($penanganJenis, $pelaku, $sumberId);
+        $isianRapi = $penanganJenis->validasiIsian($sumberId, $isian);
+        $this->kanonik->keJson($isianRapi);
+
+        return DB::transaction(function () use ($pelaku, $penanganJenis, $sumberId, $isianRapi): DokumenResmi {
+            $sudahAda = DokumenResmi::query()
+                ->where('jenis', $penanganJenis->kunci())
+                ->where('sumber_id', $sumberId)
+                ->whereIn('status', array_map(fn (StatusDokumen $status): string => $status->value, StatusDokumen::yangAktif()))
+                ->lockForUpdate()
+                ->exists();
+
+            if ($sudahAda) {
+                throw ValidationException::withMessages(['sumber' => 'Sumber ini sudah punya dokumen yang masih berjalan (draf, menunggu persetujuan, atau disetujui). Selesaikan atau cabut dokumen itu lebih dulu.']);
+            }
+
+            $dokumen = DokumenResmi::query()->create([
+                'jenis' => $penanganJenis->kunci(),
+                'sumber_id' => $sumberId,
+                'status' => StatusDokumen::Draf,
+                'isian' => $isianRapi,
+                'penyusun_id' => $pelaku->getKey(),
+            ]);
+
+            $this->catat($pelaku, $dokumen, AksiDokumen::Disusun);
+
+            return $dokumen;
+        });
+    }
+
+    /**
+     * Mengubah isian. Pada dokumen Disetujui, persetujuan sah gugur dan
+     * dokumen kembali Menunggu.
+     *
+     * @param  array<string, mixed>  $isian
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function ubahIsian(User $pelaku, DokumenResmi $dokumen, array $isian): DokumenResmi
+    {
+        $penanganJenis = $this->daftarJenis->ambil($dokumen->jenis);
+        $this->pastikanBolehMenyusun($penanganJenis, $pelaku, (int) $dokumen->sumber_id);
+        $isianRapi = $penanganJenis->validasiIsian((int) $dokumen->sumber_id, $isian);
+        $this->kanonik->keJson($isianRapi);
+
+        return DB::transaction(function () use ($pelaku, $dokumen, $isianRapi): DokumenResmi {
+            $dokumen = $this->kunci($dokumen);
+
+            if (! $dokumen->status->aktif()) {
+                throw ValidationException::withMessages(['status' => 'Dokumen yang sudah ditolak atau dicabut bersifat akhir; isiannya tidak bisa diubah. Susun dokumen baru.']);
+            }
+
+            if ($dokumen->status === StatusDokumen::Disetujui) {
+                $this->gugurkanPersetujuanSah($dokumen);
+                $dokumen->status = StatusDokumen::Menunggu;
+                $dokumen->diajukan_pada = $this->waktuSekolah->sekarang();
+            }
+
+            $dokumen->isian = $isianRapi;
+            $dokumen->save();
+
+            $this->catat($pelaku, $dokumen, AksiDokumen::IsianDiubah);
+
+            return $dokumen;
+        });
+    }
+
+    /**
+     * Draf menjadi Menunggu persetujuan, bila isian sah dan isi saat ini
+     * bisa disusun.
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function ajukan(User $pelaku, DokumenResmi $dokumen): DokumenResmi
+    {
+        $penanganJenis = $this->daftarJenis->ambil($dokumen->jenis);
+        $this->pastikanBolehMenyusun($penanganJenis, $pelaku, (int) $dokumen->sumber_id);
+
+        return DB::transaction(function () use ($pelaku, $dokumen, $penanganJenis): DokumenResmi {
+            $dokumen = $this->kunci($dokumen);
+
+            if ($dokumen->status !== StatusDokumen::Draf) {
+                throw ValidationException::withMessages(['status' => "Hanya dokumen berstatus Draf yang bisa diajukan; dokumen ini berstatus {$dokumen->status->label()}."]);
+            }
+
+            $isian = $penanganJenis->validasiIsian((int) $dokumen->sumber_id, $dokumen->isian ?? []);
+            $this->kanonik->keJson($penanganJenis->isiSaatIni((int) $dokumen->sumber_id, $isian));
+
+            $dokumen->status = StatusDokumen::Menunggu;
+            $dokumen->diajukan_pada = $this->waktuSekolah->sekarang();
+            $dokumen->save();
+
+            $this->catat($pelaku, $dokumen, AksiDokumen::Diajukan);
+
+            return $dokumen;
+        });
+    }
+
+    /**
+     * Menyetujui dokumen Menunggu atas nama kepala sekolah yang menjabat.
+     * $sidikDilihat adalah sidik pratinjau yang dibuka kepala sekolah.
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function setujui(User $pelaku, DokumenResmi $dokumen, string $sidikDilihat): PersetujuanDokumen
+    {
+        return DB::transaction(function () use ($pelaku, $dokumen, $sidikDilihat): PersetujuanDokumen {
+            $dokumen = $this->kunci($dokumen);
+            $ptkId = $this->pastikanKepalaSekolah($pelaku);
+            $this->pastikanStatus($dokumen, StatusDokumen::Menunggu, 'disetujui');
+            $this->pastikanAlamatVerifikasiSiapDiProduksi();
+
+            $pratinjau = $this->susunPratinjau($dokumen, $ptkId);
+
+            if (! hash_equals($pratinjau->sidik, $sidikDilihat)) {
+                throw ValidationException::withMessages(['sidik' => 'Isi dokumen berubah sejak Anda membukanya. Buka ulang dokumen.']);
+            }
+
+            if ($dokumen->persetujuan()->where('status', StatusPersetujuan::Sah->value)->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['status' => 'Dokumen ini sudah punya persetujuan yang sah.']);
+            }
+
+            $sekarang = $this->waktuSekolah->sekarang();
+            $json = $this->kanonik->keJson([...$pratinjau->salinan, 'disetujui_pada' => $sekarang->toIso8601String()]);
+
+            $persetujuan = PersetujuanDokumen::query()->create([
+                'dokumen_resmi_id' => $dokumen->getKey(),
+                'kode_verifikasi' => $this->kodeVerifikasi->baru(),
+                'salinan' => $json,
+                'sidik' => $this->kanonik->sidik($json),
+                'penanda_tangan_ptk_id' => $ptkId,
+                'penanda_tangan_nama' => $pratinjau->salinan['penanda_tangan']['nama'],
+                'penanda_tangan_nip' => $pratinjau->salinan['penanda_tangan']['nip'],
+                'penanda_tangan_jabatan' => self::JABATAN_PENANDA_TANGAN,
+                'disetujui_oleh' => $pelaku->getKey(),
+                'disetujui_pada' => $sekarang,
+                'status' => StatusPersetujuan::Sah,
+            ]);
+
+            $dokumen->status = StatusDokumen::Disetujui;
+            $dokumen->save();
+
+            $this->catat($pelaku, $dokumen, AksiDokumen::Disetujui);
+
+            return $persetujuan;
+        });
+    }
+
+    /**
+     * Menolak dokumen Menunggu; $catatan wajib.
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function tolak(User $pelaku, DokumenResmi $dokumen, string $catatan): DokumenResmi
+    {
+        $catatan = trim($catatan);
+
+        return DB::transaction(function () use ($pelaku, $dokumen, $catatan): DokumenResmi {
+            $dokumen = $this->kunci($dokumen);
+            $this->pastikanKepalaSekolah($pelaku);
+            $this->pastikanStatus($dokumen, StatusDokumen::Menunggu, 'ditolak');
+
+            if ($catatan === '') {
+                throw ValidationException::withMessages(['catatan' => 'Catatan penolakan wajib diisi.']);
+            }
+
+            $dokumen->status = StatusDokumen::Ditolak;
+            $dokumen->ditolak_oleh = $pelaku->getKey();
+            $dokumen->ditolak_pada = $this->waktuSekolah->sekarang();
+            $dokumen->catatan_tolak = $catatan;
+            $dokumen->save();
+
+            $this->catat($pelaku, $dokumen, AksiDokumen::Ditolak);
+
+            return $dokumen;
+        });
+    }
+
+    /**
+     * Mencabut dokumen Disetujui beserta persetujuan sahnya; $alasan wajib.
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function cabut(User $pelaku, DokumenResmi $dokumen, string $alasan): DokumenResmi
+    {
+        $alasan = trim($alasan);
+
+        return DB::transaction(function () use ($pelaku, $dokumen, $alasan): DokumenResmi {
+            $dokumen = $this->kunci($dokumen);
+            $this->pastikanKepalaSekolah($pelaku);
+            $this->pastikanStatus($dokumen, StatusDokumen::Disetujui, 'dicabut');
+
+            if ($alasan === '') {
+                throw ValidationException::withMessages(['alasan' => 'Alasan pencabutan wajib diisi.']);
+            }
+
+            $dokumen->persetujuan()
+                ->where('status', StatusPersetujuan::Sah->value)
+                ->lockForUpdate()
+                ->get()
+                ->each(fn (PersetujuanDokumen $persetujuan) => $persetujuan->update([
+                    'status' => StatusPersetujuan::Dicabut,
+                    'dicabut_oleh' => $pelaku->getKey(),
+                    'dicabut_pada' => $this->waktuSekolah->sekarang(),
+                    'alasan_cabut' => $alasan,
+                ]));
+
+            $dokumen->status = StatusDokumen::Dicabut;
+            $dokumen->save();
+
+            $this->catat($pelaku, $dokumen, AksiDokumen::Dicabut);
+
+            return $dokumen;
+        });
+    }
+
+    /**
+     * Isi dokumen saat ini beserta sidiknya, dengan penanda tangan kepala
+     * sekolah yang sedang menjabat. Bahan pratinjau DRAF dan sidik yang
+     * dipegang kepala sekolah saat menyetujui.
+     *
+     * @throws ValidationException bila isi belum bisa disusun atau kepala sekolah belum diatur
+     */
+    public function pratinjau(DokumenResmi $dokumen): PratinjauDokumen
+    {
+        $ptkId = app(PengaturanSekolah::class)->kepala_sekolah_ptk_id;
+
+        if ($ptkId === null || ! $this->calonKepalaSekolah->aktif($ptkId)) {
+            throw ValidationException::withMessages(['kepala_sekolah' => 'Kepala sekolah belum diatur di Pengaturan Sekolah, atau PTK-nya tidak aktif.']);
+        }
+
+        return $this->susunPratinjau($dokumen, $ptkId);
+    }
+
+    /**
+     * Salinan tersimpan sebuah persetujuan sebagai larik, setelah sidiknya
+     * dihitung ulang. Satu-satunya jalan membaca salinan untuk dicetak.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws RuntimeException bila salinan tidak cocok dengan sidiknya
+     */
+    public function salinanTerverifikasi(PersetujuanDokumen $persetujuan): array
+    {
+        if (! hash_equals($persetujuan->sidik, $this->kanonik->sidik($persetujuan->salinan))) {
+            throw new RuntimeException('Salinan dokumen tidak cocok dengan sidiknya, sehingga tidak dapat dicetak. Hubungi admin.');
+        }
+
+        /** @var array<string, mixed> */
+        return json_decode($persetujuan->salinan, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function susunPratinjau(DokumenResmi $dokumen, int $ptkId): PratinjauDokumen
+    {
+        $penanganJenis = $this->daftarJenis->ambil($dokumen->jenis);
+
+        $json = $this->kanonik->keJson([
+            'versi_salinan' => self::VERSI_SALINAN,
+            'jenis' => $penanganJenis->kunci(),
+            'isi' => $penanganJenis->isiSaatIni((int) $dokumen->sumber_id, $dokumen->isian ?? []),
+            'penanda_tangan' => [
+                'nama' => $this->calonKepalaSekolah->namaLengkap($ptkId),
+                'nip' => $this->calonKepalaSekolah->nip($ptkId),
+                'jabatan' => self::JABATAN_PENANDA_TANGAN,
+            ],
+        ]);
+
+        /** @var array<string, mixed> $salinan */
+        $salinan = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+
+        return new PratinjauDokumen($salinan, $this->kanonik->sidik($json));
+    }
+
+    /**
+     * @throws AuthorizationException
+     */
+    private function pastikanBolehMenyusun(JenisDokumen $jenis, User $pelaku, int $sumberId): void
+    {
+        if (! $jenis->bolehMenyusun($pelaku, $sumberId)) {
+            throw new AuthorizationException('Anda tidak berhak menyusun dokumen ini.');
+        }
+    }
+
+    /**
+     * Id PTK pelaku bila ia kepala sekolah yang menjabat dan masih aktif.
+     *
+     * @throws AuthorizationException
+     */
+    private function pastikanKepalaSekolah(User $pelaku): int
+    {
+        $ptkId = $pelaku->ptk?->getKey();
+        $kepalaSekolahId = app(PengaturanSekolah::class)->kepala_sekolah_ptk_id;
+
+        if ($ptkId === null || $kepalaSekolahId === null || (int) $ptkId !== $kepalaSekolahId || ! $this->calonKepalaSekolah->aktif($kepalaSekolahId)) {
+            throw new AuthorizationException('Hanya kepala sekolah yang sedang menjabat yang dapat menyetujui, menolak, atau mencabut dokumen.');
+        }
+
+        return $kepalaSekolahId;
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function pastikanStatus(DokumenResmi $dokumen, StatusDokumen $diperlukan, string $aksi): void
+    {
+        if ($dokumen->status !== $diperlukan) {
+            $syarat = $diperlukan === StatusDokumen::Menunggu ? 'menunggu persetujuan' : 'disetujui';
+
+            throw ValidationException::withMessages(['status' => "Hanya dokumen yang {$syarat} yang bisa {$aksi}; dokumen ini berstatus {$dokumen->status->label()}."]);
+        }
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function pastikanAlamatVerifikasiSiapDiProduksi(): void
+    {
+        $masalah = $this->alamatVerifikasi->masalah();
+
+        if (config('app.env') === 'production' && $masalah !== null) {
+            throw ValidationException::withMessages(['alamat' => "Dokumen belum bisa disetujui karena alamat aplikasi belum benar untuk server produksi: {$masalah} Minta admin memperbaiki APP_URL lebih dulu."]);
+        }
+    }
+
+    private function gugurkanPersetujuanSah(DokumenResmi $dokumen): void
+    {
+        $dokumen->persetujuan()
+            ->where('status', StatusPersetujuan::Sah->value)
+            ->lockForUpdate()
+            ->get()
+            ->each(fn (PersetujuanDokumen $persetujuan) => $persetujuan->update([
+                'status' => StatusPersetujuan::Gugur,
+                'gugur_pada' => $this->waktuSekolah->sekarang(),
+            ]));
+    }
+
+    private function kunci(DokumenResmi $dokumen): DokumenResmi
+    {
+        return DokumenResmi::query()->lockForUpdate()->findOrFail($dokumen->getKey());
+    }
+
+    private function catat(User $pelaku, DokumenResmi $dokumen, AksiDokumen $aksi): void
+    {
+        activity(self::LOG_NAME)
+            ->performedOn($dokumen)
+            ->causedBy($pelaku)
+            ->event($aksi->value)
+            ->withProperties(['id' => $dokumen->getKey(), 'jenis' => $dokumen->jenis, 'status' => $dokumen->status->value])
+            ->log($aksi->label());
+    }
+}

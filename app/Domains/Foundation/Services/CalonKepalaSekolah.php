@@ -9,8 +9,11 @@ namespace App\Domains\Foundation\Services;
  * tanpa membuat Foundation bergantung pada People (People sudah memakai
  * Foundation). People yang mengisinya
  * (App\Domains\People\Services\KepalaSekolahDariPtk, diikat di
- * AppServiceProvider). Sementara sampai ada riwayat jabatan di langkah
- * verifikasi dokumen.
+ * AppServiceProvider). Tidak ada tabel riwayat jabatan: kepala sekolah
+ * yang menjabat adalah yang tersimpan di Pengaturan Sekolah saat ini,
+ * riwayat penggantinya cukup dari log Pengaturan Sekolah, dan dokumen
+ * resmi menyalin nama, NIP, dan jabatan penanda tangan ke
+ * persetujuan_dokumen saat disetujui.
  */
 interface CalonKepalaSekolah
 {
@@ -38,4 +41,9 @@ interface CalonKepalaSekolah
      * ada.
      */
     public function namaLengkap(int $ptkId): ?string;
+
+    /**
+     * NIP PTK $ptkId; null kalau PTK tidak ada atau NIP-nya kosong.
+     */
+    public function nip(int $ptkId): ?string;
 }
