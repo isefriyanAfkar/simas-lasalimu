@@ -265,10 +265,11 @@ class TahapanPoinTest extends TestCase
     }
 
     /**
-     * Tahap 25 gugur karena dilampaui, tahap 70 selesai, lalu total turun
-     * langsung ke 5: alasan gugur tahap 25 diperbarui menjadi "turun di
-     * bawah ambang" (status dan waktu gugur tetap), dengan satu log dan
-     * tanpa event tahap tercapai.
+     * Tahap 25 gugur karena dilampaui, tahap 70 selesai, total turun ke 50
+     * (alasan menjadi "Dilampaui tahap 50"), lalu langsung ke 5: alasan gugur
+     * tahap 25 diperbarui menjadi "turun di bawah ambang" (status dan waktu
+     * gugur tetap), dengan satu log per pembaruan dan tanpa event tahap
+     * tercapai.
      */
     public function test_a_superseded_row_gets_its_reason_updated_when_the_total_falls_below_its_threshold(): void
     {
@@ -278,7 +279,7 @@ class TahapanPoinTest extends TestCase
         $this->satuTugasSelesaiDiAtas();
         $this->service()->batal($this->pelaku, $dua, 'Salah catat');
         $tahap25Sebelum = TindakLanjutPoin::query()->where('tahap', TahapPoin::Tahap25)->sole();
-        $this->assertSame('Dilampaui tahap 70', $tahap25Sebelum->alasan_gugur);
+        $this->assertSame('Dilampaui tahap 50', $tahap25Sebelum->alasan_gugur);
         Event::fake([TahapPoinTercapai::class]);
 
         $this->service()->batal($this->pelaku, $tiga, 'Salah catat');
@@ -289,7 +290,8 @@ class TahapanPoinTest extends TestCase
         $this->assertEquals($tahap25Sebelum->gugur_pada, $tahap25->gugur_pada);
         $this->assertSame(StatusTindakLanjut::Selesai, TindakLanjutPoin::query()->where('tahap', TahapPoin::Tahap70)->sole()->status);
 
-        $log = Activity::query()->where('event', 'tahap_poin_alasan_gugur_diperbarui')->sole();
+        $this->assertSame(2, Activity::query()->where('event', 'tahap_poin_alasan_gugur_diperbarui')->count());
+        $log = Activity::query()->where('event', 'tahap_poin_alasan_gugur_diperbarui')->orderByDesc('id')->firstOrFail();
         $this->assertSame('Alasan gugur tindak lanjut poin diperbarui', $log->description);
         $this->assertSame([
             'tindak_lanjut_poin_id' => $tahap25->id,
@@ -302,7 +304,49 @@ class TahapanPoinTest extends TestCase
         Event::assertNotDispatched(TahapPoinTercapai::class);
 
         $this->tambah(1);
+        $this->assertSame(2, Activity::query()->where('event', 'tahap_poin_alasan_gugur_diperbarui')->count());
+    }
+
+    /**
+     * Total 25, turun ke 20 (tahap 25 gugur karena total turun), lalu naik
+     * melewati tahap 50 ke 55: status tahap 25 tetap gugur, tetapi alasannya
+     * kini "Dilampaui tahap 50", bukan "turun di bawah ambang" yang basi.
+     */
+    public function test_the_reason_follows_the_current_total_when_it_falls_and_then_rises_past_a_higher_threshold(): void
+    {
+        $this->tambah(20);
+        $lima = $this->tambah(5);
+        $this->service()->batal($this->pelaku, $lima, 'Salah catat');
+        $this->assertSame('Total poin turun di bawah ambang', TindakLanjutPoin::query()->where('tahap', TahapPoin::Tahap25)->sole()->alasan_gugur);
+
+        $this->tambah(35);
+
+        $semua = TindakLanjutPoin::query()->orderBy('tahap')->get();
+        $this->assertSame([TahapPoin::Tahap25, TahapPoin::Tahap50], $semua->pluck('tahap')->all());
+        $this->assertSame([StatusTindakLanjut::Gugur, StatusTindakLanjut::Menunggu], $semua->pluck('status')->all());
+        $this->assertSame('Dilampaui tahap 50', $semua[0]->alasan_gugur);
+        $this->assertNull($semua[1]->alasan_gugur);
         $this->assertSame(1, Activity::query()->where('event', 'tahap_poin_alasan_gugur_diperbarui')->count());
+    }
+
+    /**
+     * Tahap 25 gugur karena dilampaui tahap 70; total turun ke 65 (tahap
+     * tertinggi sekarang 50): alasan tahap 25 menjadi "Dilampaui tahap 50".
+     */
+    public function test_a_superseded_reason_names_the_current_highest_threshold_when_the_total_falls_to_a_middle_stage(): void
+    {
+        $this->tambah(20);
+        $lima = $this->tambah(5);
+        $this->tambah(45);
+        $this->assertSame('Dilampaui tahap 70', TindakLanjutPoin::query()->where('tahap', TahapPoin::Tahap25)->sole()->alasan_gugur);
+
+        $this->service()->batal($this->pelaku, $lima, 'Salah catat');
+
+        $tahap25 = TindakLanjutPoin::query()->where('tahap', TahapPoin::Tahap25)->sole();
+        $this->assertSame(StatusTindakLanjut::Gugur, $tahap25->status);
+        $this->assertSame('Dilampaui tahap 50', $tahap25->alasan_gugur);
+        $this->assertSame(StatusTindakLanjut::Menunggu, TindakLanjutPoin::query()->where('tahap', TahapPoin::Tahap50)->sole()->status);
+        $this->assertSame('Total poin turun di bawah ambang', TindakLanjutPoin::query()->where('tahap', TahapPoin::Tahap70)->sole()->alasan_gugur);
     }
 
     public function test_a_higher_threshold_is_created_after_falling_below_a_finished_one(): void

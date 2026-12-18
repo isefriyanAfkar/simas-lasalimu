@@ -22,10 +22,11 @@ use Carbon\CarbonImmutable;
  * 2. tugas MENUNGGU yang ambangnya di atas total gugur ("Total poin turun di
  *    bawah ambang");
  * 3. tugas MENUNGGU di bawah tahap baru gugur ("Dilampaui tahap N");
- * 4. tugas yang sudah GUGUR dengan alasan lain (mis. "Dilampaui tahap N")
- *    dan ambangnya di atas total, alasan gugurnya diperbarui menjadi "Total
- *    poin turun di bawah ambang"; status dan waktu gugur tetap, dan tidak
- *    ada event. Yang alasannya sudah "turun" tidak disentuh;
+ * 4. tugas yang sudah GUGUR diberi alasan yang sesuai total sekarang: ambang
+ *    di atas total "Total poin turun di bawah ambang", ambang di bawah tahap
+ *    tertinggi sekarang "Dilampaui tahap N" (N tahap tertinggi sekarang).
+ *    Hanya alasan yang berubah; status dan waktu gugur tetap, dan tidak ada
+ *    event. Yang alasannya sudah benar tidak disentuh;
  * 5. untuk tahap baru: belum ada baris, dibuat berstatus menunggu; ada dan
  *    gugur, DIAKTIFKAN KEMBALI (baris yang sama, total dan waktu
  *    diperbarui, alasan gugur dikosongkan); ada dan menunggu atau selesai,
@@ -77,12 +78,12 @@ class TahapanPoin
                 } elseif ($tahapBaru !== null && $baris->tahap->ambang() < $tahapBaru->ambang()) {
                     $this->gugurkan($baris, "Dilampaui tahap {$tahapBaru->value}", $totalPelanggaran, $sekarang);
                 }
-            } elseif (
-                $baris->status === StatusTindakLanjut::Gugur
-                && $baris->tahap->ambang() > $totalPelanggaran
-                && $baris->alasan_gugur !== self::ALASAN_TURUN
-            ) {
-                $this->perbaruiAlasanGugur($baris, self::ALASAN_TURUN, $totalPelanggaran);
+            } elseif ($baris->status === StatusTindakLanjut::Gugur) {
+                $alasan = $this->alasanGugurSekarang($baris->tahap, $tahapBaru, $totalPelanggaran);
+
+                if ($alasan !== null && $baris->alasan_gugur !== $alasan) {
+                    $this->perbaruiAlasanGugur($baris, $alasan, $totalPelanggaran);
+                }
             }
         }
 
@@ -97,6 +98,25 @@ class TahapanPoin
         } elseif ($ada->status === StatusTindakLanjut::Gugur) {
             $this->aktifkanKembali($ada, $totalPelanggaran, $sekarang);
         }
+    }
+
+    /**
+     * Alasan gugur yang benar untuk baris gugur menurut total sekarang:
+     * ambang di atas total "turun di bawah ambang"; ambang di bawah tahap
+     * tertinggi sekarang "Dilampaui tahap N"; null untuk tahap yang sama
+     * dengan tahap tertinggi (akan diaktifkan kembali di langkah 5).
+     */
+    private function alasanGugurSekarang(TahapPoin $tahap, ?TahapPoin $tahapBaru, int $total): ?string
+    {
+        if ($tahap->ambang() > $total) {
+            return self::ALASAN_TURUN;
+        }
+
+        if ($tahapBaru !== null && $tahap->ambang() < $tahapBaru->ambang()) {
+            return "Dilampaui tahap {$tahapBaru->value}";
+        }
+
+        return null;
     }
 
     private function buat(int $siswaId, int $tahunAjaranId, TahapPoin $tahap, int $total, CarbonImmutable $sekarang): void
