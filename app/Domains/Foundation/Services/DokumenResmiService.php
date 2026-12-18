@@ -10,6 +10,7 @@ use App\Domains\Foundation\Models\PersetujuanDokumen;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -41,6 +42,10 @@ use RuntimeException;
  * mendapat kode verifikasi baru (KodeVerifikasi). Di produksi, setujui
  * ditolak bila alamat dasar QR (AlamatVerifikasi) bukan https atau mengarah
  * ke localhost atau 127.0.0.1.
+ *
+ * Pembacaan untuk halaman kepala sekolah (akunKepalaSekolah,
+ * jumlahMenunggu, queryUntukKepalaSekolah, ringkasan) tidak menulis apa
+ * pun; ringkasan hanya memuat kolom aman dari JenisDokumen::kolomPublik.
  *
  * Paling banyak satu dokumen aktif (draf, menunggu, disetujui) per jenis
  * dan sumber, dan satu persetujuan sah per dokumen, dijaga di bawah
@@ -316,6 +321,60 @@ class DokumenResmiService
     }
 
     /**
+     * Apakah akun ini kepala sekolah yang sedang menjabat (PTK-nya yang
+     * ada di PengaturanSekolah) dan masih aktif.
+     */
+    public function akunKepalaSekolah(User $akun): bool
+    {
+        return $this->idPtkKepalaSekolah($akun) !== null;
+    }
+
+    /**
+     * Jumlah dokumen yang menunggu persetujuan, untuk lencana menu
+     * kepala sekolah.
+     */
+    public function jumlahMenunggu(): int
+    {
+        return DokumenResmi::query()->where('status', StatusDokumen::Menunggu->value)->count();
+    }
+
+    /**
+     * Dokumen yang perlu ditangani kepala sekolah: menunggu persetujuan
+     * dan yang sudah disetujui (bisa dicabut). Untuk tabel layar.
+     *
+     * @return Builder<DokumenResmi>
+     */
+    public function queryUntukKepalaSekolah(): Builder
+    {
+        return DokumenResmi::query()->whereIn('status', [StatusDokumen::Menunggu->value, StatusDokumen::Disetujui->value]);
+    }
+
+    /**
+     * Ringkasan aman sebuah dokumen untuk kartu kepala sekolah. Dokumen
+     * Menunggu: kolom dan sidik dari pratinjau; bila isinya belum bisa
+     * disusun, galat berisi alasannya. Dokumen Disetujui: kolom dari
+     * salinan beku yang terverifikasi.
+     */
+    public function ringkasan(DokumenResmi $dokumen): RingkasanDokumen
+    {
+        $penanganJenis = $this->daftarJenis->ambil($dokumen->jenis);
+
+        if ($dokumen->status === StatusDokumen::Disetujui) {
+            $persetujuan = $this->persetujuanSah($dokumen);
+
+            return new RingkasanDokumen($persetujuan === null ? [] : $penanganJenis->kolomPublik($this->salinanTerverifikasi($persetujuan)), null, null);
+        }
+
+        try {
+            $pratinjau = $this->pratinjau($dokumen);
+        } catch (ValidationException $exception) {
+            return new RingkasanDokumen([], null, (string) collect($exception->errors())->flatten()->first());
+        }
+
+        return new RingkasanDokumen($penanganJenis->kolomPublik($pratinjau->salinan), $pratinjau->sidik, null);
+    }
+
+    /**
      * Dokumen aktif (draf, menunggu, atau disetujui) untuk jenis dan sumber
      * itu, atau null bila tidak ada. Pembacaan untuk layar; tidak menulis.
      */
@@ -414,11 +473,21 @@ class DokumenResmiService
      */
     private function pastikanKepalaSekolah(User $pelaku): int
     {
-        $ptkId = $pelaku->ptk?->getKey();
+        return $this->idPtkKepalaSekolah($pelaku)
+            ?? throw new AuthorizationException('Hanya kepala sekolah yang sedang menjabat yang dapat menyetujui, menolak, atau mencabut dokumen.');
+    }
+
+    /**
+     * Id PTK akun ini bila ia kepala sekolah yang menjabat dan masih
+     * aktif, selain itu null.
+     */
+    private function idPtkKepalaSekolah(User $akun): ?int
+    {
+        $ptkId = $akun->ptk?->getKey();
         $kepalaSekolahId = app(PengaturanSekolah::class)->kepala_sekolah_ptk_id;
 
         if ($ptkId === null || $kepalaSekolahId === null || (int) $ptkId !== $kepalaSekolahId || ! $this->calonKepalaSekolah->aktif($kepalaSekolahId)) {
-            throw new AuthorizationException('Hanya kepala sekolah yang sedang menjabat yang dapat menyetujui, menolak, atau mencabut dokumen.');
+            return null;
         }
 
         return $kepalaSekolahId;

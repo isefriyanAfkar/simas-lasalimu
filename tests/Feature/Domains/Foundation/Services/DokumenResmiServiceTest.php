@@ -577,6 +577,78 @@ class DokumenResmiServiceTest extends TestCase
         $this->assertNull($this->service()->persetujuanSah($dokumen->fresh()));
     }
 
+    public function test_akun_kepala_sekolah_hanya_ptk_yang_menjabat_dan_aktif(): void
+    {
+        $this->assertTrue($this->service()->akunKepalaSekolah($this->hafida->user));
+        $this->assertFalse($this->service()->akunKepalaSekolah($this->penyusun));
+        $this->assertFalse($this->service()->akunKepalaSekolah(User::factory()->operator()->create()));
+
+        $baru = $this->kepalaSekolah('Baru', null, null, null);
+        $this->jadikanKepalaSekolah($baru);
+
+        $this->assertTrue($this->service()->akunKepalaSekolah($baru->user));
+        $this->assertFalse($this->service()->akunKepalaSekolah($this->hafida->user));
+
+        $baru->update(['status' => StatusPtk::Pensiun]);
+
+        $this->assertFalse($this->service()->akunKepalaSekolah($baru->user));
+    }
+
+    public function test_jumlah_menunggu_dan_query_kepala_sekolah_hanya_menunggu_dan_disetujui(): void
+    {
+        $this->draf(1);
+        $menunggu = $this->menunggu(2);
+        $ditolak = $this->service()->tolak($this->hafida->user, $this->menunggu(3), 'Perbaiki');
+        $disetujui = $this->menunggu(4);
+        $this->setujui($disetujui);
+        $dicabut = $this->menunggu(5);
+        $this->setujui($dicabut);
+        $this->service()->cabut($this->hafida->user, $dicabut->fresh(), 'Keliru');
+
+        $this->assertSame(1, $this->service()->jumlahMenunggu());
+        $this->assertEqualsCanonicalizing(
+            [$menunggu->id, $disetujui->id],
+            $this->service()->queryUntukKepalaSekolah()->pluck('id')->all(),
+        );
+        $this->assertNotContains($ditolak->id, $this->service()->queryUntukKepalaSekolah()->pluck('id')->all());
+    }
+
+    public function test_ringkasan_dokumen_menunggu_memuat_kolom_aman_dan_sidik_pratinjau(): void
+    {
+        $dokumen = $this->menunggu();
+
+        $ringkasan = $this->service()->ringkasan($dokumen);
+
+        $this->assertSame(['Judul' => 'Laporan A'], $ringkasan->kolom);
+        $this->assertSame($this->service()->pratinjau($dokumen)->sidik, $ringkasan->sidik);
+        $this->assertNull($ringkasan->galat);
+    }
+
+    public function test_ringkasan_dokumen_menunggu_yang_belum_bisa_disusun_membawa_galat_tanpa_sidik(): void
+    {
+        $dokumen = $this->menunggu();
+        $this->jenis->tolakIsi = 'Tanggal pertemuan sudah lewat.';
+
+        $ringkasan = $this->service()->ringkasan($dokumen);
+
+        $this->assertSame([], $ringkasan->kolom);
+        $this->assertNull($ringkasan->sidik);
+        $this->assertSame('Tanggal pertemuan sudah lewat.', $ringkasan->galat);
+    }
+
+    public function test_ringkasan_dokumen_disetujui_dari_salinan_beku_tanpa_sidik(): void
+    {
+        $dokumen = $this->menunggu();
+        $this->setujui($dokumen);
+        $this->jenis->tolakIsi = 'Sumber berubah.';
+
+        $ringkasan = $this->service()->ringkasan($dokumen->fresh());
+
+        $this->assertSame(['Judul' => 'Laporan A'], $ringkasan->kolom);
+        $this->assertNull($ringkasan->sidik);
+        $this->assertNull($ringkasan->galat);
+    }
+
     private function service(): DokumenResmiService
     {
         return app(DokumenResmiService::class);
