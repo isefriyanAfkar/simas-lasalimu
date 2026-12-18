@@ -210,7 +210,7 @@ class TindakLanjutPageTest extends TestCase
 
         $this->halaman()
             ->callAction(TestAction::make('cetakSurat')->table($tahap50), ['nomor_surat' => '421/SP/2026'])
-            ->assertHasFormErrors(['hari' => 'required', 'tanggal' => 'required', 'pukul' => 'required', 'tempat' => 'required'])
+            ->assertHasFormErrors(['tanggal' => 'required', 'pukul' => 'required', 'tempat' => 'required'])
             ->assertNoFileDownloaded();
         $this->halaman()
             ->callAction(TestAction::make('cetakSurat')->table($this->tugas), ['nomor_surat' => '421/SP/2026'])
@@ -243,7 +243,7 @@ class TindakLanjutPageTest extends TestCase
         $logSebelum = Activity::query()->count();
 
         $this->halaman()
-            ->callAction(TestAction::make('cetakSurat')->table($tahap50), ['nomor_surat' => '421/SP/2026', 'hari' => 'Senin', 'tanggal' => '2026-11-30', 'pukul' => '08.00 WITA', 'tempat' => 'Ruang BK'])
+            ->callAction(TestAction::make('cetakSurat')->table($tahap50), ['nomor_surat' => '421/SP/2026', 'tanggal' => '2026-11-30', 'pukul' => '08.00 WITA', 'tempat' => 'Ruang BK'])
             ->assertHasNoFormErrors()
             ->assertFileDownloaded("surat-tindak-lanjut-{$tahap50->siswa->nis}-tahap-50.pdf");
 

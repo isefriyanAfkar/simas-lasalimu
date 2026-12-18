@@ -160,14 +160,9 @@ class TindakLanjut extends Page implements HasTable
                             ->label('Nomor surat')
                             ->required()
                             ->maxLength(SuratTindakLanjut::BATAS_NOMOR_SURAT),
-                        TextInput::make('hari')
-                            ->label('Hari pertemuan')
-                            ->placeholder('Senin')
-                            ->visible(fn (TindakLanjutPoin $record): bool => self::suratMemanggilOrangTua($record))
-                            ->required()
-                            ->maxLength(SuratTindakLanjut::BATAS_HARI),
                         DatePicker::make('tanggal')
                             ->label('Tanggal pertemuan')
+                            ->helperText('Hari dihitung otomatis dari tanggal.')
                             ->visible(fn (TindakLanjutPoin $record): bool => self::suratMemanggilOrangTua($record))
                             ->required(),
                         TextInput::make('pukul')
@@ -190,7 +185,7 @@ class TindakLanjut extends Page implements HasTable
 
                             return null;
                         } catch (ValidationException $exception) {
-                            $galatIsian = array_intersect_key($exception->errors(), array_flip(['nomor_surat', 'hari', 'tanggal', 'pukul', 'tempat']));
+                            $galatIsian = array_intersect_key($exception->errors(), array_flip(['nomor_surat', 'tanggal', 'pukul', 'tempat']));
 
                             if ($galatIsian !== []) {
                                 throw GalatValidasi::prefix(ValidationException::withMessages($galatIsian), 'mountedActions.'.($action->getNestingIndex() ?? 0).'.data');
@@ -249,7 +244,7 @@ class TindakLanjut extends Page implements HasTable
 
     /**
      * Apakah surat untuk tahap baris ini memanggil orang tua/wali, jadi
-     * butuh hari, tanggal, pukul, dan tempat pertemuan.
+     * butuh tanggal, pukul, dan tempat pertemuan.
      */
     private static function suratMemanggilOrangTua(TindakLanjutPoin $record): bool
     {

@@ -8,6 +8,7 @@ use App\Domains\Foundation\Services\CalonKepalaSekolah;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
+use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
 use Dompdf\Dompdf;
@@ -36,8 +37,10 @@ use Illuminate\Validation\ValidationException;
  *   menyimpan rombel.
  * - Nomor surat diketik saat mencetak dan tidak disimpan di mana pun;
  *   mencetak bukan perubahan data, jadi tidak dicatat di log aktivitas.
- * - Hari, tanggal, pukul, dan tempat pertemuan wajib untuk tahap panggilan
- *   (50, 70, dan 80) dan diabaikan untuk tahap lain.
+ * - Tanggal, pukul, dan tempat pertemuan wajib untuk tahap panggilan
+ *   (50, 70, dan 80) dan diabaikan untuk tahap lain; nama hari diturunkan
+ *   dari tanggal. Tanggal baris menunggu tidak boleh sebelum hari ini; untuk
+ *   baris selesai tidak boleh sebelum tanggal tahap tercapai.
  * - Kop dan tanda tangan kepala sekolah mengikuti dokumen roster
  *   (DokumenRoster): dibaca dari Pengaturan Sekolah, dan ditolak bila
  *   kepala sekolah atau tempat tanda tangan belum diatur.
@@ -45,8 +48,6 @@ use Illuminate\Validation\ValidationException;
 class SuratTindakLanjut
 {
     public const int BATAS_NOMOR_SURAT = 100;
-
-    public const int BATAS_HARI = 20;
 
     public const int BATAS_PUKUL = 30;
 
@@ -72,8 +73,8 @@ class SuratTindakLanjut
     /**
      * HTML surat, untuk diperiksa isinya dan digambar menjadi PDF. $isian:
      * nomor_surat (wajib, paling banyak 100 karakter) dan, untuk tahap 50,
-     * 70, dan 80, hari (paling banyak 20), tanggal (Y-m-d), pukul (paling
-     * banyak 30), dan tempat (paling banyak 150), semuanya wajib.
+     * 70, dan 80, tanggal (Y-m-d), pukul (paling banyak 30), dan tempat
+     * (paling banyak 150), semuanya wajib; hari diturunkan dari tanggal.
      *
      * @param  array<string, mixed>  $isian
      * @return array{html: string, nama_file: string}
@@ -95,7 +96,7 @@ class SuratTindakLanjut
         }
 
         $nomorSurat = $this->teks($isian['nomor_surat'] ?? null, 'nomor_surat', 'Nomor surat', self::BATAS_NOMOR_SURAT);
-        $pertemuan = in_array($tugas->tahap->value, self::TAHAP_PANGGILAN, true) ? $this->pertemuan($isian) : null;
+        $pertemuan = in_array($tugas->tahap->value, self::TAHAP_PANGGILAN, true) ? $this->pertemuan($isian, $tugas) : null;
         $siswa = $tugas->siswa;
         $ringkasan = $this->poinSiswa->ringkasan($pencetak, $siswa);
         $rombel = $this->rombelSiswa->rombelTahunAjaranAktif($siswa);
@@ -167,12 +168,17 @@ class SuratTindakLanjut
     }
 
     /**
+     * Isian pertemuan. Nama hari tidak diketik: diturunkan dari tanggal
+     * (Senin sampai Minggu, bahasa Indonesia). Baris menunggu: tanggal tidak
+     * boleh sebelum hari ini. Baris selesai (cetak ulang): tanggal tidak
+     * boleh sebelum tanggal tahap tercapai.
+     *
      * @param  array<string, mixed>  $isian
      * @return array{hari: string, tanggal: string, pukul: string, tempat: string}
      *
      * @throws ValidationException
      */
-    private function pertemuan(array $isian): array
+    private function pertemuan(array $isian, TindakLanjutPoin $tugas): array
     {
         $tanggal = $isian['tanggal'] ?? null;
         $terurai = is_string($tanggal) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal) === 1 ? CarbonImmutable::createFromFormat('Y-m-d', $tanggal) : null;
@@ -181,8 +187,22 @@ class SuratTindakLanjut
             throw ValidationException::withMessages(['tanggal' => 'Tanggal pertemuan wajib diisi dengan tanggal yang valid.']);
         }
 
+        if ($tugas->status === StatusTindakLanjut::Menunggu) {
+            if ($tanggal < $this->waktuSekolah->hariIni()) {
+                throw ValidationException::withMessages(['tanggal' => 'Tanggal pertemuan tidak boleh sebelum hari ini.']);
+            }
+        } else {
+            $tercapai = $tugas->tercapai_pada->format('Y-m-d');
+
+            if ($tanggal < $tercapai) {
+                $tercapaiTeks = CarbonImmutable::parse($tercapai)->locale('id')->translatedFormat('j F Y');
+
+                throw ValidationException::withMessages(['tanggal' => "Tanggal pertemuan tidak boleh sebelum tanggal tahap tercapai ({$tercapaiTeks})."]);
+            }
+        }
+
         return [
-            'hari' => $this->teks($isian['hari'] ?? null, 'hari', 'Hari pertemuan', self::BATAS_HARI),
+            'hari' => $terurai->locale('id')->translatedFormat('l'),
             'tanggal' => $terurai->locale('id')->translatedFormat('j F Y'),
             'pukul' => $this->teks($isian['pukul'] ?? null, 'pukul', 'Pukul pertemuan', self::BATAS_PUKUL),
             'tempat' => $this->teks($isian['tempat'] ?? null, 'tempat', 'Tempat pertemuan', self::BATAS_TEMPAT),

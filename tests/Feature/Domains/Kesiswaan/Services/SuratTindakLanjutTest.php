@@ -31,7 +31,7 @@ class SuratTindakLanjutTest extends TestCase
     use LazilyRefreshDatabase;
     use PoinContoh;
 
-    private const array PERTEMUAN = ['hari' => 'Senin', 'tanggal' => '2026-11-30', 'pukul' => '08.00 WITA', 'tempat' => 'Ruang BK'];
+    private const array PERTEMUAN = ['tanggal' => '2026-11-30', 'pukul' => '08.00 WITA', 'tempat' => 'Ruang BK'];
 
     private User $bk;
 
@@ -202,7 +202,7 @@ class SuratTindakLanjutTest extends TestCase
     {
         $tugas = $this->tugasTahap(50, StatusTindakLanjut::Menunggu);
 
-        foreach (['hari' => 'Hari pertemuan wajib diisi.', 'tanggal' => 'Tanggal pertemuan wajib diisi dengan tanggal yang valid.', 'pukul' => 'Pukul pertemuan wajib diisi.', 'tempat' => 'Tempat pertemuan wajib diisi.'] as $field => $pesan) {
+        foreach (['tanggal' => 'Tanggal pertemuan wajib diisi dengan tanggal yang valid.', 'pukul' => 'Pukul pertemuan wajib diisi.', 'tempat' => 'Tempat pertemuan wajib diisi.'] as $field => $pesan) {
             $isian = ['nomor_surat' => '421/SP/2026'] + self::PERTEMUAN;
             $isian[$field] = '  ';
             $this->assertDitolak($field, $pesan, fn () => $this->surat()->html($this->bk, $tugas->id, $isian));
@@ -211,6 +211,35 @@ class SuratTindakLanjutTest extends TestCase
         $this->assertDitolak('tanggal', 'Tanggal pertemuan wajib diisi dengan tanggal yang valid.', fn () => $this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-02-31'] + self::PERTEMUAN));
         $this->assertDitolak('tempat', 'Tempat pertemuan terlalu panjang (paling banyak 150 karakter).', fn () => $this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tempat' => str_repeat('t', 151)] + self::PERTEMUAN));
         $this->assertStringStartsWith('%PDF', $this->surat()->buat($this->bk, $this->tugas->id, ['nomor_surat' => '1'])['isi']);
+    }
+
+    public function test_the_meeting_day_is_derived_from_the_date_and_a_typed_day_is_ignored(): void
+    {
+        $tugas = $this->tugasTahap(50, StatusTindakLanjut::Menunggu);
+
+        foreach (['2026-11-26' => 'Kamis, 26 November 2026', '2026-11-28' => 'Sabtu, 28 November 2026', '2026-11-29' => 'Minggu, 29 November 2026', '2026-11-30' => 'Senin, 30 November 2026'] as $tanggal => $diharapkan) {
+            $teks = $this->teks($this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'hari' => 'Selasa', 'tanggal' => $tanggal] + self::PERTEMUAN));
+
+            $this->assertStringContainsString($diharapkan, $teks);
+            $this->assertStringNotContainsString('Selasa', $teks);
+        }
+    }
+
+    public function test_a_waiting_row_refuses_a_meeting_date_before_today(): void
+    {
+        $tugas = $this->tugasTahap(50, StatusTindakLanjut::Menunggu);
+
+        $this->assertDitolak('tanggal', 'Tanggal pertemuan tidak boleh sebelum hari ini.', fn () => $this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-25'] + self::PERTEMUAN));
+        $this->assertStringContainsString('Kamis, 26 November 2026', $this->teks($this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-26'] + self::PERTEMUAN)));
+    }
+
+    public function test_a_completed_row_refuses_a_meeting_date_before_the_stage_was_reached_but_accepts_a_later_past_date(): void
+    {
+        $tugas = $this->tugasTahap(50, StatusTindakLanjut::Selesai);
+
+        $this->assertDitolak('tanggal', 'Tanggal pertemuan tidak boleh sebelum tanggal tahap tercapai (21 November 2026).', fn () => $this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-20'] + self::PERTEMUAN));
+        $this->assertStringContainsString('Minggu, 22 November 2026', $this->teks($this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-22'] + self::PERTEMUAN)));
+        $this->assertStringContainsString('Sabtu, 21 November 2026', $this->teks($this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-21'] + self::PERTEMUAN)));
     }
 
     public function test_a_missing_principal_or_place_is_refused_in_indonesian(): void
