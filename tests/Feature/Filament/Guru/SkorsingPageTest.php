@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Filament\Guru;
 
+use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
@@ -63,6 +64,19 @@ class SkorsingPageTest extends TestCase
     public function test_nobody_else_opens_the_page_or_sees_the_menu(): void
     {
         foreach ([$this->akunGuru(), $this->akunPembina(), $this->akunWaliKelas($this->rombel), User::factory()->operator()->create(), User::factory()->superAdmin()->create()] as $akun) {
+            $this->actingAs($akun)->get('/guru/skorsing')->assertForbidden();
+            $this->assertFalse(Skorsing::shouldRegisterNavigation());
+            Livewire::test(Skorsing::class)->assertForbidden();
+        }
+    }
+
+    public function test_a_panel_role_on_a_homeroom_teacher_does_not_open_the_page(): void
+    {
+        $akun = $this->akunWaliKelas($this->rombel);
+
+        foreach ([Peran::Operator->value, Peran::SuperAdmin->value] as $peran) {
+            $akun->syncRoles([$peran]);
+
             $this->actingAs($akun)->get('/guru/skorsing')->assertForbidden();
             $this->assertFalse(Skorsing::shouldRegisterNavigation());
             Livewire::test(Skorsing::class)->assertForbidden();

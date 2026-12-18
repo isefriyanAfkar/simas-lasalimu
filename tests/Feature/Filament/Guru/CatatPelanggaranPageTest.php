@@ -4,6 +4,7 @@ namespace Tests\Feature\Filament\Guru;
 
 use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
+use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\Kesiswaan\Models\RingkasanPoin;
@@ -13,6 +14,7 @@ use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 use Throwable;
@@ -62,6 +64,35 @@ class CatatPelanggaranPageTest extends TestCase
             $this->assertFalse(CatatPelanggaran::shouldRegisterNavigation());
             Livewire::test(CatatPelanggaran::class)->assertForbidden();
         }
+    }
+
+    /**
+     * Cakupan hanya menurut peran kesiswaan: peran panel operator atau super
+     * admin pada akun wali kelas tidak membuka halaman pencatatan, jadi
+     * pilihan siswa dan penyimpanan untuk rombel lain tidak pernah
+     * terjangkau (halaman, pilihan, dan aksi simpan semuanya di balik 403).
+     */
+    #[DataProvider('peranPanelYangBukanPeranKesiswaan')]
+    public function test_a_panel_role_on_a_homeroom_teacher_does_not_open_the_recording_page(string $peran): void
+    {
+        $akun = $this->akunWaliKelas($this->rombel);
+        $akun->assignRole($peran);
+        $lain = Siswa::factory()->create();
+        PenempatanRombel::factory()->for($lain)->for(Rombel::factory()->for($this->tahunAjaran)->create())->create();
+
+        $this->actingAs($akun)->get('/guru/catat-pelanggaran')->assertForbidden();
+        $this->assertFalse(CatatPelanggaran::shouldRegisterNavigation());
+        Livewire::test(CatatPelanggaran::class)
+            ->assertForbidden();
+        $this->assertSame(0, CatatanPoin::query()->where('siswa_id', $lain->id)->count());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function peranPanelYangBukanPeranKesiswaan(): array
+    {
+        return ['operator' => [Peran::Operator->value], 'super admin' => [Peran::SuperAdmin->value]];
     }
 
     public function test_the_table_lists_active_year_violations_only_with_their_columns(): void
