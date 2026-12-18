@@ -46,10 +46,15 @@ class KonfirmasiKataSandi
     /**
      * Memeriksa kata sandi dan menandai sesi bila benar.
      *
-     * @throws ValidationException bila terkunci atau kata sandi salah
+     * @throws ValidationException bila kata sandi kosong (tidak dihitung
+     *                             sebagai percobaan gagal), terkunci, atau salah
      */
     public function konfirmasi(User $pengguna, string $kataSandi): void
     {
+        if ($kataSandi === '') {
+            throw ValidationException::withMessages(['kata_sandi' => 'Kata sandi wajib diisi.']);
+        }
+
         $kunci = 'konfirmasi-sandi:'.$pengguna->getKey();
 
         if (RateLimiter::tooManyAttempts($kunci, self::BATAS_GAGAL)) {

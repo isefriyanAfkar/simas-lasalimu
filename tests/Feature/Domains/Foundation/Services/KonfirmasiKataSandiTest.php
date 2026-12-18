@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -84,6 +85,25 @@ class KonfirmasiKataSandiTest extends TestCase
         }
 
         $this->assertFalse($this->service()->masihBerlaku());
+    }
+
+    public function test_kata_sandi_kosong_adalah_galat_validasi_dan_tidak_dihitung_percobaan_gagal(): void
+    {
+        for ($i = 0; $i < 6; $i++) {
+            try {
+                $this->service()->konfirmasi($this->kepsek, '');
+                $this->fail('Seharusnya ditolak.');
+            } catch (ValidationException $galat) {
+                $this->assertSame('Kata sandi wajib diisi.', $galat->errors()['kata_sandi'][0]);
+            }
+        }
+
+        $this->assertFalse($this->service()->masihBerlaku());
+        $this->assertSame(0, RateLimiter::attempts('konfirmasi-sandi:'.$this->kepsek->getKey()));
+
+        $this->service()->konfirmasi($this->kepsek, 'rahasia-benar');
+
+        $this->assertTrue($this->service()->masihBerlaku());
     }
 
     public function test_kunci_hilang_sesudah_semenit(): void

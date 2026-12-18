@@ -17,6 +17,7 @@ use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\JenisDokumenPalsu;
@@ -219,6 +220,65 @@ class PersetujuanDokumenPageTest extends TestCase
         $this->travel(16)->minutes();
         $halaman->callAction(TestAction::make('setujui')->table($ketiga))->assertHasFormErrors(['kata_sandi']);
         $this->assertSame(StatusDokumen::Menunggu, $ketiga->fresh()->status);
+    }
+
+    public function test_konfirmasi_habis_antara_dialog_dibuka_dan_setujui_dikirim_meminta_kata_sandi_tanpa_dihitung_gagal(): void
+    {
+        $dokumen = $this->menunggu(2);
+        $this->bukaPdf($dokumen);
+        app(KonfirmasiKataSandi::class)->konfirmasi($this->hafida->user, 'password');
+        $kunci = 'konfirmasi-sandi:'.$this->hafida->user->getKey();
+
+        $halaman = $this->halaman()->mountAction(TestAction::make('setujui')->table($dokumen));
+        $this->travel(16)->minutes();
+
+        $halaman->callMountedAction()
+            ->assertHasFormErrors(['kata_sandi']);
+
+        $this->assertSame('Konfirmasi kata sandi sudah kedaluwarsa. Masukkan kata sandi Anda.', $halaman->errors()->first('mountedActions.0.data.kata_sandi'));
+        $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status);
+        $this->assertSame(0, RateLimiter::attempts($kunci));
+
+        $halaman->fillForm(['kata_sandi' => 'password'])->callMountedAction()->assertNotified('Dokumen disetujui');
+
+        $this->assertSame(StatusDokumen::Disetujui, $dokumen->fresh()->status);
+    }
+
+    public function test_kata_sandi_kosong_saat_diminta_tidak_dihitung_percobaan_gagal(): void
+    {
+        $dokumen = $this->menunggu(2);
+        $this->bukaPdf($dokumen);
+
+        for ($i = 0; $i < 6; $i++) {
+            $this->halaman()
+                ->callAction(TestAction::make('setujui')->table($dokumen), ['kata_sandi' => ''])
+                ->assertHasFormErrors(['kata_sandi']);
+        }
+
+        $this->assertSame(0, RateLimiter::attempts('konfirmasi-sandi:'.$this->hafida->user->getKey()));
+
+        $this->halaman()
+            ->callAction(TestAction::make('setujui')->table($dokumen), ['kata_sandi' => 'password'])
+            ->assertNotified('Dokumen disetujui');
+    }
+
+    public function test_konfirmasi_habis_antara_dialog_cabut_dibuka_dan_dikirim_meminta_kata_sandi_tanpa_dihitung_gagal(): void
+    {
+        $dokumen = $this->menunggu(2);
+        $this->setujui($dokumen);
+        app(KonfirmasiKataSandi::class)->konfirmasi($this->hafida->user, 'password');
+        $kunci = 'konfirmasi-sandi:'.$this->hafida->user->getKey();
+
+        $halaman = $this->halaman()
+            ->filterTable('status', StatusDokumen::Disetujui->value)
+            ->mountAction(TestAction::make('cabut')->table($dokumen));
+        $this->travel(16)->minutes();
+
+        $halaman->fillForm(['alasan' => 'Keliru'])->callMountedAction()
+            ->assertHasFormErrors(['kata_sandi']);
+
+        $this->assertSame(StatusDokumen::Disetujui, $dokumen->fresh()->status);
+        $this->assertSame(0, RateLimiter::attempts($kunci));
     }
 
     public function test_setujui_tanpa_membuka_pdf_ditolak_dengan_pesan_service(): void
