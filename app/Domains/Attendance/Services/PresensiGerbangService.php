@@ -77,6 +77,8 @@ class PresensiGerbangService
 
     public const string PESAN_BERSAMAAN = 'Ada scan lain untuk kartu ini yang sedang diproses. Coba scan lagi.';
 
+    public const string PESAN_DISKORS = 'Siswa sedang diskors. Batalkan skorsingnya dulu bila keliru.';
+
     /**
      * @var array<string, array{string, string}>
      */
@@ -101,6 +103,7 @@ class PresensiGerbangService
         private PenutupanJurnalService $penutupanJurnal,
         private PeriodeAkademik $periodeAkademik,
         private SinkronAlasanJurnalService $sinkronAlasan,
+        private SkorsingPresensi $skorsingPresensi,
     ) {}
 
     public function pindai(User $perangkat, string $dibaca): HasilPindai
@@ -244,7 +247,14 @@ class PresensiGerbangService
      *   (JJ:MM), yang dipakai menghitung menit terlambat seperti scan. Untuk
      *   tanggal hari ini, jam masuk tidak boleh lebih lambat dari jam sekolah
      *   saat dicatat. Status lain tidak menyimpan jam;
-     * - orang yang sudah punya catatan hari itu ditolak; itu lewat koreksi.
+     * - orang yang sudah punya catatan hari itu ditolak; itu lewat koreksi;
+     * - siswa yang sedang diskors pada tanggal itu (dibaca lewat kontrak
+     *   SkorsingPresensi) tidak boleh dicatat Hadir secara manual: ditolak
+     *   dengan pesan PESAN_DISKORS pada kolom orang_id (keputusan 18
+     *   Desember 2026). Hanya status Hadir yang ditolak; status lain, scan
+     *   di kios, dan koreksi tidak berubah. Dibaca dengan kunci bersama
+     *   sesudah baris dibuat, di transaksi yang sama, sehingga skorsing
+     *   yang ditulis bersamaan menunggu atau terlihat di sini.
      *
      * Dicatat di log atas nama petugas (event presensi_manual) dan diumumkan
      * dengan PresensiTercatat (manual) sesudah commit. Siswa yang dicatat
@@ -347,6 +357,10 @@ class PresensiGerbangService
                 'rombel_id' => $orang['rombel_id'],
                 'dicatat_oleh' => $petugas->getKey(),
             ]);
+
+            if ($kelompok === KelompokPresensi::Siswa && $status === StatusPresensi::Hadir && $this->skorsingPresensi->diskorsPada((int) $orang['model']->getKey(), $tanggal)) {
+                throw ValidationException::withMessages(['orang_id' => self::PESAN_DISKORS]);
+            }
 
             activity('presensi')
                 ->causedBy($petugas)
