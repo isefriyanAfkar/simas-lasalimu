@@ -8,14 +8,14 @@ use Tests\Support\JenisDokumenPalsu;
 use Tests\TestCase;
 
 /**
- * Registry jenis dokumen resmi: singleton, kosong sampai ada yang
- * didaftarkan.
+ * Registry jenis dokumen resmi: singleton, berisi jenis bawaan aplikasi
+ * (roster semester) ditambah yang didaftarkan test.
  */
 class DaftarJenisDokumenTest extends TestCase
 {
-    public function test_daftar_awalnya_kosong_dan_diikat_sebagai_singleton(): void
+    public function test_daftar_awalnya_hanya_berisi_jenis_bawaan_dan_diikat_sebagai_singleton(): void
     {
-        $this->assertSame([], app(DaftarJenisDokumen::class)->semua());
+        $this->assertSame(['roster-semester'], array_keys(app(DaftarJenisDokumen::class)->semua()));
         $this->assertSame(app(DaftarJenisDokumen::class), app(DaftarJenisDokumen::class));
     }
 
@@ -28,7 +28,7 @@ class DaftarJenisDokumenTest extends TestCase
 
         $this->assertTrue($daftar->ada('jenis-uji'));
         $this->assertSame($jenis, $daftar->ambil('jenis-uji'));
-        $this->assertSame(['jenis-uji' => $jenis], $daftar->semua());
+        $this->assertSame(['roster-semester', 'jenis-uji'], array_keys($daftar->semua()));
     }
 
     public function test_kunci_tidak_dikenal_ditolak(): void

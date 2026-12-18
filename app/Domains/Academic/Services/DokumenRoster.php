@@ -114,7 +114,24 @@ class DokumenRoster
             minggu: $minggu,
             kodeMapel: $kodeMapel,
             keterangan: $this->keterangan($minggu),
+            draf: $versi->draf(),
         );
+    }
+
+    /**
+     * Path file logo instansi (kiri) dan logo sekolah (kanan) dari Pengaturan
+     * Sekolah saat ini, atau null bila belum diatur atau filenya tidak ada.
+     * Logo tidak pernah masuk salinan dokumen resmi; cetak ulang memakai logo
+     * yang berlaku saat menggambar.
+     *
+     * @return array{kiri: ?string, kanan: ?string}
+     */
+    public function logo(): array
+    {
+        return [
+            'kiri' => $this->pathLogo($this->pengaturan->logo_instansi),
+            'kanan' => $this->pathLogo($this->pengaturan->logo),
+        ];
     }
 
     /**
@@ -338,9 +355,11 @@ class DokumenRoster
     {
         $npsn = trim((string) $this->pengaturan->npsn);
 
+        $logo = $this->logo();
+
         return [
-            'logo_kiri' => $this->pathLogo($this->pengaturan->logo_instansi),
-            'logo_kanan' => $this->pathLogo($this->pengaturan->logo),
+            'logo_kiri' => $logo['kiri'],
+            'logo_kanan' => $logo['kanan'],
             'baris' => array_values($this->pengaturan->kop_instansi),
             'nama_sekolah' => (string) $this->pengaturan->nama_sekolah,
             'keterangan' => implode(' · ', array_filter([trim((string) $this->pengaturan->alamat), $npsn === '' ? '' : "NPSN {$npsn}"], fn (string $bagian): bool => $bagian !== '')),

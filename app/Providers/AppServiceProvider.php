@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Domains\Academic\Services\HariLiburPelajaran;
+use App\Domains\Academic\Services\JenisDokumenRoster;
 use App\Domains\Attendance\Events\KehadiranKelasBerubah;
 use App\Domains\Attendance\Events\PresensiDihapus;
 use App\Domains\Attendance\Events\PresensiTercatat;
@@ -51,7 +52,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(LoginResponse::class, ResponsLogin::class);
         $this->app->bind(HariLiburPelajaran::class, HariLiburUntukPelajaran::class);
         $this->app->bind(CalonKepalaSekolah::class, KepalaSekolahDariPtk::class);
-        $this->app->singleton(DaftarJenisDokumen::class);
+        $this->app->singleton(DaftarJenisDokumen::class, function (): DaftarJenisDokumen {
+            $daftar = new DaftarJenisDokumen;
+            $daftar->daftarkan(new JenisDokumenRoster);
+
+            return $daftar;
+        });
         $this->app->bind(CalonPembinaKesiswaan::class, PembinaKesiswaanDariPtk::class);
         $this->app->bind(KecocokanHariSekolah::class, KecocokanHariPelajaranGerbang::class);
         $this->app->bind(PelepasanKartu::class, PelepasanKartuPresensi::class);

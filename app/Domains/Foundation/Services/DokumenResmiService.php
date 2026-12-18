@@ -316,6 +316,32 @@ class DokumenResmiService
     }
 
     /**
+     * Dokumen aktif (draf, menunggu, atau disetujui) untuk jenis dan sumber
+     * itu, atau null bila tidak ada. Pembacaan untuk layar; tidak menulis.
+     */
+    public function aktifUntuk(string $jenis, int $sumberId): ?DokumenResmi
+    {
+        return DokumenResmi::query()
+            ->where('jenis', $jenis)
+            ->where('sumber_id', $sumberId)
+            ->whereIn('status', array_map(fn (StatusDokumen $status): string => $status->value, StatusDokumen::yangAktif()))
+            ->latest('id')
+            ->first();
+    }
+
+    /**
+     * Persetujuan yang sedang sah milik dokumen itu, atau null bila belum
+     * disetujui.
+     */
+    public function persetujuanSah(DokumenResmi $dokumen): ?PersetujuanDokumen
+    {
+        return $dokumen->persetujuan()
+            ->where('status', StatusPersetujuan::Sah->value)
+            ->latest('id')
+            ->first();
+    }
+
+    /**
      * Salinan tersimpan sebuah persetujuan sebagai larik, setelah sidiknya
      * dihitung ulang. Satu-satunya jalan membaca salinan untuk dicetak.
      *

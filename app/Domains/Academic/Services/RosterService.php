@@ -338,6 +338,15 @@ class RosterService
     }
 
     /**
+     * Versi roster dengan semester dan tahun ajarannya, atau null kalau
+     * tidak ada. Untuk dokumen resmi (JenisDokumenRoster).
+     */
+    public function cariVersi(int $versiId): ?VersiRoster
+    {
+        return VersiRoster::query()->with('semester.tahunAjaran')->find($versiId);
+    }
+
+    /**
      * Draf $semester, atau null kalau belum ada.
      */
     public function draf(Semester $semester): ?VersiRoster

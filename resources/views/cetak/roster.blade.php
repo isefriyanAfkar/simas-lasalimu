@@ -61,6 +61,8 @@
     .kepala-kanan { font-weight: bold; text-align: center; border-top: 0.5pt solid #000; border-bottom: 0.5pt solid #000; margin: 1mm -0.8mm 0.6mm; padding: 0.3mm 0; }
     .tanda-tangan { text-align: center; margin-top: 2mm; }
     .kotak-qr { width: 16mm; height: 16mm; border: 0.5pt solid #000; margin: 1mm auto; }
+    .kotak-qr img { display: block; width: 15mm; height: 15mm; margin: 0.5mm auto; }
+    .draf { text-align: center; font-size: 9pt; font-weight: bold; color: #b00000; border: 1pt solid #b00000; margin: 0 0 1.5mm; padding: 0.3mm 0; }
     .akhir { width: 100%; border-collapse: collapse; page-break-inside: avoid; }
     .akhir td { vertical-align: top; padding: 0 2mm 0 0; }
     .keterangan { margin-top: 1mm; line-height: 1.25; }
@@ -85,6 +87,9 @@
 </table>
 <p class="judul">{{ $isi->judul }}</p>
 <p class="subjudul">{{ $isi->subjudul }}</p>
+@if ($isi->draf)
+    <p class="draf" data-penanda="draf">DRAF — belum disetujui</p>
+@endif
 
 @foreach ($bagian as $nomorHari)
     @php

@@ -533,6 +533,33 @@ class DokumenResmiServiceTest extends TestCase
         $this->assertSame(StatusDokumen::Disetujui, $dokumen->fresh()->status);
     }
 
+    public function test_aktif_untuk_mengembalikan_dokumen_aktif_dan_mengabaikan_yang_ditolak(): void
+    {
+        $this->assertNull($this->service()->aktifUntuk('jenis-uji', 7));
+
+        $ditolak = $this->menunggu();
+        $this->service()->tolak($this->hafida->user, $ditolak, 'Perbaiki');
+        $this->assertNull($this->service()->aktifUntuk('jenis-uji', 7));
+
+        $baru = $this->menunggu();
+
+        $this->assertSame($baru->id, $this->service()->aktifUntuk('jenis-uji', 7)?->id);
+        $this->assertNull($this->service()->aktifUntuk('jenis-uji', 8));
+        $this->assertNull($this->service()->aktifUntuk('jenis-lain', 7));
+    }
+
+    public function test_persetujuan_sah_hanya_ada_sesudah_disetujui(): void
+    {
+        $dokumen = $this->menunggu();
+        $this->assertNull($this->service()->persetujuanSah($dokumen));
+
+        $persetujuan = $this->setujui($dokumen);
+        $this->assertSame($persetujuan->id, $this->service()->persetujuanSah($dokumen->fresh())?->id);
+
+        $this->service()->cabut($this->hafida->user, $dokumen->fresh(), 'Salah');
+        $this->assertNull($this->service()->persetujuanSah($dokumen->fresh()));
+    }
+
     private function service(): DokumenResmiService
     {
         return app(DokumenResmiService::class);

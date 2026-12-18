@@ -20,7 +20,11 @@ use App\Domains\Academic\Services\TahunAjaranService;
 use App\Domains\Foundation\Enums\Hari;
 use App\Domains\Foundation\Enums\Jenjang;
 use App\Domains\Foundation\Enums\Peran;
+use App\Domains\Foundation\Enums\StatusDokumen;
+use App\Domains\Foundation\Models\DokumenResmi;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\DokumenResmiService;
+use App\Domains\Foundation\Services\GambarQr;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
@@ -288,18 +292,100 @@ class RosterPelajaranPageTest extends TestCase
             ->assertActionHidden(TestAction::make('susun')->table($berlaku));
     }
 
-    public function test_cetak_pdf_mengunduh_roster_di_kertas_pilihan(): void
+    /**
+     * Versi Draf bukan dokumen resmi: "Cetak PDF" mengunduh pratinjau DRAF
+     * di kertas pilihan.
+     */
+    public function test_cetak_pdf_versi_draf_mengunduh_pratinjau_di_kertas_pilihan(): void
     {
         $this->aturCetak();
-        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
         $draf = $this->versi($this->ganjil, null, [[Hari::Senin, 1, $this->penugasan($this->xb, jp: 1)]]);
 
         Livewire::test(KelolaRosterPelajaran::class)
+            ->assertActionHasLabel(TestAction::make('cetakPdf')->table($draf), 'Cetak PDF')
+            ->callAction(TestAction::make('cetakPdf')->table($draf), data: ['kertas' => 'f4-tegak'])
+            ->assertHasNoFormErrors()
+            ->assertFileDownloaded('roster-ganjil-2026-2027-draf.pdf');
+        $this->assertSame(0, DokumenResmi::query()->count());
+    }
+
+    /**
+     * Versi Terbit tanpa dokumen aktif: "Ajukan persetujuan" dengan pilihan
+     * kertas menyusun dan mengajukan dokumen resmi; tidak ada unduhan.
+     */
+    public function test_versi_terbit_diajukan_persetujuan_dengan_kertas_pilihan(): void
+    {
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->assertActionHasLabel(TestAction::make('cetakPdf')->table($berlaku), 'Ajukan persetujuan')
             ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'a4-tegak'])
             ->assertHasNoFormErrors()
-            ->assertFileDownloaded('roster-ganjil-2026-2027-mulai-2026-11-30.pdf')
-            ->callAction(TestAction::make('cetakPdf')->table($draf), data: ['kertas' => 'f4-tegak'])
-            ->assertFileDownloaded('roster-ganjil-2026-2027-draf.pdf');
+            ->assertNotified('Roster diajukan ke kepala sekolah untuk disetujui.')
+            ->assertNoFileDownloaded();
+
+        $dokumen = DokumenResmi::query()->sole();
+        $this->assertSame(['roster-semester', $berlaku->id, StatusDokumen::Menunggu, ['kertas' => 'a4-tegak']], [$dokumen->jenis, $dokumen->sumber_id, $dokumen->status, $dokumen->isian]);
+    }
+
+    /**
+     * Dokumen Menunggu: aksi berganti menjadi "Pratinjau", PDF DRAF dari isi
+     * saat ini (nama berkas bertanda draf), tanpa QR.
+     */
+    public function test_dokumen_menunggu_menampilkan_pratinjau_draf(): void
+    {
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $this->ajukan($berlaku);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->assertActionHasLabel(TestAction::make('cetakPdf')->table($berlaku), 'Pratinjau')
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku))
+            ->assertFileDownloaded('roster-ganjil-2026-2027-mulai-2026-11-30-draf.pdf');
+    }
+
+    /**
+     * Dokumen Disetujui: "Cetak PDF" dari salinan beku dengan QR; nama berkas
+     * tanpa tanda draf.
+     */
+    public function test_dokumen_disetujui_dicetak_dari_salinan(): void
+    {
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $this->setujui($this->ajukan($berlaku));
+        config(['app.url' => 'https://simas.sekolah.id']);
+        $asli = new GambarQr;
+        $qr = Mockery::mock(GambarQr::class);
+        $qr->shouldReceive('png')
+            ->once()
+            ->with(Mockery::pattern('#^https://simas\.sekolah\.id/verifikasi/[a-z2-7]{32}$#'))
+            ->andReturnUsing(fn (string $alamat): string => $asli->png($alamat));
+        $this->app->instance(GambarQr::class, $qr);
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->assertActionHasLabel(TestAction::make('cetakPdf')->table($berlaku), 'Cetak PDF')
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku))
+            ->assertFileDownloaded('roster-ganjil-2026-2027-mulai-2026-11-30.pdf');
+    }
+
+    /**
+     * Dokumen Ditolak atau Dicabut bersifat akhir: aksi kembali menjadi
+     * "Ajukan persetujuan" dan membuat dokumen baru.
+     */
+    public function test_dokumen_ditolak_boleh_diajukan_lagi_sebagai_dokumen_baru(): void
+    {
+        $this->aturCetak();
+        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $lama = $this->ajukan($berlaku);
+        app(DokumenResmiService::class)->tolak($this->hafida->user, $lama, 'Perbaiki');
+
+        Livewire::test(KelolaRosterPelajaran::class)
+            ->assertActionHasLabel(TestAction::make('cetakPdf')->table($berlaku), 'Ajukan persetujuan')
+            ->callAction(TestAction::make('cetakPdf')->table($berlaku), data: ['kertas' => 'f4-tegak'])
+            ->assertNotified('Roster diajukan ke kepala sekolah untuk disetujui.');
+
+        $this->assertSame([StatusDokumen::Ditolak, StatusDokumen::Menunggu], DokumenResmi::query()->orderBy('id')->get()->map->status->all());
     }
 
     /**
@@ -412,7 +498,7 @@ class RosterPelajaranPageTest extends TestCase
     public function test_isi_cetak_disusun_sekali_per_permintaan(): void
     {
         $this->aturCetak();
-        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $berlaku = $this->versi($this->ganjil, null, [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
         $asli = app(DokumenRoster::class);
         $susun = 0;
         $tiruan = Mockery::mock(DokumenRoster::class);
@@ -430,7 +516,7 @@ class RosterPelajaranPageTest extends TestCase
 
         $susun = 0;
         $halaman->callMountedAction()
-            ->assertFileDownloaded('roster-ganjil-2026-2027-mulai-2026-11-30.pdf');
+            ->assertFileDownloaded('roster-ganjil-2026-2027-draf.pdf');
         $this->assertSame(1, $susun, 'mengunduh');
     }
 
@@ -458,7 +544,7 @@ class RosterPelajaranPageTest extends TestCase
     public function test_galat_membuat_pdf_menjadi_notifikasi(): void
     {
         $this->aturCetak();
-        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $berlaku = $this->versi($this->ganjil, null, [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
         $this->app->instance(PdfRoster::class, new PdfRoster(batasDetik: 0.0));
 
         Livewire::test(KelolaRosterPelajaran::class)
@@ -475,7 +561,7 @@ class RosterPelajaranPageTest extends TestCase
     {
         Exceptions::fake();
         $this->aturCetak();
-        $berlaku = $this->versi($this->ganjil, '2026-11-30', [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
+        $berlaku = $this->versi($this->ganjil, null, [[Hari::Senin, 1, $this->penugasan($this->xa, jp: 1)]]);
         $this->app->instance(PdfRoster::class, new class extends PdfRoster
         {
             public function buat(IsiCetakRoster $isi, KertasCetak $kertas): HasilPdf
@@ -626,6 +712,24 @@ class RosterPelajaranPageTest extends TestCase
             'tempat_tanda_tangan' => 'Lasalimu',
         ]);
         $this->actingAs($this->operator);
+    }
+
+    /**
+     * Menyusun dan mengajukan dokumen resmi sebuah versi Terbit (sebagai
+     * operator), kertas F4 tegak.
+     */
+    private function ajukan(VersiRoster $versi): DokumenResmi
+    {
+        $service = app(DokumenResmiService::class);
+        $dokumen = $service->susun($this->operator, 'roster-semester', $versi->id, ['kertas' => 'f4-tegak']);
+
+        return $service->ajukan($this->operator, $dokumen);
+    }
+
+    private function setujui(DokumenResmi $dokumen): void
+    {
+        $service = app(DokumenResmiService::class);
+        $service->setujui($this->hafida->user, $dokumen, $service->pratinjau($dokumen)->sidik);
     }
 
     private function penugasan(Rombel $rombel, int $jp = 2): PenugasanMengajar
