@@ -2,14 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Domains\Foundation\Enums\StatusDokumen;
 use App\Domains\Foundation\Models\DokumenResmi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Policies\DokumenResmiPolicy;
 use App\Domains\Foundation\Services\DokumenResmiService;
 use App\Domains\Foundation\Services\PdfDokumenResmi;
 use App\Domains\Foundation\Services\SalinanTidakSah;
-use App\Domains\Foundation\Services\SidikDibuka;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
@@ -23,12 +21,13 @@ use Symfony\Component\HttpFoundation\HeaderUtils;
  * PdfDokumenResmi: pratinjau DRAF tanpa QR sebelum disetujui, salinan beku
  * dengan QR sesudahnya. Bila yang membuka kepala sekolah yang berhak
  * menyetujui dan dokumennya Menunggu, sidik pratinjau yang baru digambar
- * dicatat di sesi (SidikDibuka) sebagai satu-satunya sidik yang boleh
- * disetujui. Respons tidak boleh disimpan cache.
+ * dicatat di sesi lewat DokumenResmiService::catatSidikDibuka sebagai
+ * satu-satunya sidik yang boleh disetujui; aturannya ada di Service.
+ * Respons tidak boleh disimpan cache.
  */
 class DokumenPdfController extends Controller
 {
-    public function __invoke(Request $request, DokumenResmi $dokumenResmi, DokumenResmiPolicy $policy, PdfDokumenResmi $pdf, DokumenResmiService $dokumenService, SidikDibuka $sidikDibuka): Response
+    public function __invoke(Request $request, DokumenResmi $dokumenResmi, DokumenResmiPolicy $policy, PdfDokumenResmi $pdf, DokumenResmiService $dokumenService): Response
     {
         /** @var User $pengguna */
         $pengguna = $request->user();
@@ -43,9 +42,7 @@ class DokumenPdfController extends Controller
             abort(409, SalinanTidakSah::PESAN_LAYAR);
         }
 
-        if ($berkas['sidik'] !== null && $dokumenResmi->status === StatusDokumen::Menunggu && $dokumenService->akunKepalaSekolah($pengguna)) {
-            $sidikDibuka->catat($dokumenResmi, $berkas['sidik']);
-        }
+        $dokumenService->catatSidikDibuka($pengguna, $dokumenResmi, $berkas['sidik']);
 
         return response($berkas['isi'], 200, [
             'Content-Type' => 'application/pdf',

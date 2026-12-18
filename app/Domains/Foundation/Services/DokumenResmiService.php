@@ -346,6 +346,24 @@ class DokumenResmiService
     }
 
     /**
+     * Mencatat di sesi sidik pratinjau yang baru disajikan kepada pembuka
+     * PDF, hanya bila pembukanya kepala sekolah yang berhak menyetujui,
+     * dokumennya Menunggu, dan ada sidik (dokumen Disetujui tidak punya).
+     * Sidik itu satu-satunya yang diterima setujui(). Mengembalikan true
+     * bila sidik dicatat.
+     */
+    public function catatSidikDibuka(User $pembuka, DokumenResmi $dokumen, ?string $sidik): bool
+    {
+        if ($sidik === null || $dokumen->status !== StatusDokumen::Menunggu || ! $this->akunKepalaSekolah($pembuka)) {
+            return false;
+        }
+
+        $this->sidikDibuka->catat($dokumen, $sidik);
+
+        return true;
+    }
+
+    /**
      * Jumlah dokumen yang menunggu persetujuan, untuk lencana menu
      * kepala sekolah.
      */
