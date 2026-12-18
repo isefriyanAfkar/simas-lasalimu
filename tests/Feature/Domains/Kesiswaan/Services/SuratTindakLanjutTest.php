@@ -3,8 +3,6 @@
 namespace Tests\Feature\Domains\Kesiswaan\Services;
 
 use App\Domains\Academic\Models\TahunAjaran;
-use App\Domains\Academic\Services\WaliKelasService;
-use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
@@ -14,17 +12,19 @@ use App\Domains\Kesiswaan\Services\PoinSiswa;
 use App\Domains\Kesiswaan\Services\SuratTindakLanjut;
 use App\Domains\Kesiswaan\Services\TindakLanjutService;
 use App\Domains\People\Models\Ptk;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Tests\Feature\Domains\Kesiswaan\PoinContoh;
 use Tests\TestCase;
 
 /**
- * SuratTindakLanjut: BK mencetak surat PDF untuk tindak lanjut yang menunggu
- * atau selesai. Hari ini 26 November 2026. Siswa contoh punya satu
- * pelanggaran biasa 30 poin (keterangan unik) dan satu pelanggaran rahasia
- * 10 poin, total 40, jadi ada tindak lanjut tahap 25 yang menunggu.
+ * SuratTindakLanjut sebagai penyedia isi dan penggambar surat untuk jenis
+ * dokumen resmi 'surat-tindak-lanjut': isi yang dibekukan (tanpa rincian
+ * pelanggaran), aturan isian pertemuan, dan templat. Alur persetujuan ada
+ * di JenisDokumenSuratTindakLanjutTest. Hari ini 26 November 2026. Siswa
+ * contoh punya satu pelanggaran biasa 30 poin (keterangan unik) dan satu
+ * pelanggaran rahasia 10 poin, total 40, jadi ada tindak lanjut tahap 25
+ * yang menunggu.
  */
 class SuratTindakLanjutTest extends TestCase
 {
@@ -62,17 +62,16 @@ class SuratTindakLanjutTest extends TestCase
         $this->tugas = TindakLanjutPoin::query()->sole();
     }
 
-    public function test_bk_prints_a_waiting_stage_25_letter_as_pdf(): void
+    public function test_the_letter_is_drawn_as_a_pdf(): void
     {
-        $hasil = $this->surat()->buat($this->bk, $this->tugas->id, ['nomor_surat' => '421/SP/2026']);
+        $salinan = $this->salinan($this->tugas->id, ['nomor_surat' => '421/SP/2026']);
 
-        $this->assertStringStartsWith('%PDF', $hasil['isi']);
-        $this->assertSame('surat-tindak-lanjut-2026001-tahap-25.pdf', $hasil['nama_file']);
+        $this->assertStringStartsWith('%PDF', $this->surat()->pdfDari($salinan, null, true));
     }
 
     public function test_the_stage_25_letter_has_the_warning_title_and_the_student_facts(): void
     {
-        $teks = $this->teks($this->surat()->html($this->bk, $this->tugas->id, ['nomor_surat' => '421/SP/2026']));
+        $teks = $this->teks($this->html($this->tugas->id, ['nomor_surat' => '421/SP/2026']));
 
         $this->assertStringContainsString('Surat Peringatan', $teks);
         $this->assertStringNotContainsString('Surat Panggilan', $teks);
@@ -83,12 +82,12 @@ class SuratTindakLanjutTest extends TestCase
         $this->assertStringContainsString('Total poin pelanggaran saat ini : 40 poin', $teks);
         $this->assertStringContainsString('Tahap 25 poin', $teks);
         $this->assertStringContainsString('Diberi peringatan tertulis oleh wali kelas dan BK', $teks);
-        $this->assertStringContainsString('421/SP/2026', $teks);
+        $this->assertStringContainsString('Nomor: 421/SP/2026', $teks);
     }
 
     public function test_the_letter_carries_the_letterhead_and_both_signatures(): void
     {
-        $teks = $this->teks($this->surat()->html($this->bk, $this->tugas->id, ['nomor_surat' => '421/SP/2026']));
+        $teks = $this->teks($this->html($this->tugas->id, ['nomor_surat' => '421/SP/2026']));
 
         $this->assertStringContainsString('SMA Negeri 1 Lasalimu', $teks);
         $this->assertStringContainsString('DINAS PENDIDIKAN DAN KEBUDAYAAN', $teks);
@@ -105,7 +104,7 @@ class SuratTindakLanjutTest extends TestCase
     {
         foreach ([50, 70, 80] as $tahap) {
             $tugas = $this->tugasTahap($tahap, StatusTindakLanjut::Menunggu);
-            $teks = $this->teks($this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '421/SP/2026'] + self::PERTEMUAN));
+            $teks = $this->teks($this->html($tugas->id, ['nomor_surat' => '421/SP/2026'] + self::PERTEMUAN));
 
             $this->assertStringContainsString('Surat Panggilan Orang Tua/Wali', $teks, "Tahap {$tahap}");
             $this->assertStringNotContainsString('Surat Peringatan', $teks, "Tahap {$tahap}");
@@ -119,7 +118,7 @@ class SuratTindakLanjutTest extends TestCase
     public function test_stage_100_is_a_notice_without_meeting_details(): void
     {
         $tugas = $this->tugasTahap(100, StatusTindakLanjut::Menunggu);
-        $teks = $this->teks($this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '421/SP/2026'] + self::PERTEMUAN));
+        $teks = $this->teks($this->html($tugas->id, ['nomor_surat' => '421/SP/2026'] + self::PERTEMUAN));
 
         $this->assertStringContainsString('Surat Pemberitahuan', $teks);
         $this->assertStringContainsString('Dikembalikan kepada orang tua/dikeluarkan dari sekolah', $teks);
@@ -129,16 +128,16 @@ class SuratTindakLanjutTest extends TestCase
 
     public function test_the_meeting_details_are_not_shown_on_a_stage_25_letter(): void
     {
-        $teks = $this->teks($this->surat()->html($this->bk, $this->tugas->id, ['nomor_surat' => '421/SP/2026'] + self::PERTEMUAN));
+        $teks = $this->teks($this->html($this->tugas->id, ['nomor_surat' => '421/SP/2026'] + self::PERTEMUAN));
 
         $this->assertStringNotContainsString('Ruang BK', $teks);
         $this->assertStringNotContainsString('08.00 WITA', $teks);
     }
 
-    public function test_the_letter_never_carries_violation_details_or_bk_notes(): void
+    public function test_the_letter_never_carries_violation_details_or_bk_notes_and_the_stored_column_number_is_ignored(): void
     {
         app(TindakLanjutService::class)->selesaikan($this->bk, $this->tugas, ['tanggal_tindakan' => '2026-11-25', 'hasil' => 'HASIL-BK-UNIK', 'catatan' => 'CATATAN-BK-UNIK', 'nomor_surat' => 'NS-TERSIMPAN']);
-        $html = $this->surat()->html($this->bk, $this->tugas->id, ['nomor_surat' => 'NS-BARU']);
+        $html = $this->html($this->tugas->id, ['nomor_surat' => 'NS-BARU']);
 
         foreach (['KETERANGAN-UNIK-ABC', 'RAHASIA-UNIK-XYZ', 'HASIL-BK-UNIK', 'CATATAN-BK-UNIK', 'NS-TERSIMPAN'] as $terlarang) {
             $this->assertStringNotContainsString($terlarang, $html);
@@ -151,14 +150,12 @@ class SuratTindakLanjutTest extends TestCase
         $this->assertStringContainsString('NS-BARU', $html);
     }
 
-    public function test_a_completed_row_can_be_printed_and_the_letter_number_is_not_stored(): void
+    public function test_a_completed_row_can_be_drawn_and_composing_never_changes_the_row(): void
     {
         app(TindakLanjutService::class)->selesaikan($this->bk, $this->tugas, ['tanggal_tindakan' => '2026-11-25', 'hasil' => 'Selesai', 'nomor_surat' => 'NS-TERSIMPAN']);
         $sebelum = TindakLanjutPoin::query()->sole()->getAttributes();
 
-        $hasil = $this->surat()->buat($this->bk, $this->tugas->id, ['nomor_surat' => 'NS-BARU']);
-
-        $this->assertStringStartsWith('%PDF', $hasil['isi']);
+        $this->assertStringContainsString('Nomor: NS-BARU', $this->teks($this->html($this->tugas->id, ['nomor_surat' => 'NS-BARU'])));
         $this->assertSame($sebelum, TindakLanjutPoin::query()->sole()->getAttributes());
         $this->assertSame('NS-TERSIMPAN', TindakLanjutPoin::query()->sole()->nomor_surat);
     }
@@ -167,35 +164,17 @@ class SuratTindakLanjutTest extends TestCase
     {
         $gugur = $this->tugasTahap(50, StatusTindakLanjut::Gugur);
 
-        $this->assertDitolak('tindak_lanjut', 'Tindak lanjut yang gugur tidak bisa dicetak suratnya.', fn () => $this->surat()->buat($this->bk, $gugur->id, ['nomor_surat' => '1'] + self::PERTEMUAN));
-    }
-
-    public function test_viewers_who_are_not_bk_are_refused(): void
-    {
-        $pembina = $this->akunGuru();
-        $this->aturSekolah($this->kepala->ptk, 'Lasalimu', $pembina->ptk);
-        $waliKelas = $this->akunWaliKelasContoh();
-        $operator = User::factory()->create();
-        $operator->assignRole(Peran::Operator->value);
-
-        foreach ([$this->kepala, $pembina, $waliKelas, $operator] as $penonton) {
-            try {
-                $this->surat()->buat($penonton, $this->tugas->id, ['nomor_surat' => '421/SP/2026']);
-                $this->fail('Penonton yang bukan BK seharusnya ditolak.');
-            } catch (AuthorizationException $exception) {
-                $this->assertSame('Hanya guru BK yang boleh mencetak surat tindak lanjut.', $exception->getMessage());
-            }
-        }
+        $this->assertDitolak('tindak_lanjut', 'Tindak lanjut yang gugur tidak bisa disusun suratnya.', fn () => $this->isi($gugur->id, ['nomor_surat' => '1'] + self::PERTEMUAN));
     }
 
     public function test_an_empty_or_too_long_letter_number_is_refused(): void
     {
         foreach ([null, '', '   '] as $kosong) {
-            $this->assertDitolak('nomor_surat', 'Nomor surat wajib diisi.', fn () => $this->surat()->html($this->bk, $this->tugas->id, ['nomor_surat' => $kosong]));
+            $this->assertDitolak('nomor_surat', 'Nomor surat wajib diisi.', fn () => $this->isi($this->tugas->id, ['nomor_surat' => $kosong]));
         }
 
-        $this->assertDitolak('nomor_surat', 'Nomor surat terlalu panjang (paling banyak 100 karakter).', fn () => $this->surat()->html($this->bk, $this->tugas->id, ['nomor_surat' => str_repeat('a', 101)]));
-        $this->assertStringContainsString(str_repeat('a', 100), $this->surat()->html($this->bk, $this->tugas->id, ['nomor_surat' => str_repeat('a', 100)]));
+        $this->assertDitolak('nomor_surat', 'Nomor surat terlalu panjang (paling banyak 100 karakter).', fn () => $this->isi($this->tugas->id, ['nomor_surat' => str_repeat('a', 101)]));
+        $this->assertStringContainsString(str_repeat('a', 100), $this->html($this->tugas->id, ['nomor_surat' => str_repeat('a', 100)]));
     }
 
     public function test_the_meeting_details_are_required_for_stages_50_70_and_80_only(): void
@@ -205,12 +184,12 @@ class SuratTindakLanjutTest extends TestCase
         foreach (['tanggal' => 'Tanggal pertemuan wajib diisi dengan tanggal yang valid.', 'pukul' => 'Pukul pertemuan wajib diisi.', 'tempat' => 'Tempat pertemuan wajib diisi.'] as $field => $pesan) {
             $isian = ['nomor_surat' => '421/SP/2026'] + self::PERTEMUAN;
             $isian[$field] = '  ';
-            $this->assertDitolak($field, $pesan, fn () => $this->surat()->html($this->bk, $tugas->id, $isian));
+            $this->assertDitolak($field, $pesan, fn () => $this->isi($tugas->id, $isian));
         }
 
-        $this->assertDitolak('tanggal', 'Tanggal pertemuan wajib diisi dengan tanggal yang valid.', fn () => $this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-02-31'] + self::PERTEMUAN));
-        $this->assertDitolak('tempat', 'Tempat pertemuan terlalu panjang (paling banyak 150 karakter).', fn () => $this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tempat' => str_repeat('t', 151)] + self::PERTEMUAN));
-        $this->assertStringStartsWith('%PDF', $this->surat()->buat($this->bk, $this->tugas->id, ['nomor_surat' => '1'])['isi']);
+        $this->assertDitolak('tanggal', 'Tanggal pertemuan wajib diisi dengan tanggal yang valid.', fn () => $this->isi($tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-02-31'] + self::PERTEMUAN));
+        $this->assertDitolak('tempat', 'Tempat pertemuan terlalu panjang (paling banyak 150 karakter).', fn () => $this->isi($tugas->id, ['nomor_surat' => '1', 'tempat' => str_repeat('t', 151)] + self::PERTEMUAN));
+        $this->assertSame(25, $this->isi($this->tugas->id, ['nomor_surat' => '1'])['tahap']);
     }
 
     public function test_the_meeting_day_is_derived_from_the_date_and_a_typed_day_is_ignored(): void
@@ -218,7 +197,7 @@ class SuratTindakLanjutTest extends TestCase
         $tugas = $this->tugasTahap(50, StatusTindakLanjut::Menunggu);
 
         foreach (['2026-11-26' => 'Kamis, 26 November 2026', '2026-11-28' => 'Sabtu, 28 November 2026', '2026-11-29' => 'Minggu, 29 November 2026', '2026-11-30' => 'Senin, 30 November 2026'] as $tanggal => $diharapkan) {
-            $teks = $this->teks($this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'hari' => 'Selasa', 'tanggal' => $tanggal] + self::PERTEMUAN));
+            $teks = $this->teks($this->html($tugas->id, ['nomor_surat' => '1', 'hari' => 'Selasa', 'tanggal' => $tanggal] + self::PERTEMUAN));
 
             $this->assertStringContainsString($diharapkan, $teks);
             $this->assertStringNotContainsString('Selasa', $teks);
@@ -229,34 +208,42 @@ class SuratTindakLanjutTest extends TestCase
     {
         $tugas = $this->tugasTahap(50, StatusTindakLanjut::Menunggu);
 
-        $this->assertDitolak('tanggal', 'Tanggal pertemuan tidak boleh sebelum hari ini.', fn () => $this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-25'] + self::PERTEMUAN));
-        $this->assertStringContainsString('Kamis, 26 November 2026', $this->teks($this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-26'] + self::PERTEMUAN)));
+        $this->assertDitolak('tanggal', 'Tanggal pertemuan tidak boleh sebelum hari ini.', fn () => $this->isi($tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-25'] + self::PERTEMUAN));
+        $this->assertStringContainsString('Kamis, 26 November 2026', $this->teks($this->html($tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-26'] + self::PERTEMUAN)));
     }
 
     public function test_a_completed_row_refuses_a_meeting_date_before_the_stage_was_reached_but_accepts_a_later_past_date(): void
     {
         $tugas = $this->tugasTahap(50, StatusTindakLanjut::Selesai);
 
-        $this->assertDitolak('tanggal', 'Tanggal pertemuan tidak boleh sebelum tanggal tahap tercapai (21 November 2026).', fn () => $this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-20'] + self::PERTEMUAN));
-        $this->assertStringContainsString('Minggu, 22 November 2026', $this->teks($this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-22'] + self::PERTEMUAN)));
-        $this->assertStringContainsString('Sabtu, 21 November 2026', $this->teks($this->surat()->html($this->bk, $tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-21'] + self::PERTEMUAN)));
+        $this->assertDitolak('tanggal', 'Tanggal pertemuan tidak boleh sebelum tanggal tahap tercapai (21 November 2026).', fn () => $this->isi($tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-20'] + self::PERTEMUAN));
+        $this->assertStringContainsString('Minggu, 22 November 2026', $this->teks($this->html($tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-22'] + self::PERTEMUAN)));
+        $this->assertStringContainsString('Sabtu, 21 November 2026', $this->teks($this->html($tugas->id, ['nomor_surat' => '1', 'tanggal' => '2026-11-21'] + self::PERTEMUAN)));
     }
 
-    public function test_a_missing_principal_or_place_is_refused_in_indonesian(): void
+    public function test_a_missing_signing_place_is_refused_in_indonesian(): void
     {
         $pengaturan = app(PengaturanSekolah::class);
         $pengaturan->tempat_tanda_tangan = '  ';
         $pengaturan->save();
         $this->lupakanInstance();
 
-        $this->assertDitolak('pengaturan', 'Tempat tanda tangan belum diatur. Isi tempat tanda tangan di Pengaturan Sekolah.', fn () => $this->surat()->html($this->bk, $this->tugas->id, ['nomor_surat' => '1']));
+        $this->assertDitolak('pengaturan', 'Tempat tanda tangan belum diatur. Isi tempat tanda tangan di Pengaturan Sekolah.', fn () => $this->isi($this->tugas->id, ['nomor_surat' => '1']));
+    }
 
-        $pengaturan->tempat_tanda_tangan = 'Lasalimu';
-        $pengaturan->kepala_sekolah_ptk_id = null;
-        $pengaturan->save();
-        $this->lupakanInstance();
+    public function test_the_frozen_content_is_text_and_numbers_only_with_a_text_letterhead(): void
+    {
+        $isi = $this->isi($this->tugas->id, ['nomor_surat' => '421/SP/2026']);
 
-        $this->assertDitolak('pengaturan', 'Kepala sekolah belum diatur. Pilih kepala sekolah di Pengaturan Sekolah.', fn () => $this->surat()->html($this->bk, $this->tugas->id, ['nomor_surat' => '1']));
+        $this->assertSame(25, $isi['tahap']);
+        $this->assertSame(['nama' => 'Budi Santoso', 'nis' => '2026001', 'rombel' => $this->rombel->nama], $isi['siswa']);
+        $this->assertSame(40, $isi['total']);
+        $this->assertSame('421/SP/2026', $isi['nomor_surat']);
+        $this->assertNull($isi['pertemuan']);
+        $this->assertSame(['nama' => 'Siti Aminah, S.Pd.', 'nip' => '198001012005011001'], $isi['bk']);
+        $this->assertSame('Lasalimu', $isi['tempat_tanda_tangan']);
+        $this->assertSame(['baris', 'keterangan', 'nama_sekolah'], $this->urut(array_keys($isi['kop'])));
+        $this->assertStringNotContainsString('data:image', (string) json_encode($isi));
     }
 
     public function test_a_row_of_another_school_year_or_a_missing_row_is_not_found(): void
@@ -264,13 +251,46 @@ class SuratTindakLanjutTest extends TestCase
         $lama = TahunAjaran::factory()->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27', 'status_aktif' => false]);
         $lain = TindakLanjutPoin::query()->create(['siswa_id' => $this->siswa->id, 'tahun_ajaran_id' => $lama->id, 'tahap' => 50, 'total_saat_tercapai' => 55, 'tercapai_pada' => '2026-03-01', 'status' => StatusTindakLanjut::Menunggu]);
 
-        $this->assertDitolak('tindak_lanjut', 'Tindak lanjut tidak ditemukan di tahun ajaran aktif.', fn () => $this->surat()->html($this->bk, $lain->id, ['nomor_surat' => '1'] + self::PERTEMUAN));
-        $this->assertDitolak('tindak_lanjut', 'Tindak lanjut tidak ditemukan di tahun ajaran aktif.', fn () => $this->surat()->html($this->bk, 999999, ['nomor_surat' => '1']));
+        $this->assertDitolak('tindak_lanjut', 'Tindak lanjut tidak ditemukan di tahun ajaran aktif.', fn () => $this->isi($lain->id, ['nomor_surat' => '1'] + self::PERTEMUAN));
+        $this->assertDitolak('tindak_lanjut', 'Tindak lanjut tidak ditemukan di tahun ajaran aktif.', fn () => $this->isi(999999, ['nomor_surat' => '1']));
     }
 
     private function surat(): SuratTindakLanjut
     {
         return app(SuratTindakLanjut::class);
+    }
+
+    /**
+     * @param  array<string, mixed>  $formulir
+     * @return array<string, mixed>
+     */
+    private function isi(int $tugasId, array $formulir): array
+    {
+        return $this->surat()->isi($tugasId, $this->surat()->isianDari($this->bk, $formulir));
+    }
+
+    /**
+     * Bentuk salinan pratinjau: isi ditambah kepala sekolah yang menjabat.
+     *
+     * @param  array<string, mixed>  $formulir
+     * @return array<string, mixed>
+     */
+    private function salinan(int $tugasId, array $formulir): array
+    {
+        return [
+            'versi_salinan' => 1,
+            'jenis' => 'surat-tindak-lanjut',
+            'isi' => $this->isi($tugasId, $formulir),
+            'penanda_tangan' => ['nama' => 'Dra. Hafida, M.Pd.', 'nip' => '197501012000122001', 'jabatan' => 'Kepala Sekolah'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $formulir
+     */
+    private function html(int $tugasId, array $formulir): string
+    {
+        return $this->surat()->htmlDari($this->salinan($tugasId, $formulir), null, true);
     }
 
     /**
@@ -280,6 +300,17 @@ class SuratTindakLanjutTest extends TestCase
     private function teks(string $html): string
     {
         return trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($html), ENT_QUOTES)));
+    }
+
+    /**
+     * @param  list<int|string>  $kunci
+     * @return list<int|string>
+     */
+    private function urut(array $kunci): array
+    {
+        sort($kunci);
+
+        return $kunci;
     }
 
     private function tugasTahap(int $tahap, StatusTindakLanjut $status): TindakLanjutPoin
@@ -294,14 +325,13 @@ class SuratTindakLanjutTest extends TestCase
         ]);
     }
 
-    private function aturSekolah(Ptk $kepala, string $tempat, ?Ptk $pembina = null): void
+    private function aturSekolah(Ptk $kepala, string $tempat): void
     {
         $pengaturan = app(PengaturanSekolah::class);
         $pengaturan->nama_sekolah = 'SMA Negeri 1 Lasalimu';
         $pengaturan->npsn = '40201234';
         $pengaturan->alamat = 'Jl. Pendidikan No. 1';
         $pengaturan->kepala_sekolah_ptk_id = $kepala->id;
-        $pengaturan->pembina_kesiswaan_ptk_id = $pembina?->id;
         $pengaturan->tempat_tanda_tangan = $tempat;
         $pengaturan->kop_instansi = ['PEMERINTAH PROVINSI SULAWESI TENGGARA', 'DINAS PENDIDIKAN DAN KEBUDAYAAN'];
         $pengaturan->save();
@@ -314,14 +344,6 @@ class SuratTindakLanjutTest extends TestCase
         app()->forgetInstance(PetugasKesiswaan::class);
         app()->forgetInstance(PoinSiswa::class);
         app()->forgetInstance(SuratTindakLanjut::class);
-    }
-
-    private function akunWaliKelasContoh(): User
-    {
-        $akun = $this->akunGuru();
-        app(WaliKelasService::class)->tetapkan($this->pelaku, $this->rombel, ['ptk_id' => $akun->ptk->id, 'tanggal_mulai' => '2026-07-13']);
-
-        return $akun;
     }
 
     /**

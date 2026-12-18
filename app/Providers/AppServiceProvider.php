@@ -24,6 +24,7 @@ use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Services\UserService;
 use App\Domains\Kesiswaan\Events\SkorsingBerubah;
 use App\Domains\Kesiswaan\Listeners\HitungUlangPoinOtomatis;
+use App\Domains\Kesiswaan\Services\JenisDokumenSuratTindakLanjut;
 use App\Domains\Kesiswaan\Services\PoinOtomatisAktifDariPoin;
 use App\Domains\Kesiswaan\Services\SkorsingPresensiDariKesiswaan;
 use App\Domains\People\Services\KepalaSekolahDariPtk;
@@ -55,6 +56,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(DaftarJenisDokumen::class, function (): DaftarJenisDokumen {
             $daftar = new DaftarJenisDokumen;
             $daftar->daftarkan(new JenisDokumenRoster);
+            $daftar->daftarkan(new JenisDokumenSuratTindakLanjut);
 
             return $daftar;
         });

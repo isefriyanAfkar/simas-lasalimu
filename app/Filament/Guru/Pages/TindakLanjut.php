@@ -9,8 +9,8 @@ use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Domains\Kesiswaan\Services\PetugasKesiswaan;
 use App\Domains\Kesiswaan\Services\PoinSiswa;
-use App\Domains\Kesiswaan\Services\SuratTindakLanjut;
 use App\Domains\Kesiswaan\Services\TindakLanjutService;
+use App\Filament\Support\AksiSuratTindakLanjut;
 use App\Filament\Support\GalatValidasi;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -28,11 +28,8 @@ use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpFoundation\StreamedResponse;
-use Throwable;
 
 /**
  * Tindak Lanjut di panel guru (/guru/tindak-lanjut), hanya untuk guru BK
@@ -40,12 +37,12 @@ use Throwable;
  * aktif dibaca lewat PoinSiswa::queryTindakLanjut, disaring menurut status
  * (bawaan: menunggu). Aksi Selesaikan pada baris yang menunggu memanggil
  * TindakLanjutService::selesaikan; penolakan Service tampil di field form
- * aksi. Aksi Cetak surat pada baris menunggu dan selesai memanggil
- * SuratTindakLanjut::buat dan mengunduh PDF-nya: nomor surat diketik di
- * dialog (bawaannya nomor_surat baris selesai) dan tidak disimpan;
- * penolakan isian tampil di field form, penolakan lain (hak, kepala
- * sekolah belum diatur) sebagai notifikasi. Halaman guru tidak memakai izin
- * Shield.
+ * aksi. Surat tindak lanjut adalah dokumen resmi yang harus disetujui
+ * kepala sekolah: kolom Surat menampilkan status dokumennya, dan aksi
+ * Susun surat, Pratinjau, Ubah isian, dan Cetak surat pada baris
+ * mengikuti status itu (AksiSuratTindakLanjut). Nomor surat adalah isian
+ * dokumen (bawaannya diambil dari nomor_surat baris), bukan perubahan atas
+ * kolom itu. Halaman guru tidak memakai izin Shield.
  */
 class TindakLanjut extends Page implements HasTable
 {
@@ -110,6 +107,10 @@ class TindakLanjut extends Page implements HasTable
                     ->label('Tercapai')
                     ->date('d M Y')
                     ->visibleFrom('md'),
+                TextColumn::make('status_surat')
+                    ->label('Surat')
+                    ->state(fn (TindakLanjutPoin $record): string => AksiSuratTindakLanjut::statusSurat($record))
+                    ->description(fn (TindakLanjutPoin $record): ?string => AksiSuratTindakLanjut::keteranganStatus($record)),
                 TextColumn::make('status_label')
                     ->label('Status')
                     ->badge()
@@ -146,65 +147,7 @@ class TindakLanjut extends Page implements HasTable
             ->emptyStateHeading('Tidak ada tindak lanjut')
             ->emptyStateDescription('Tindak lanjut muncul otomatis saat total poin pelanggaran seorang siswa mencapai tahap tata tertib.')
             ->recordActions([
-                Action::make('cetakSurat')
-                    ->label('Cetak surat')
-                    ->icon(Heroicon::OutlinedPrinter)
-                    ->color('gray')
-                    ->visible(fn (TindakLanjutPoin $record): bool => $record->status !== StatusTindakLanjut::Gugur)
-                    ->modalHeading(fn (TindakLanjutPoin $record): string => "Cetak surat {$record->tahap->label()}")
-                    ->modalDescription('Nomor surat hanya dipakai untuk surat ini dan tidak disimpan.')
-                    ->modalSubmitActionLabel('Unduh PDF')
-                    ->fillForm(fn (TindakLanjutPoin $record): array => ['nomor_surat' => $record->nomor_surat])
-                    ->schema([
-                        TextInput::make('nomor_surat')
-                            ->label('Nomor surat')
-                            ->required()
-                            ->maxLength(SuratTindakLanjut::BATAS_NOMOR_SURAT),
-                        DatePicker::make('tanggal')
-                            ->label('Tanggal pertemuan')
-                            ->helperText('Hari dihitung otomatis dari tanggal.')
-                            ->visible(fn (TindakLanjutPoin $record): bool => self::suratMemanggilOrangTua($record))
-                            ->required(),
-                        TextInput::make('pukul')
-                            ->label('Pukul')
-                            ->placeholder('08.00 WITA')
-                            ->visible(fn (TindakLanjutPoin $record): bool => self::suratMemanggilOrangTua($record))
-                            ->required()
-                            ->maxLength(SuratTindakLanjut::BATAS_PUKUL),
-                        TextInput::make('tempat')
-                            ->label('Tempat')
-                            ->visible(fn (TindakLanjutPoin $record): bool => self::suratMemanggilOrangTua($record))
-                            ->required()
-                            ->maxLength(SuratTindakLanjut::BATAS_TEMPAT),
-                    ])
-                    ->action(function (TindakLanjutPoin $record, array $data, Action $action): ?StreamedResponse {
-                        try {
-                            $surat = app(SuratTindakLanjut::class)->buat(self::pelaku(), (int) $record->getKey(), $data);
-                        } catch (AuthorizationException $exception) {
-                            Notification::make()->danger()->title($exception->getMessage())->send();
-
-                            return null;
-                        } catch (ValidationException $exception) {
-                            $galatIsian = array_intersect_key($exception->errors(), array_flip(['nomor_surat', 'tanggal', 'pukul', 'tempat']));
-
-                            if ($galatIsian !== []) {
-                                throw GalatValidasi::prefix(ValidationException::withMessages($galatIsian), 'mountedActions.'.($action->getNestingIndex() ?? 0).'.data');
-                            }
-
-                            Notification::make()->danger()->title((string) collect($exception->errors())->flatten()->first())->send();
-
-                            return null;
-                        } catch (Throwable $exception) {
-                            report($exception);
-                            Notification::make()->danger()->title('Surat belum bisa dicetak karena PDF gagal dibuat. Coba lagi; kalau tetap gagal, hubungi admin.')->send();
-
-                            return null;
-                        }
-
-                        return response()->streamDownload(function () use ($surat): void {
-                            echo $surat['isi'];
-                        }, $surat['nama_file'], ['Content-Type' => 'application/pdf']);
-                    }),
+                ...AksiSuratTindakLanjut::aksi(),
                 Action::make('selesaikan')
                     ->label('Selesaikan')
                     ->icon(Heroicon::OutlinedCheckCircle)
@@ -240,15 +183,6 @@ class TindakLanjut extends Page implements HasTable
                         Notification::make()->success()->title('Tindak lanjut diselesaikan')->send();
                     }),
             ]);
-    }
-
-    /**
-     * Apakah surat untuk tahap baris ini memanggil orang tua/wali, jadi
-     * butuh tanggal, pukul, dan tempat pertemuan.
-     */
-    private static function suratMemanggilOrangTua(TindakLanjutPoin $record): bool
-    {
-        return in_array($record->tahap->value, SuratTindakLanjut::TAHAP_PANGGILAN, true);
     }
 
     private static function pengguna(): ?User

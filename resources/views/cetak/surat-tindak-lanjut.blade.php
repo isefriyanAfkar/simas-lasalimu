@@ -15,7 +15,13 @@
     tempat; null kecuali tahap panggilan), $kop (logo_kiri, logo_kanan,
     baris, nama_sekolah, keterangan; logo sudah berupa data URI atau null),
     $penandatangan (tempat, tanggal, bk: nama dan nip, kepala: jabatan,
-    nama, dan nip).
+    nama, dan nip), $draf (pratinjau bertanda "DRAF — belum disetujui"), dan
+    $qr (data URI gambar QR; hanya untuk surat yang sudah disetujui, null
+    untuk pratinjau).
+
+    Kotak QR (16 x 16 mm, ukurannya tetap) ada di bawah tanda tangan kepala
+    sekolah dan hanya berisi gambar bila $qr terisi. Atribut data-penanda
+    dibaca test.
 
     Surat tidak memuat kode, uraian, atau keterangan pelanggaran, dan tidak
     memuat hasil atau catatan BK: data itu memang tidak dikirim ke sini.
@@ -53,6 +59,9 @@
     table.tanda-tangan td { width: 50%; text-align: center; vertical-align: top; padding: 0; }
     .ruang-tanda-tangan { height: 20mm; }
     .nama-penandatangan { font-weight: bold; text-decoration: underline; }
+    .kotak-qr { width: 16mm; height: 16mm; border: 0.5pt solid #000; margin: 2mm auto 0; }
+    .kotak-qr img { display: block; width: 15mm; height: 15mm; margin: 0.5mm auto; }
+    .draf { text-align: center; font-size: 10pt; font-weight: bold; color: #b00000; border: 1pt solid #b00000; margin: 0 0 4mm; padding: 1mm 0; }
 </style>
 </head>
 <body>
@@ -71,6 +80,10 @@
         <td class="logo">@if ($kop['logo_kanan'] !== null)<img src="{{ $kop['logo_kanan'] }}" alt="">@endif</td>
     </tr>
 </table>
+
+@if ($draf)
+    <p class="draf" data-penanda="draf">DRAF — belum disetujui</p>
+@endif
 
 <p class="judul">{{ $judul }}</p>
 <p class="nomor">Nomor: {{ $nomorSurat }}</p>
@@ -151,6 +164,7 @@
             @if ($penandatangan['kepala']['nip'] !== null)
                 <div>NIP {{ $penandatangan['kepala']['nip'] }}</div>
             @endif
+            <div class="kotak-qr" data-penanda="kotak-qr">@if ($qr !== null)<img src="{{ $qr }}" alt="" data-penanda="qr">@endif</div>
         </td>
         <td>
             <div>{{ $penandatangan['tempat'] }}, {{ $penandatangan['tanggal'] }}</div>

@@ -2,7 +2,12 @@
 
 namespace Tests\Feature\Filament\Guru;
 
+use App\Domains\Foundation\Enums\StatusDokumen;
+use App\Domains\Foundation\Enums\StatusPersetujuan;
+use App\Domains\Foundation\Models\DokumenResmi;
+use App\Domains\Foundation\Models\PersetujuanDokumen;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\DokumenResmiService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
@@ -30,6 +35,8 @@ class TindakLanjutPageTest extends TestCase
 
     private User $bk;
 
+    private User $kepala;
+
     private CatatanPoin $pemicu;
 
     private TindakLanjutPoin $tugas;
@@ -54,10 +61,12 @@ class TindakLanjutPageTest extends TestCase
     {
         $pengaturan = app(PengaturanSekolah::class);
         $pengaturan->nama_sekolah = 'SMA Negeri 1 Lasalimu';
-        $pengaturan->kepala_sekolah_ptk_id = $this->akunGuru()->ptk->id;
+        $this->kepala = $this->akunGuru();
+        $pengaturan->kepala_sekolah_ptk_id = $this->kepala->ptk->id;
         $pengaturan->tempat_tanda_tangan = 'Lasalimu';
         $pengaturan->save();
         app()->forgetInstance(PengaturanSekolah::class);
+        app()->forgetInstance(DokumenResmiService::class);
         app()->forgetInstance(PetugasKesiswaan::class);
         app()->forgetInstance(PoinSiswa::class);
     }
@@ -189,70 +198,178 @@ class TindakLanjutPageTest extends TestCase
         $this->halaman()->filterTable('status', 'selesai')->assertActionHidden(TestAction::make('selesaikan')->table($selesai));
     }
 
-    public function test_the_print_button_shows_for_waiting_and_completed_rows_but_not_for_dropped_rows(): void
+    public function test_the_compose_button_shows_for_waiting_and_completed_rows_but_not_for_dropped_rows(): void
     {
         $selesai = $this->tindakLanjutLain(StatusTindakLanjut::Selesai);
         $gugur = $this->tindakLanjutLain(StatusTindakLanjut::Gugur);
         $this->actingAs($this->bk);
 
         $this->halaman()
-            ->assertActionVisible(TestAction::make('cetakSurat')->table($this->tugas))
+            ->assertActionVisible(TestAction::make('susunSurat')->table($this->tugas))
+            ->assertActionHidden(TestAction::make('pratinjauSurat')->table($this->tugas))
+            ->assertActionHidden(TestAction::make('ubahIsianSurat')->table($this->tugas))
+            ->assertActionHidden(TestAction::make('cetakSurat')->table($this->tugas))
             ->filterTable('status', 'selesai')
-            ->assertActionVisible(TestAction::make('cetakSurat')->table($selesai))
+            ->assertActionVisible(TestAction::make('susunSurat')->table($selesai))
             ->filterTable('status', 'gugur')
-            ->assertActionHidden(TestAction::make('cetakSurat')->table($gugur));
+            ->assertActionHidden(TestAction::make('susunSurat')->table($gugur));
     }
 
-    public function test_the_print_dialog_asks_for_the_meeting_details_only_on_stages_50_70_and_80(): void
+    public function test_the_compose_dialog_asks_for_the_meeting_details_only_on_stages_50_70_and_80(): void
     {
         $tahap50 = $this->tindakLanjutLain(StatusTindakLanjut::Menunggu);
         $this->actingAs($this->bk);
 
         $this->halaman()
-            ->callAction(TestAction::make('cetakSurat')->table($tahap50), ['nomor_surat' => '421/SP/2026'])
-            ->assertHasFormErrors(['tanggal' => 'required', 'pukul' => 'required', 'tempat' => 'required'])
-            ->assertNoFileDownloaded();
+            ->callAction(TestAction::make('susunSurat')->table($tahap50), ['nomor_surat' => '421/SP/2026'])
+            ->assertHasFormErrors(['tanggal' => 'required', 'pukul' => 'required', 'tempat' => 'required']);
+        $this->assertNull(DokumenResmi::query()->first());
+
         $this->halaman()
-            ->callAction(TestAction::make('cetakSurat')->table($this->tugas), ['nomor_surat' => '421/SP/2026'])
-            ->assertHasNoFormErrors()
-            ->assertFileDownloaded("surat-tindak-lanjut-{$this->siswa->nis}-tahap-25.pdf");
+            ->callAction(TestAction::make('susunSurat')->table($this->tugas), ['nomor_surat' => '421/SP/2026'])
+            ->assertHasNoFormErrors();
+        $this->assertSame(StatusDokumen::Menunggu, DokumenResmi::query()->sole()->status);
     }
 
-    public function test_the_letter_number_is_required_and_prefilled_from_the_stored_number_of_a_completed_row(): void
+    public function test_the_letter_number_is_required_and_prefilled_from_the_stored_column(): void
     {
-        $selesai = $this->tindakLanjutLain(StatusTindakLanjut::Selesai);
-        $selesai->update(['nomor_surat' => 'NS-TERSIMPAN']);
         $this->actingAs($this->bk);
 
         $this->halaman()
-            ->callAction(TestAction::make('cetakSurat')->table($this->tugas), ['nomor_surat' => ''])
+            ->callAction(TestAction::make('susunSurat')->table($this->tugas), ['nomor_surat' => ''])
             ->assertHasFormErrors(['nomor_surat' => 'required']);
         $this->halaman()
-            ->mountAction(TestAction::make('cetakSurat')->table($this->tugas))
+            ->mountAction(TestAction::make('susunSurat')->table($this->tugas))
             ->assertActionDataSet(['nomor_surat' => null]);
+
+        $this->tugas->update(['nomor_surat' => 'NS-TERSIMPAN']);
+
         $this->halaman()
-            ->filterTable('status', 'selesai')
-            ->mountAction(TestAction::make('cetakSurat')->table($selesai))
+            ->mountAction(TestAction::make('susunSurat')->table($this->tugas->fresh()))
             ->assertActionDataSet(['nomor_surat' => 'NS-TERSIMPAN']);
+        $this->assertNull(DokumenResmi::query()->first());
     }
 
-    public function test_printing_a_stage_50_letter_downloads_the_pdf_and_stores_nothing(): void
+    public function test_composing_creates_the_document_submits_it_and_leaves_the_stored_column_alone(): void
     {
         $tahap50 = $this->tindakLanjutLain(StatusTindakLanjut::Menunggu);
         $this->actingAs($this->bk);
-        $logSebelum = Activity::query()->count();
+        $logSebelum = Activity::query()->where('log_name', '!=', 'dokumen-resmi')->count();
 
         $this->halaman()
-            ->callAction(TestAction::make('cetakSurat')->table($tahap50), ['nomor_surat' => '421/SP/2026', 'tanggal' => '2026-11-30', 'pukul' => '08.00 WITA', 'tempat' => 'Ruang BK'])
+            ->callAction(TestAction::make('susunSurat')->table($tahap50), ['nomor_surat' => '421/SP/2026', 'tanggal' => '2026-11-30', 'pukul' => '08.00 WITA', 'tempat' => 'Ruang BK'])
             ->assertHasNoFormErrors()
-            ->assertFileDownloaded("surat-tindak-lanjut-{$tahap50->siswa->nis}-tahap-50.pdf");
+            ->assertNotified('Surat diajukan ke kepala sekolah untuk disetujui.')
+            ->assertNoFileDownloaded();
 
+        $dokumen = DokumenResmi::query()->sole();
+        $this->assertSame([StatusDokumen::Menunggu, 'surat-tindak-lanjut', $tahap50->id], [$dokumen->status, $dokumen->jenis, (int) $dokumen->sumber_id]);
+        $this->assertSame(['nomor_surat' => '421/SP/2026', 'tanggal' => '2026-11-30', 'pukul' => '08.00 WITA', 'tempat' => 'Ruang BK', 'bk_ptk_id' => $this->bk->ptk->id], $dokumen->isian);
         $this->assertNull($tahap50->fresh()->nomor_surat);
-        $this->assertSame($logSebelum, Activity::query()->count());
+        $this->assertSame($logSebelum, Activity::query()->where('log_name', '!=', 'dokumen-resmi')->count());
     }
 
-    public function test_a_missing_principal_is_shown_as_a_notification(): void
+    public function test_a_waiting_document_offers_preview_and_change_but_not_the_final_print(): void
     {
+        $this->actingAs($this->bk);
+        $this->halaman()->callAction(TestAction::make('susunSurat')->table($this->tugas), ['nomor_surat' => '421/SP/2026']);
+
+        $this->halaman()
+            ->assertActionHidden(TestAction::make('susunSurat')->table($this->tugas))
+            ->assertActionVisible(TestAction::make('pratinjauSurat')->table($this->tugas))
+            ->assertActionVisible(TestAction::make('ubahIsianSurat')->table($this->tugas))
+            ->assertActionHidden(TestAction::make('cetakSurat')->table($this->tugas))
+            ->assertTableColumnStateSet('status_surat', 'Menunggu persetujuan', $this->tugas)
+            ->callAction(TestAction::make('pratinjauSurat')->table($this->tugas))
+            ->assertFileDownloaded("surat-tindak-lanjut-{$this->siswa->nis}-tahap-25-draf.pdf");
+    }
+
+    public function test_changing_the_fields_of_a_waiting_document_keeps_it_waiting(): void
+    {
+        $this->actingAs($this->bk);
+        $this->halaman()->callAction(TestAction::make('susunSurat')->table($this->tugas), ['nomor_surat' => '421/SP/2026']);
+
+        $this->halaman()
+            ->mountAction(TestAction::make('ubahIsianSurat')->table($this->tugas))
+            ->assertActionDataSet(['nomor_surat' => '421/SP/2026']);
+        $this->halaman()
+            ->callAction(TestAction::make('ubahIsianSurat')->table($this->tugas), ['nomor_surat' => '422/SP/2026'])
+            ->assertHasNoFormErrors();
+
+        $dokumen = DokumenResmi::query()->sole();
+        $this->assertSame(StatusDokumen::Menunggu, $dokumen->status);
+        $this->assertSame('422/SP/2026', $dokumen->isian['nomor_surat']);
+    }
+
+    public function test_an_approved_document_prints_the_final_letter_and_changing_it_warns_that_approval_lapses(): void
+    {
+        $this->actingAs($this->bk);
+        $this->halaman()->callAction(TestAction::make('susunSurat')->table($this->tugas), ['nomor_surat' => '421/SP/2026']);
+        $persetujuan = $this->setujui(DokumenResmi::query()->sole());
+
+        $this->halaman()
+            ->assertActionVisible(TestAction::make('cetakSurat')->table($this->tugas))
+            ->assertActionHidden(TestAction::make('pratinjauSurat')->table($this->tugas))
+            ->assertActionHidden(TestAction::make('susunSurat')->table($this->tugas))
+            ->assertActionVisible(TestAction::make('ubahIsianSurat')->table($this->tugas))
+            ->assertTableColumnStateSet('status_surat', 'Disetujui', $this->tugas)
+            ->callAction(TestAction::make('cetakSurat')->table($this->tugas))
+            ->assertFileDownloaded("surat-tindak-lanjut-{$this->siswa->nis}-tahap-25.pdf");
+
+        $dialog = $this->halaman()->mountAction(TestAction::make('ubahIsianSurat')->table($this->tugas));
+        $this->assertStringContainsString('Persetujuan kepala sekolah akan gugur', (string) $dialog->instance()->getMountedAction()?->getModalDescription());
+        $this->halaman()
+            ->callAction(TestAction::make('ubahIsianSurat')->table($this->tugas), ['nomor_surat' => '423/SP/2026'])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(StatusDokumen::Menunggu, DokumenResmi::query()->sole()->status);
+        $this->assertSame(StatusPersetujuan::Gugur, $persetujuan->fresh()->status);
+        $this->halaman()
+            ->assertActionHidden(TestAction::make('cetakSurat')->table($this->tugas))
+            ->assertActionVisible(TestAction::make('pratinjauSurat')->table($this->tugas));
+    }
+
+    public function test_a_rejected_document_shows_its_status_and_allows_composing_a_new_one(): void
+    {
+        $this->actingAs($this->bk);
+        $this->halaman()->callAction(TestAction::make('susunSurat')->table($this->tugas), ['nomor_surat' => '421/SP/2026']);
+        app(DokumenResmiService::class)->tolak($this->kepala, DokumenResmi::query()->sole(), 'Nomor salah');
+
+        $this->halaman()
+            ->assertTableColumnStateSet('status_surat', 'Ditolak kepala sekolah', $this->tugas)
+            ->assertTableColumnHasDescription('status_surat', 'Catatan: Nomor salah', $this->tugas)
+            ->assertActionVisible(TestAction::make('susunSurat')->table($this->tugas))
+            ->assertActionHidden(TestAction::make('ubahIsianSurat')->table($this->tugas))
+            ->callAction(TestAction::make('susunSurat')->table($this->tugas), ['nomor_surat' => '421/SP/2026-B'])
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(2, DokumenResmi::query()->count());
+        $this->assertSame(StatusDokumen::Menunggu, DokumenResmi::query()->latest('id')->first()->status);
+    }
+
+    public function test_a_row_without_a_document_shows_not_composed_yet(): void
+    {
+        $this->actingAs($this->bk);
+
+        $this->halaman()->assertTableColumnStateSet('status_surat', 'Belum disusun', $this->tugas);
+    }
+
+    public function test_a_past_meeting_date_is_refused_on_its_field(): void
+    {
+        $tahap50 = $this->tindakLanjutLain(StatusTindakLanjut::Menunggu);
+        $this->actingAs($this->bk);
+
+        $this->halaman()
+            ->callAction(TestAction::make('susunSurat')->table($tahap50), ['nomor_surat' => '1', 'tanggal' => '2026-11-25', 'pukul' => '08.00', 'tempat' => 'Ruang BK'])
+            ->assertHasFormErrors(['tanggal']);
+        $this->assertNull(DokumenResmi::query()->first());
+    }
+
+    public function test_a_missing_principal_is_shown_as_a_notification_on_preview(): void
+    {
+        $this->actingAs($this->bk);
+        $this->halaman()->callAction(TestAction::make('susunSurat')->table($this->tugas), ['nomor_surat' => '421/SP/2026']);
+
         $pengaturan = app(PengaturanSekolah::class);
         $pengaturan->kepala_sekolah_ptk_id = null;
         $pengaturan->save();
@@ -260,12 +377,19 @@ class TindakLanjutPageTest extends TestCase
         app()->forgetInstance(PetugasKesiswaan::class);
         app()->forgetInstance(PoinSiswa::class);
         app()->forgetInstance(SuratTindakLanjut::class);
-        $this->actingAs($this->bk);
+        app()->forgetInstance(DokumenResmiService::class);
 
         $this->halaman()
-            ->callAction(TestAction::make('cetakSurat')->table($this->tugas), ['nomor_surat' => '421/SP/2026'])
-            ->assertNotified('Kepala sekolah belum diatur. Pilih kepala sekolah di Pengaturan Sekolah.')
+            ->callAction(TestAction::make('pratinjauSurat')->table($this->tugas))
+            ->assertNotified('Kepala sekolah belum diatur di Pengaturan Sekolah, atau PTK-nya tidak aktif.')
             ->assertNoFileDownloaded();
+    }
+
+    private function setujui(DokumenResmi $dokumen): PersetujuanDokumen
+    {
+        $service = app(DokumenResmiService::class);
+
+        return $service->setujui($this->kepala, $dokumen, $service->pratinjau($dokumen)->sidik);
     }
 
     /**

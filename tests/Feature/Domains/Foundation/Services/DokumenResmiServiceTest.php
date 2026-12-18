@@ -548,6 +548,23 @@ class DokumenResmiServiceTest extends TestCase
         $this->assertNull($this->service()->aktifUntuk('jenis-lain', 7));
     }
 
+    public function test_terakhir_untuk_mengembalikan_dokumen_terbaru_apa_pun_statusnya(): void
+    {
+        $this->assertNull($this->service()->terakhirUntuk('jenis-uji', 7));
+
+        $ditolak = $this->menunggu();
+        $this->service()->tolak($this->hafida->user, $ditolak, 'Perbaiki');
+
+        $this->assertSame($ditolak->id, $this->service()->terakhirUntuk('jenis-uji', 7)?->id);
+        $this->assertSame(StatusDokumen::Ditolak, $this->service()->terakhirUntuk('jenis-uji', 7)?->status);
+
+        $baru = $this->menunggu();
+
+        $this->assertSame($baru->id, $this->service()->terakhirUntuk('jenis-uji', 7)?->id);
+        $this->assertNull($this->service()->terakhirUntuk('jenis-uji', 8));
+        $this->assertNull($this->service()->terakhirUntuk('jenis-lain', 7));
+    }
+
     public function test_persetujuan_sah_hanya_ada_sesudah_disetujui(): void
     {
         $dokumen = $this->menunggu();

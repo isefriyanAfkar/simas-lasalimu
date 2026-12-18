@@ -330,6 +330,20 @@ class DokumenResmiService
     }
 
     /**
+     * Dokumen terbaru untuk jenis dan sumber itu apa pun statusnya
+     * (termasuk Ditolak dan Dicabut), atau null bila belum pernah disusun.
+     * Pembacaan untuk layar; tidak menulis.
+     */
+    public function terakhirUntuk(string $jenis, int $sumberId): ?DokumenResmi
+    {
+        return DokumenResmi::query()
+            ->where('jenis', $jenis)
+            ->where('sumber_id', $sumberId)
+            ->latest('id')
+            ->first();
+    }
+
+    /**
      * Persetujuan yang sedang sah milik dokumen itu, atau null bila belum
      * disetujui.
      */
