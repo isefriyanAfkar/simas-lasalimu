@@ -229,9 +229,10 @@ class PersetujuanDokumen extends Page implements HasTable
 
     /**
      * Memeriksa kata sandi bila konfirmasi 15 menit sudah habis saat aksi
-     * dikirim. Bila habis dan kolom sandi kosong (termasuk habis sesudah
-     * dialog dibuka tanpa kolom sandi), kata sandi diminta lagi tanpa
-     * dihitung percobaan gagal; kolom sandi tampil lagi di dialog.
+     * dikirim. Bila habis dan kolom sandi kosong (pertama kali maupun habis
+     * sesudah dialog dibuka tanpa kolom sandi), satu pesan netral
+     * (KonfirmasiKataSandi::PESAN_KOSONG) meminta kata sandi tanpa dihitung
+     * percobaan gagal; kolom sandi tampil lagi di dialog.
      *
      * @param  array<string, mixed>  $data
      *
@@ -248,7 +249,7 @@ class PersetujuanDokumen extends Page implements HasTable
         $kataSandi = (string) ($data['kata_sandi'] ?? '');
 
         if ($kataSandi === '') {
-            throw ValidationException::withMessages(['kata_sandi' => 'Konfirmasi kata sandi sudah kedaluwarsa. Masukkan kata sandi Anda.']);
+            throw ValidationException::withMessages(['kata_sandi' => KonfirmasiKataSandi::PESAN_KOSONG]);
         }
 
         $konfirmasi->konfirmasi($pelaku, $kataSandi);

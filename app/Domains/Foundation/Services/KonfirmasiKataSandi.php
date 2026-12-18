@@ -27,6 +27,12 @@ class KonfirmasiKataSandi
 
     public const int DETIK_JENDELA = 60;
 
+    /**
+     * Pesan tunggal untuk kata sandi yang kosong, apa pun keadaannya
+     * (pertama kali maupun sesudah 15 menit habis).
+     */
+    public const string PESAN_KOSONG = 'Masukkan kata sandi Anda untuk melanjutkan.';
+
     public function __construct(private WaktuSekolah $waktuSekolah) {}
 
     /**
@@ -52,7 +58,7 @@ class KonfirmasiKataSandi
     public function konfirmasi(User $pengguna, string $kataSandi): void
     {
         if ($kataSandi === '') {
-            throw ValidationException::withMessages(['kata_sandi' => 'Kata sandi wajib diisi.']);
+            throw ValidationException::withMessages(['kata_sandi' => self::PESAN_KOSONG]);
         }
 
         $kunci = 'konfirmasi-sandi:'.$pengguna->getKey();

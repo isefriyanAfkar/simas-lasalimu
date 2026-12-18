@@ -235,7 +235,7 @@ class PersetujuanDokumenPageTest extends TestCase
         $halaman->callMountedAction()
             ->assertHasFormErrors(['kata_sandi']);
 
-        $this->assertSame('Konfirmasi kata sandi sudah kedaluwarsa. Masukkan kata sandi Anda.', $halaman->errors()->first('mountedActions.0.data.kata_sandi'));
+        $this->assertSame('Masukkan kata sandi Anda untuk melanjutkan.', $halaman->errors()->first('mountedActions.0.data.kata_sandi'));
         $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status);
         $this->assertSame(0, RateLimiter::attempts($kunci));
 

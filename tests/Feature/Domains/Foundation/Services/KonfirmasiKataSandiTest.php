@@ -94,7 +94,7 @@ class KonfirmasiKataSandiTest extends TestCase
                 $this->service()->konfirmasi($this->kepsek, '');
                 $this->fail('Seharusnya ditolak.');
             } catch (ValidationException $galat) {
-                $this->assertSame('Kata sandi wajib diisi.', $galat->errors()['kata_sandi'][0]);
+                $this->assertSame('Masukkan kata sandi Anda untuk melanjutkan.', $galat->errors()['kata_sandi'][0]);
             }
         }
 
