@@ -100,7 +100,7 @@ class PembatasPercobaanMasuk
      *   jadi huruf besar atau penulisan tanpa singkatan tetap satu kunci;
      * - nilai yang bukan IP sah (mis. kosong) dipakai apa adanya.
      */
-    private function normalisasiIp(string $ip): string
+    public function normalisasiIp(string $ip): string
     {
         if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
             return $ip;

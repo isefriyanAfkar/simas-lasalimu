@@ -22,6 +22,7 @@ use App\Domains\Foundation\Services\CalonPembinaKesiswaan;
 use App\Domains\Foundation\Services\DaftarJenisDokumen;
 use App\Domains\Foundation\Services\KecocokanHariSekolah;
 use App\Domains\Foundation\Services\KesehatanServer;
+use App\Domains\Foundation\Services\PembatasPercobaanMasuk;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Services\UserService;
 use App\Domains\Kesiswaan\Events\SkorsingBerubah;
@@ -38,10 +39,13 @@ use App\Filament\Support\PesanPilihan;
 use App\Filament\Support\ResponsLogin;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\ParallelTesting;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Spatie\Activitylog\Models\Activity;
 
@@ -85,6 +89,18 @@ class AppServiceProvider extends ServiceProvider
         $this->catatPenjadwalBerjalan();
         $this->catatSaatMasuk();
         $this->daftarkanPoinOtomatis();
+        $this->daftarkanPembatasVerifikasi();
+    }
+
+    /**
+     * Pembatas halaman verifikasi publik dokumen resmi (throttle:verifikasi):
+     * 30 permintaan per menit per IP, IP dinormalisasi seperti pembatas
+     * percobaan masuk (IPv6 per blok /64, IPv4-mapped sama dengan IPv4).
+     */
+    private function daftarkanPembatasVerifikasi(): void
+    {
+        RateLimiter::for('verifikasi', fn (Request $request): Limit => Limit::perMinute(30)
+            ->by('verifikasi:'.app(PembatasPercobaanMasuk::class)->normalisasiIp((string) $request->ip())));
     }
 
     /**

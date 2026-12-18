@@ -4,8 +4,13 @@ use App\Http\Controllers\DokumenPdfController;
 use App\Http\Controllers\FotoJurnalController;
 use App\Http\Controllers\FotoPenggunaController;
 use App\Http\Controllers\FotoPresensiController;
+use App\Http\Controllers\VerifikasiDokumenController;
+use App\Http\Controllers\VerifikasiLaporanLamaController;
 use Filament\Facades\Filament;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 Route::get('/', fn () => redirect(Filament::getPanel('admin')->getLoginUrl()));
 
@@ -16,6 +21,14 @@ Route::get('/presensi/foto/{user}', FotoPresensiController::class)
 Route::get('/jurnal/foto/{pertemuanKelas}', FotoJurnalController::class)
     ->middleware(['auth', 'signed'])
     ->name('jurnal.foto');
+
+Route::get('/verifikasi/laporan/{uuid}', VerifikasiLaporanLamaController::class)
+    ->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class])
+    ->name('verifikasi.laporan-lama');
+
+Route::get('/verifikasi/{kode}', VerifikasiDokumenController::class)
+    ->middleware('throttle:verifikasi')
+    ->name('verifikasi');
 
 Route::get('/dokumen/{dokumenResmi}/pdf', DokumenPdfController::class)
     ->middleware('auth')

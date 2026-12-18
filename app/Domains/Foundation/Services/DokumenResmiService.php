@@ -5,6 +5,7 @@ namespace App\Domains\Foundation\Services;
 use App\Domains\Foundation\Enums\AksiDokumen;
 use App\Domains\Foundation\Enums\StatusDokumen;
 use App\Domains\Foundation\Enums\StatusPersetujuan;
+use App\Domains\Foundation\Enums\StatusVerifikasi;
 use App\Domains\Foundation\Models\DokumenResmi;
 use App\Domains\Foundation\Models\PersetujuanDokumen;
 use App\Domains\Foundation\Models\User;
@@ -400,6 +401,44 @@ class DokumenResmiService
             ->where('sumber_id', $sumberId)
             ->latest('id')
             ->first();
+    }
+
+    /**
+     * Jawaban untuk halaman verifikasi publik atas $kode (isi QR): Sah
+     * untuk persetujuan yang sedang sah; Dicabut untuk persetujuan yang
+     * dicabut kepala sekolah atau gugur karena dokumen diganti versi yang
+     * lebih baru; Tidak ditemukan untuk kode yang bentuknya salah, tidak
+     * ada, atau yang salinannya tidak lolos pemeriksaan sidik. Hanya kolom
+     * aman jenis dokumen (kolomPublik) yang dibawa; alasan pencabutan
+     * tidak. Membaca saja, tanpa log.
+     */
+    public function verifikasi(string $kode): HasilVerifikasi
+    {
+        $tidakDitemukan = new HasilVerifikasi(StatusVerifikasi::TidakDitemukan, 'Kode verifikasi tidak ditemukan. Periksa kembali kode atau pindai ulang QR pada dokumen.', [], null);
+        $kode = strtolower(trim($kode));
+
+        if (preg_match('/^[a-z2-7]{'.KodeVerifikasi::PANJANG.'}$/D', $kode) !== 1) {
+            return $tidakDitemukan;
+        }
+
+        $persetujuan = PersetujuanDokumen::query()->with('dokumen')->where('kode_verifikasi', $kode)->first();
+        $dokumen = $persetujuan?->dokumen;
+
+        if ($persetujuan === null || $dokumen === null || ! $this->daftarJenis->ada($dokumen->jenis)) {
+            return $tidakDitemukan;
+        }
+
+        try {
+            $kolom = $this->daftarJenis->ambil($dokumen->jenis)->kolomPublik($this->salinanTerverifikasi($persetujuan));
+        } catch (RuntimeException) {
+            return new HasilVerifikasi(StatusVerifikasi::TidakDitemukan, 'Dokumen ini tidak dapat diverifikasi. Hubungi sekolah.', [], null);
+        }
+
+        return match ($persetujuan->status) {
+            StatusPersetujuan::Sah => new HasilVerifikasi(StatusVerifikasi::Sah, null, $kolom, $dokumen),
+            StatusPersetujuan::Dicabut => new HasilVerifikasi(StatusVerifikasi::Dicabut, 'Dokumen ini telah dicabut oleh kepala sekolah.', $kolom, $dokumen),
+            StatusPersetujuan::Gugur => new HasilVerifikasi(StatusVerifikasi::Dicabut, 'Tidak berlaku — diganti versi yang lebih baru', $kolom, $dokumen),
+        };
     }
 
     /**
