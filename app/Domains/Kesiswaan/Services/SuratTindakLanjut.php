@@ -33,7 +33,7 @@ use InvalidArgumentException;
  *   pukul, dan tempat pertemuan, ditambah bk_ptk_id, yaitu PTK guru BK
  *   penyusun yang menandatangani (isianDari menambahkannya dari akun
  *   penyusun; harus guru BK). Nomor surat adalah isian dokumen, bukan
- *   kolom tindak_lanjut_poin.nomor_surat; kolom itu hanya dibaca untuk
+ *   kolom nomor_surat milik tindak lanjut; kolom itu hanya dibaca untuk
  *   mengisi nomor secara otomatis di formulir (isianAwal) dan tidak pernah
  *   diubah di sini. Nama hari diturunkan dari tanggal. Tanggal baris
  *   menunggu tidak boleh sebelum hari ini; untuk baris selesai tidak boleh
@@ -85,7 +85,7 @@ class SuratTindakLanjut
 
     /**
      * Isian awal formulir menyusun surat: nomor surat diisi dari kolom
-     * tindak_lanjut_poin.nomor_surat bila sudah terisi, selain itu kosong.
+     * nomor_surat milik tindak lanjut bila sudah terisi, selain itu kosong.
      *
      * @return array{nomor_surat: ?string}
      */

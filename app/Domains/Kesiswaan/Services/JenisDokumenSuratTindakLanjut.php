@@ -8,7 +8,7 @@ use Carbon\CarbonImmutable;
 
 /**
  * Jenis dokumen resmi "surat tindak lanjut" ('surat-tindak-lanjut'): satu
- * dokumen per baris tindak lanjut, sumber_id = tindak_lanjut_poin.id.
+ * dokumen per baris tindak lanjut, sumber_id = id baris TindakLanjutPoin.
  * Didaftarkan di DaftarJenisDokumen lewat AppServiceProvider. Isi dan
  * gambar suratnya ada di SuratTindakLanjut; kelas ini hanya memegang
  * kontrak jenis.
