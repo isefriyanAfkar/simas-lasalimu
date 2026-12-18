@@ -33,7 +33,9 @@ use Livewire\Attributes\Url;
  *
  * Siswa terpilih dibaca dari properti siswaId (juga dari query string
  * ?siswa=). Properti itu bisa dimanipulasi, jadi setiap render menilai ulang
- * PoinSiswa::bolehMelihat dan menolak dengan 403; id yang tidak ada juga 403.
+ * PoinSiswa::bolehMembukaProfilSiswa (cakupan hanya menurut peran kesiswaan;
+ * peran super admin dan operator tidak menambah hak) dan menolak dengan
+ * 403; id yang tidak ada juga 403.
  * Halaman guru tidak memakai izin Shield.
  */
 class ProfilPoinSiswa extends Page implements HasTable
@@ -167,7 +169,7 @@ class ProfilPoinSiswa extends Page implements HasTable
 
         $siswa = is_numeric($this->siswaId) ? Siswa::query()->with('user')->find((int) $this->siswaId) : null;
 
-        abort_unless($siswa !== null && app(PoinSiswa::class)->bolehMelihat(self::pelaku(), $siswa), 403);
+        abort_unless($siswa !== null && app(PoinSiswa::class)->bolehMembukaProfilSiswa(self::pelaku(), $siswa), 403);
 
         return $siswa;
     }

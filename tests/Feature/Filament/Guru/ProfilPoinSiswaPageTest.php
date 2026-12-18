@@ -4,6 +4,7 @@ namespace Tests\Feature\Filament\Guru;
 
 use App\Domains\Academic\Models\PenempatanRombel;
 use App\Domains\Academic\Models\Rombel;
+use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
@@ -16,6 +17,7 @@ use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -289,6 +291,51 @@ class ProfilPoinSiswaPageTest extends TestCase
 
         $this->actingAs($wali)->get('/guru/profil-poin-siswa?siswa='.$this->siswaLain->id)->assertForbidden();
         $this->actingAs($wali)->get('/guru/profil-poin-siswa?siswa='.$this->siswa->id)->assertOk()->assertSee('Terlambat apel');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function perananPanelYangBukanPeranKesiswaan(): array
+    {
+        return ['operator' => [Peran::Operator->value], 'super admin' => [Peran::SuperAdmin->value]];
+    }
+
+    #[DataProvider('perananPanelYangBukanPeranKesiswaan')]
+    public function test_a_panel_role_that_is_also_a_homeroom_teacher_sees_only_the_own_rombel(string $peran): void
+    {
+        $akun = $this->akunWaliKelas($this->rombel);
+        $akun->assignRole($peran);
+        $this->actingAs($akun);
+
+        $this->halaman()
+            ->assertCanSeeTableRecords([$this->siswa])
+            ->assertCanNotSeeTableRecords([$this->siswaLain])
+            ->searchTable($this->siswaLain->nis)
+            ->assertCanNotSeeTableRecords([$this->siswaLain]);
+        $this->halaman()->set('siswaId', $this->siswaLain->id)->assertForbidden();
+        $this->actingAs($akun)->get('/guru/profil-poin-siswa?siswa='.$this->siswaLain->id)->assertForbidden();
+        $this->actingAs($akun)->get('/guru/profil-poin-siswa?siswa='.$this->siswa->id)->assertOk()->assertSee('Terlambat apel')->assertDontSee('Rincian rahasia');
+    }
+
+    public function test_an_operator_who_is_also_the_pembina_sees_every_student_without_secret_rows(): void
+    {
+        $akun = $this->akunPembina();
+        $akun->assignRole(Peran::Operator->value);
+        $this->actingAs($akun);
+
+        $this->halaman()->assertCanSeeTableRecords([$this->siswa, $this->siswaLain]);
+        $this->halaman($this->siswa)->assertSee('Terlambat apel')->assertDontSee('Rincian rahasia');
+    }
+
+    public function test_an_operator_who_is_also_bk_sees_every_student_with_secret_rows(): void
+    {
+        $akun = $this->akunGuruBk();
+        $akun->assignRole(Peran::Operator->value);
+        $this->actingAs($akun);
+
+        $this->halaman()->assertCanSeeTableRecords([$this->siswa, $this->siswaLain]);
+        $this->halaman($this->siswa)->assertSee('Rincian rahasia');
     }
 
     public function test_a_nonexistent_student_in_the_query_string_is_forbidden_like_a_student_without_access(): void

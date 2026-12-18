@@ -291,16 +291,38 @@ class PoinSiswa
      * aturan hak yang sama seperti bolehMelihat untuk tahun ajaran aktif:
      * BK, kepala sekolah, super admin, operator, dan Pembina semua siswa;
      * wali kelas hanya siswa yang sekarang ada di rombel yang ia walikan;
-     * penonton lain tidak mendapat siapa pun (whereRaw 0 = 1).
+     * penonton lain tidak mendapat siapa pun (whereRaw 0 = 1). Dipakai
+     * pilihan siswa di layar pencatatan; Profil Poin Siswa memakai
+     * batasiSiswaProfil.
      *
      * @param  Builder<Siswa>  $query
      * @return Builder<Siswa>
      */
     public function batasiSiswa(User $penonton, Builder $query): Builder
     {
+        if ($penonton->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value])) {
+            return $query;
+        }
+
+        return $this->batasiSiswaProfil($penonton, $query);
+    }
+
+    /**
+     * Cakupan siswa di Profil Poin Siswa (daftar dan profil), hanya menurut
+     * peran kesiswaan: BK, kepala sekolah, dan Pembina semua siswa; wali
+     * kelas hanya siswa yang sekarang ada di rombel yang ia walikan; yang
+     * lain tidak mendapat siapa pun (whereRaw 0 = 1). Peran super admin dan
+     * operator tidak menambah cakupan: akun yang juga wali kelas tetap hanya
+     * melihat rombelnya.
+     *
+     * @param  Builder<Siswa>  $query
+     * @return Builder<Siswa>
+     */
+    public function batasiSiswaProfil(User $penonton, Builder $query): Builder
+    {
         $ptk = $penonton->ptk;
 
-        if ($this->bolehMelihatRahasia($penonton) || $penonton->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value]) || ($ptk !== null && $this->petugasKesiswaan->adalahPembina($ptk))) {
+        if ($this->bolehMelihatRahasia($penonton) || ($ptk !== null && $this->petugasKesiswaan->adalahPembina($ptk))) {
             return $query;
         }
 
@@ -315,6 +337,17 @@ class PoinSiswa
                 $cakupan->orWhereIn('siswa.id', $this->rombelSiswa->diRombel(Siswa::query()->select('siswa.id'), (int) $rombel->getKey()));
             }
         });
+    }
+
+    /**
+     * Apakah penonton boleh membuka profil siswa itu di Profil Poin Siswa:
+     * BK, kepala sekolah, dan Pembina semua siswa, wali kelas hanya siswa di
+     * rombelnya tahun ajaran aktif (lihat batasiSiswaProfil). Peran super
+     * admin dan operator tidak menambah hak.
+     */
+    public function bolehMembukaProfilSiswa(User $penonton, Siswa $siswa): bool
+    {
+        return $this->batasiSiswaProfil($penonton, Siswa::query())->whereKey($siswa->getKey())->exists();
     }
 
     /**
@@ -333,7 +366,7 @@ class PoinSiswa
     public function queryDaftarSiswa(User $penonton): Builder
     {
         $tahunAjaranId = $this->tahunAjaranId(null);
-        $query = $this->batasiSiswa($penonton, Siswa::query());
+        $query = $this->batasiSiswaProfil($penonton, Siswa::query());
 
         if ($tahunAjaranId === null) {
             return $query->whereRaw('0 = 1');
@@ -384,15 +417,16 @@ class PoinSiswa
     }
 
     /**
-     * Apakah penonton hanya punya hak wali kelas: bukan BK, kepala sekolah,
-     * super admin, operator, maupun Pembina (aturan yang sama dengan
-     * batasiSiswa), tetapi mewalikan rombel di tahun ajaran aktif.
+     * Apakah cakupan penonton di Profil Poin Siswa hanya wali kelas: bukan BK,
+     * kepala sekolah, maupun Pembina (aturan batasiSiswaProfil; peran super
+     * admin dan operator tidak dihitung), tetapi mewalikan rombel di tahun
+     * ajaran aktif.
      */
     public function adalahHanyaWaliKelas(User $penonton): bool
     {
         $ptk = $penonton->ptk;
 
-        if ($ptk === null || $this->bolehMelihatRahasia($penonton) || $penonton->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value]) || $this->petugasKesiswaan->adalahPembina($ptk)) {
+        if ($ptk === null || $this->bolehMelihatRahasia($penonton) || $this->petugasKesiswaan->adalahPembina($ptk)) {
             return false;
         }
 
