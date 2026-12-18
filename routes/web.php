@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\DokumenPdfController;
 use App\Http\Controllers\FotoJurnalController;
 use App\Http\Controllers\FotoPenggunaController;
 use App\Http\Controllers\FotoPresensiController;
@@ -15,6 +16,10 @@ Route::get('/presensi/foto/{user}', FotoPresensiController::class)
 Route::get('/jurnal/foto/{pertemuanKelas}', FotoJurnalController::class)
     ->middleware(['auth', 'signed'])
     ->name('jurnal.foto');
+
+Route::get('/dokumen/{dokumenResmi}/pdf', DokumenPdfController::class)
+    ->middleware('auth')
+    ->name('dokumen.pdf');
 
 Route::get('/foto-pengguna/{user}', FotoPenggunaController::class)
     ->middleware('auth')

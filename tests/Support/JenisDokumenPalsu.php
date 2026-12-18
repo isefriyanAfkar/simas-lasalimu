@@ -10,7 +10,9 @@ use Illuminate\Validation\ValidationException;
  * Jenis dokumen untuk test mesin persetujuan (DokumenResmiService) tanpa
  * domain lain. $penyusunId menentukan akun yang boleh menyusun;
  * $dataSumber meniru data sumber yang bisa berubah sesudah dokumen
- * diajukan; $tolakIsi membuat isiSaatIni gagal.
+ * diajukan; $tolakIsi membuat isiSaatIni gagal. pdf() mengembalikan teks
+ * yang memuat penanda draf, QR, judul, nama sumber, dan penanda tangan,
+ * supaya test rute PDF bisa memeriksa apa yang dipakai.
  */
 class JenisDokumenPalsu implements JenisDokumen
 {
@@ -67,7 +69,7 @@ class JenisDokumenPalsu implements JenisDokumen
 
     public function pdf(array $salinanAtauPratinjau, ?string $qrPng, bool $draf): string
     {
-        return '%PDF-palsu';
+        return '%PDF-palsu|draf='.(int) $draf.'|qr='.($qrPng ?? 'tanpa').'|judul='.($salinanAtauPratinjau['isi']['judul'] ?? '').'|nama='.($salinanAtauPratinjau['isi']['nama'] ?? '').'|penanda='.($salinanAtauPratinjau['penanda_tangan']['nama'] ?? '');
     }
 
     public function kolomPublik(array $salinan): array

@@ -13,8 +13,10 @@ use App\Domains\Attendance\Services\KecocokanHariPelajaranGerbang;
 use App\Domains\Attendance\Services\PelepasanKartuPresensi;
 use App\Domains\Attendance\Services\PoinOtomatisAktif;
 use App\Domains\Attendance\Services\SkorsingPresensi;
+use App\Domains\Foundation\Models\DokumenResmi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Policies\ActivityPolicy;
+use App\Domains\Foundation\Policies\DokumenResmiPolicy;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
 use App\Domains\Foundation\Services\CalonPembinaKesiswaan;
 use App\Domains\Foundation\Services\DaftarJenisDokumen;
@@ -73,6 +75,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::policy(Activity::class, ActivityPolicy::class);
+        Gate::policy(DokumenResmi::class, DokumenResmiPolicy::class);
         $this->daftarkanGateRekapPresensiKelas();
         GalatKonkurensi::daftarkan();
         GalatTanpaField::daftarkan();
