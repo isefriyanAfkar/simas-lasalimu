@@ -443,7 +443,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   teks dan angka, tanpa logo) beserta sidik sha256; setiap persetujuan
   punya kode verifikasi acak sendiri. Cetak final selalu dari salinan,
   dan QR hanya tercetak sesudah disetujui; sebelumnya hanya pratinjau
-  bertanda "DRAF — belum disetujui". Mengubah isian dokumen yang sudah
+  bertanda "DRAF — belum disetujui". Setujui memakai sidik PDF terakhir
+  yang dibuka kepala sekolah (disimpan di sesi lewat DokumenResmiService),
+  bukan sidik saat dialog dibuka. Mengubah isian dokumen yang sudah
   disetujui menggugurkan persetujuannya dan mengembalikannya ke
   Menunggu; perubahan data sumber tidak. Riwayat kepala sekolah cukup
   dari log Pengaturan Sekolah dan salinan penanda tangan, tanpa tabel
