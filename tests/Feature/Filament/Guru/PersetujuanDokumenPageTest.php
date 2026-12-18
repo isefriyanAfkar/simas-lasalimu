@@ -136,6 +136,19 @@ class PersetujuanDokumenPageTest extends TestCase
             ->assertActionDisabled(TestAction::make('setujui')->table($dokumen));
     }
 
+    public function test_salinan_rusak_pada_dokumen_disetujui_tidak_membuat_halaman_galat_dan_menampilkan_pesan(): void
+    {
+        $dokumen = $this->menunggu(2);
+        $this->setujui($dokumen);
+        app(DokumenResmiService::class)->persetujuanSah($dokumen)->forceFill(['salinan' => '{"rusak":true}'])->save();
+
+        $this->halaman()
+            ->filterTable('status', StatusDokumen::Disetujui->value)
+            ->assertCanSeeTableRecords([$dokumen])
+            ->assertSeeText('Salinan dokumen ini tidak dapat diverifikasi. Hubungi admin.')
+            ->assertDontSeeText('Belum bisa disetujui');
+    }
+
     public function test_lihat_pdf_membuka_rute_pdf_di_tab_baru(): void
     {
         $dokumen = $this->menunggu(2);

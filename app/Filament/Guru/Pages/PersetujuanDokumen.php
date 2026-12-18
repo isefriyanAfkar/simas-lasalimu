@@ -292,7 +292,7 @@ class PersetujuanDokumen extends Page implements HasTable
         }
 
         if ($ringkasan->galat !== null) {
-            $baris[] = "Belum bisa disetujui: {$ringkasan->galat}";
+            $baris[] = $dokumen->status === StatusDokumen::Menunggu ? "Belum bisa disetujui: {$ringkasan->galat}" : $ringkasan->galat;
         }
 
         return $baris;

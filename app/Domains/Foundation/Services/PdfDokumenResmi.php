@@ -5,7 +5,6 @@ namespace App\Domains\Foundation\Services;
 use App\Domains\Foundation\Enums\StatusDokumen;
 use App\Domains\Foundation\Models\DokumenResmi;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 /**
  * PDF sebuah dokumen resmi untuk dibuka di layar (DokumenPdfController).
@@ -33,7 +32,7 @@ class PdfDokumenResmi
      * @return array{isi: string, nama_file: string, sidik: string|null}
      *
      * @throws ValidationException bila isi dokumen belum bisa disusun atau kepala sekolah belum diatur
-     * @throws RuntimeException bila salinan tersimpan tidak cocok dengan sidiknya atau persetujuan sah hilang
+     * @throws SalinanTidakSah bila salinan tersimpan tidak cocok dengan sidiknya atau persetujuan sah hilang
      */
     public function untuk(DokumenResmi $dokumen): array
     {
@@ -41,7 +40,7 @@ class PdfDokumenResmi
 
         if ($dokumen->status === StatusDokumen::Disetujui) {
             $persetujuan = $this->dokumenResmi->persetujuanSah($dokumen)
-                ?? throw new RuntimeException('Dokumen berstatus disetujui tetapi persetujuan yang sah tidak ditemukan. Hubungi admin.');
+                ?? throw new SalinanTidakSah('Dokumen berstatus disetujui tetapi persetujuan yang sah tidak ditemukan. Hubungi admin.');
             $salinan = $this->dokumenResmi->salinanTerverifikasi($persetujuan);
             $qr = $this->gambarQr->png($this->alamatVerifikasi->urlUntuk($persetujuan->kode_verifikasi));
 

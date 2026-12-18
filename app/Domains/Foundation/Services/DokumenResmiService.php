@@ -378,7 +378,15 @@ class DokumenResmiService
         if ($dokumen->status === StatusDokumen::Disetujui) {
             $persetujuan = $this->persetujuanSah($dokumen);
 
-            return new RingkasanDokumen($persetujuan === null ? [] : $penanganJenis->kolomPublik($this->salinanTerverifikasi($persetujuan)), null, null);
+            if ($persetujuan === null) {
+                return new RingkasanDokumen([], null, SalinanTidakSah::PESAN_LAYAR);
+            }
+
+            try {
+                return new RingkasanDokumen($penanganJenis->kolomPublik($this->salinanTerverifikasi($persetujuan)), null, null);
+            } catch (SalinanTidakSah) {
+                return new RingkasanDokumen([], null, SalinanTidakSah::PESAN_LAYAR);
+            }
         }
 
         try {
@@ -474,12 +482,12 @@ class DokumenResmiService
      *
      * @return array<string, mixed>
      *
-     * @throws RuntimeException bila salinan tidak cocok dengan sidiknya
+     * @throws SalinanTidakSah bila salinan tidak cocok dengan sidiknya
      */
     public function salinanTerverifikasi(PersetujuanDokumen $persetujuan): array
     {
         if (! hash_equals($persetujuan->sidik, $this->kanonik->sidik($persetujuan->salinan))) {
-            throw new RuntimeException('Salinan dokumen tidak cocok dengan sidiknya, sehingga tidak dapat dicetak. Hubungi admin.');
+            throw new SalinanTidakSah('Salinan dokumen tidak cocok dengan sidiknya, sehingga tidak dapat dicetak. Hubungi admin.');
         }
 
         /** @var array<string, mixed> */

@@ -8,6 +8,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Policies\DokumenResmiPolicy;
 use App\Domains\Foundation\Services\DokumenResmiService;
 use App\Domains\Foundation\Services\PdfDokumenResmi;
+use App\Domains\Foundation\Services\SalinanTidakSah;
 use App\Domains\Foundation\Services\SidikDibuka;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -38,6 +39,8 @@ class DokumenPdfController extends Controller
             $berkas = $pdf->untuk($dokumenResmi);
         } catch (ValidationException $exception) {
             abort(422, (string) collect($exception->errors())->flatten()->first());
+        } catch (SalinanTidakSah) {
+            abort(409, SalinanTidakSah::PESAN_LAYAR);
         }
 
         if ($berkas['sidik'] !== null && $dokumenResmi->status === StatusDokumen::Menunggu && $dokumenService->akunKepalaSekolah($pengguna)) {

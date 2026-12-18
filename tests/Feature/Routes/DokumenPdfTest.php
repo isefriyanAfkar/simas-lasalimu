@@ -193,6 +193,17 @@ class DokumenPdfTest extends TestCase
         $this->actingAs($this->penyusun)->get(route('dokumen.pdf', $dokumen))->assertStatus(422);
     }
 
+    public function test_salinan_rusak_pada_dokumen_disetujui_mendapat_409_dengan_pesan_indonesia(): void
+    {
+        $dokumen = $this->disetujui(5);
+        $this->service()->persetujuanSah($dokumen)->forceFill(['salinan' => '{"rusak":true}'])->save();
+
+        $this->actingAs($this->penyusun)
+            ->get(route('dokumen.pdf', $dokumen))
+            ->assertStatus(409)
+            ->assertSee('Salinan dokumen ini tidak dapat diverifikasi. Hubungi admin.');
+    }
+
     private function service(): DokumenResmiService
     {
         return app(DokumenResmiService::class);
