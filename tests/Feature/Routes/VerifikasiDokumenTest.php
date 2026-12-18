@@ -8,6 +8,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\AlamatVerifikasi;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
 use App\Domains\Foundation\Services\DokumenResmiService;
+use App\Domains\Foundation\Services\SidikDibuka;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Domains\Kesiswaan\Services\PetugasKesiswaan;
@@ -72,7 +73,9 @@ class VerifikasiDokumenTest extends TestCase
         $service = app(DokumenResmiService::class);
         $dokumen = $this->dokumen->refresh();
 
-        return $service->setujui($this->kepala, $dokumen, $service->pratinjau($dokumen)->sidik);
+        app(SidikDibuka::class)->catat($dokumen, $service->pratinjau($dokumen)->sidik);
+
+        return $service->setujui($this->kepala, $dokumen);
     }
 
     public function test_persetujuan_sah_menampilkan_status_dan_kolom_publik(): void

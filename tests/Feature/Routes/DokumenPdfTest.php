@@ -7,6 +7,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\DaftarJenisDokumen;
 use App\Domains\Foundation\Services\DokumenResmiService;
 use App\Domains\Foundation\Services\GambarQr;
+use App\Domains\Foundation\Services\SidikDibuka;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
@@ -47,7 +48,7 @@ class DokumenPdfTest extends TestCase
         $pengaturan->kepala_sekolah_ptk_id = $this->hafida->id;
         $pengaturan->save();
 
-        $this->jenis = new JenisDokumenPalsu($this->penyusun->id);
+        $this->jenis = new JenisDokumenPalsu($this->penyusun->id, penontonIds: [$this->hafida->user->id]);
         app(DaftarJenisDokumen::class)->daftarkan($this->jenis);
     }
 
@@ -130,6 +131,60 @@ class DokumenPdfTest extends TestCase
         $this->assertStringNotContainsString('Nama Baru', $isi);
     }
 
+    public function test_kepala_sekolah_membuka_pratinjau_menunggu_mencatat_sidik_pratinjau_itu_di_sesi(): void
+    {
+        $dokumen = $this->menunggu(2);
+
+        $this->actingAs($this->hafida->user)->get(route('dokumen.pdf', $dokumen))->assertOk();
+
+        $this->assertSame($this->service()->pratinjau($dokumen)->sidik, app(SidikDibuka::class)->ambil($dokumen));
+    }
+
+    public function test_sidik_yang_dicatat_mengikuti_isi_pratinjau_pada_permintaan_itu(): void
+    {
+        $dokumen = $this->menunggu(2);
+        $this->actingAs($this->hafida->user)->get(route('dokumen.pdf', $dokumen))->assertOk();
+        $sidikLama = app(SidikDibuka::class)->ambil($dokumen);
+
+        $this->service()->ubahIsian($this->penyusun, $dokumen->fresh(), ['judul' => 'Laporan B']);
+
+        $this->assertNotSame($this->service()->pratinjau($dokumen->fresh())->sidik, $sidikLama);
+        $this->actingAs($this->hafida->user)->get(route('dokumen.pdf', $dokumen))->assertOk();
+        $this->assertSame($this->service()->pratinjau($dokumen->fresh())->sidik, app(SidikDibuka::class)->ambil($dokumen));
+    }
+
+    public function test_pengguna_selain_kepala_sekolah_yang_membuka_pdf_tidak_mencatat_sidik(): void
+    {
+        $dokumen = $this->menunggu(2);
+
+        $this->actingAs($this->penyusun)->get(route('dokumen.pdf', $dokumen))->assertOk();
+
+        $this->assertNull(app(SidikDibuka::class)->ambil($dokumen));
+    }
+
+    public function test_kepala_sekolah_yang_sudah_diganti_tidak_mencatat_sidik(): void
+    {
+        $dokumen = $this->menunggu(2);
+        $baru = Ptk::factory()->for(User::factory()->state(['name' => 'Kepala Baru']))->create();
+        $pengaturan = app(PengaturanSekolah::class);
+        $pengaturan->kepala_sekolah_ptk_id = $baru->id;
+        $pengaturan->save();
+
+        $this->actingAs($this->hafida->user)->get(route('dokumen.pdf', $dokumen));
+
+        $this->assertNull(app(SidikDibuka::class)->ambil($dokumen));
+    }
+
+    public function test_membuka_pdf_dokumen_disetujui_tidak_mencatat_sidik_pratinjau(): void
+    {
+        $dokumen = $this->disetujui(5);
+        app(SidikDibuka::class)->lupakan($dokumen);
+
+        $this->actingAs($this->hafida->user)->get(route('dokumen.pdf', $dokumen))->assertOk();
+
+        $this->assertNull(app(SidikDibuka::class)->ambil($dokumen));
+    }
+
     public function test_dokumen_yang_belum_bisa_disusun_isinya_mendapat_422_dengan_pesan(): void
     {
         $dokumen = $this->menunggu(6);
@@ -156,7 +211,8 @@ class DokumenPdfTest extends TestCase
     private function disetujui(int $sumberId = 7): DokumenResmi
     {
         $dokumen = $this->menunggu($sumberId);
-        $this->service()->setujui($this->hafida->user, $dokumen, $this->service()->pratinjau($dokumen)->sidik);
+        app(SidikDibuka::class)->catat($dokumen, $this->service()->pratinjau($dokumen)->sidik);
+        $this->service()->setujui($this->hafida->user, $dokumen);
 
         return $dokumen->refresh();
     }

@@ -26,6 +26,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\DokumenResmiService;
 use App\Domains\Foundation\Services\GambarQr;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
+use App\Domains\Foundation\Services\SidikDibuka;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 use App\Filament\Pages\KelolaRosterPelajaran;
@@ -729,7 +730,8 @@ class RosterPelajaranPageTest extends TestCase
     private function setujui(DokumenResmi $dokumen): void
     {
         $service = app(DokumenResmiService::class);
-        $service->setujui($this->hafida->user, $dokumen, $service->pratinjau($dokumen)->sidik);
+        app(SidikDibuka::class)->catat($dokumen, $service->pratinjau($dokumen)->sidik);
+        $service->setujui($this->hafida->user, $dokumen);
     }
 
     private function penugasan(Rombel $rombel, int $jp = 2): PenugasanMengajar

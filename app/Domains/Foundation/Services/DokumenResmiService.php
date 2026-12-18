@@ -34,7 +34,7 @@ use RuntimeException;
  * sandi dijaga lapisan halaman, bukan Service ini.
  *
  * Persetujuan: pratinjau (isi saat ini ditambah penanda tangan yang sedang
- * menjabat) dihitung sidiknya; setujui menolak bila sidik yang dilihat
+ * menjabat) dihitung sidiknya; setujui menolak bila sidik yang dibuka
  * kepala sekolah berbeda. Salinan beku berbentuk JSON kanonik
  * (SalinanKanonik): versi_salinan, jenis, isi, penanda_tangan (nama, nip,
  * jabatan), dan disetujui_pada dari WaktuSekolah::sekarang (tidak bisa
@@ -69,6 +69,7 @@ class DokumenResmiService
         private KodeVerifikasi $kodeVerifikasi,
         private AlamatVerifikasi $alamatVerifikasi,
         private WaktuSekolah $waktuSekolah,
+        private SidikDibuka $sidikDibuka,
     ) {}
 
     /**
@@ -184,23 +185,33 @@ class DokumenResmiService
 
     /**
      * Menyetujui dokumen Menunggu atas nama kepala sekolah yang menjabat.
-     * $sidikDilihat adalah sidik pratinjau yang dibuka kepala sekolah.
+     * Yang disetujui hanya isi yang sidiknya dicatat SidikDibuka saat
+     * kepala sekolah membuka PDF-nya (rute dokumen.pdf); tanpa sidik itu,
+     * atau bila isi sudah berubah sejak dibuka, persetujuan ditolak. Sidik
+     * dibaca dari sesi, bukan dari layar, dan dibandingkan di bawah kunci
+     * baris dokumen. Sidik dilupakan sesudah persetujuan berhasil.
      *
      * @throws AuthorizationException
      * @throws ValidationException
      */
-    public function setujui(User $pelaku, DokumenResmi $dokumen, string $sidikDilihat): PersetujuanDokumen
+    public function setujui(User $pelaku, DokumenResmi $dokumen): PersetujuanDokumen
     {
-        return DB::transaction(function () use ($pelaku, $dokumen, $sidikDilihat): PersetujuanDokumen {
+        $persetujuan = DB::transaction(function () use ($pelaku, $dokumen): PersetujuanDokumen {
             $dokumen = $this->kunci($dokumen);
             $ptkId = $this->pastikanKepalaSekolah($pelaku);
             $this->pastikanStatus($dokumen, StatusDokumen::Menunggu, 'disetujui');
             $this->pastikanAlamatVerifikasiSiapDiProduksi();
 
+            $sidikDibuka = $this->sidikDibuka->ambil($dokumen);
+
+            if ($sidikDibuka === null) {
+                throw ValidationException::withMessages(['sidik' => 'Buka PDF dokumen ini dulu sebelum menyetujui.']);
+            }
+
             $pratinjau = $this->susunPratinjau($dokumen, $ptkId);
 
-            if (! hash_equals($pratinjau->sidik, $sidikDilihat)) {
-                throw ValidationException::withMessages(['sidik' => 'Isi dokumen berubah sejak Anda membukanya. Buka ulang dokumen.']);
+            if (! hash_equals($pratinjau->sidik, $sidikDibuka)) {
+                throw ValidationException::withMessages(['sidik' => 'Isi dokumen berubah sejak dibuka. Buka PDF-nya lagi.']);
             }
 
             if ($dokumen->persetujuan()->where('status', StatusPersetujuan::Sah->value)->lockForUpdate()->exists()) {
@@ -231,6 +242,10 @@ class DokumenResmiService
 
             return $persetujuan;
         });
+
+        $this->sidikDibuka->lupakan($dokumen);
+
+        return $persetujuan;
     }
 
     /**

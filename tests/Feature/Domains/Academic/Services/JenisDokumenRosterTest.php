@@ -26,6 +26,7 @@ use App\Domains\Foundation\Services\DokumenResmiService;
 use App\Domains\Foundation\Services\GambarQr;
 use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Services\SalinanKanonik;
+use App\Domains\Foundation\Services\SidikDibuka;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
@@ -380,7 +381,9 @@ class JenisDokumenRosterTest extends TestCase
     {
         $dokumen = $this->menunggu($kertas);
 
-        return $this->service()->setujui($this->hafida->user, $dokumen, $this->service()->pratinjau($dokumen)->sidik);
+        app(SidikDibuka::class)->catat($dokumen, $this->service()->pratinjau($dokumen)->sidik);
+
+        return $this->service()->setujui($this->hafida->user, $dokumen);
     }
 
     private function jenis(): JenisDokumenRoster

@@ -20,11 +20,13 @@ class JenisDokumenPalsu implements JenisDokumen
 
     /**
      * @param  array<string, string>  $dataSumber
+     * @param  list<int>  $penontonIds  akun lain (mis. kepala sekolah) yang boleh melihat
      */
     public function __construct(
         public ?int $penyusunId = null,
         public array $dataSumber = ['nama' => 'Budi'],
         public ?string $tolakIsi = null,
+        public array $penontonIds = [],
     ) {}
 
     public function kunci(): string
@@ -44,7 +46,7 @@ class JenisDokumenPalsu implements JenisDokumen
 
     public function bolehMelihat(User $pelaku, int $sumberId): bool
     {
-        return $this->bolehMenyusun($pelaku, $sumberId);
+        return $this->bolehMenyusun($pelaku, $sumberId) || in_array($pelaku->getKey(), $this->penontonIds, true);
     }
 
     public function validasiIsian(int $sumberId, array $isian): array

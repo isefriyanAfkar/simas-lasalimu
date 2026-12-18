@@ -13,7 +13,6 @@ use App\Filament\Support\GalatValidasi;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -43,10 +42,11 @@ use Illuminate\Validation\ValidationException;
  * Menunggu. Setiap kartu memuat jenis, ringkasan aman (kolom publik jenis,
  * tanpa data pribadi), tanggal diajukan, dan penyusun.
  *
- * Aksi: Lihat PDF (rute dokumen.pdf di tab baru), Setujui (mengirim sidik
- * pratinjau yang dilihat saat dialog dibuka; Service menolak bila isi sudah
- * berubah), Tolak (catatan wajib), dan Cabut (alasan wajib). Setujui dan
- * Cabut didahului konfirmasi kata sandi bila konfirmasi 15 menit terakhir
+ * Aksi: Lihat PDF (rute dokumen.pdf di tab baru; rute itu mencatat sidik
+ * pratinjau yang dibuka di sesi), Setujui (halaman tidak membawa sidik;
+ * Service menolak bila PDF belum dibuka atau isi berubah sejak dibuka),
+ * Tolak (catatan wajib), dan Cabut (alasan wajib). Setujui dan Cabut
+ * didahului konfirmasi kata sandi bila konfirmasi 15 menit terakhir
  * sudah habis (KonfirmasiKataSandi). Tanpa persetujuan massal. Aksi hanya
  * memanggil Service; penolakan pada kolom formulir tampil di kolom itu,
  * penolakan lain sebagai notifikasi. Halaman guru tidak memakai izin Shield.
@@ -163,12 +163,11 @@ class PersetujuanDokumen extends Page implements HasTable
                     ->modalSubmitActionLabel('Setujui')
                     ->disabled(fn (DokumenResmi $record): bool => $this->ringkasan($record)->sidik === null)
                     ->tooltip(fn (DokumenResmi $record): ?string => $this->ringkasan($record)->galat)
-                    ->fillForm(fn (DokumenResmi $record): array => ['sidik' => $this->ringkasan($record)->sidik])
                     ->schema(fn (): array => $this->skemaKonfirmasi())
                     ->action(function (DokumenResmi $record, array $data, Action $action): void {
                         $this->jalankan($action, 'Dokumen disetujui', function (User $pelaku) use ($record, $data): void {
                             $this->pastikanKataSandi($pelaku, $data);
-                            app(DokumenResmiService::class)->setujui($pelaku, $record, (string) ($data['sidik'] ?? ''));
+                            app(DokumenResmiService::class)->setujui($pelaku, $record);
                         });
                     }),
                 Action::make('tolak')
@@ -213,15 +212,13 @@ class PersetujuanDokumen extends Page implements HasTable
     }
 
     /**
-     * Isian kata sandi, hanya bila konfirmasi 15 menit terakhir sudah habis,
-     * dan sidik pratinjau yang dibawa dialog (dipakai Setujui).
+     * Isian kata sandi, hanya bila konfirmasi 15 menit terakhir sudah habis.
      *
-     * @return list<Hidden|TextInput>
+     * @return list<TextInput>
      */
     private function skemaKonfirmasi(): array
     {
         return [
-            Hidden::make('sidik'),
             TextInput::make('kata_sandi')
                 ->label('Kata sandi Anda')
                 ->password()

@@ -8,6 +8,7 @@ use App\Domains\Foundation\Models\DokumenResmi;
 use App\Domains\Foundation\Models\PersetujuanDokumen;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\DokumenResmiService;
+use App\Domains\Foundation\Services\SidikDibuka;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
@@ -389,7 +390,9 @@ class TindakLanjutPageTest extends TestCase
     {
         $service = app(DokumenResmiService::class);
 
-        return $service->setujui($this->kepala, $dokumen, $service->pratinjau($dokumen)->sidik);
+        app(SidikDibuka::class)->catat($dokumen, $service->pratinjau($dokumen)->sidik);
+
+        return $service->setujui($this->kepala, $dokumen);
     }
 
     /**

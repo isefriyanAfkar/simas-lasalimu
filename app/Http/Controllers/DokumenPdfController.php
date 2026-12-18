@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Domains\Foundation\Enums\StatusDokumen;
 use App\Domains\Foundation\Models\DokumenResmi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Policies\DokumenResmiPolicy;
+use App\Domains\Foundation\Services\DokumenResmiService;
 use App\Domains\Foundation\Services\PdfDokumenResmi;
+use App\Domains\Foundation\Services\SidikDibuka;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
@@ -17,11 +20,14 @@ use Symfony\Component\HttpFoundation\HeaderUtils;
  * ditentukan DokumenResmiPolicy::view (jenis dokumennya), dipanggil
  * langsung agar gate super admin Shield tidak melewatinya. Isi PDF dari
  * PdfDokumenResmi: pratinjau DRAF tanpa QR sebelum disetujui, salinan beku
- * dengan QR sesudahnya. Respons tidak boleh disimpan cache.
+ * dengan QR sesudahnya. Bila yang membuka kepala sekolah yang berhak
+ * menyetujui dan dokumennya Menunggu, sidik pratinjau yang baru digambar
+ * dicatat di sesi (SidikDibuka) sebagai satu-satunya sidik yang boleh
+ * disetujui. Respons tidak boleh disimpan cache.
  */
 class DokumenPdfController extends Controller
 {
-    public function __invoke(Request $request, DokumenResmi $dokumenResmi, DokumenResmiPolicy $policy, PdfDokumenResmi $pdf): Response
+    public function __invoke(Request $request, DokumenResmi $dokumenResmi, DokumenResmiPolicy $policy, PdfDokumenResmi $pdf, DokumenResmiService $dokumenService, SidikDibuka $sidikDibuka): Response
     {
         /** @var User $pengguna */
         $pengguna = $request->user();
@@ -32,6 +38,10 @@ class DokumenPdfController extends Controller
             $berkas = $pdf->untuk($dokumenResmi);
         } catch (ValidationException $exception) {
             abort(422, (string) collect($exception->errors())->flatten()->first());
+        }
+
+        if ($berkas['sidik'] !== null && $dokumenResmi->status === StatusDokumen::Menunggu && $dokumenService->akunKepalaSekolah($pengguna)) {
+            $sidikDibuka->catat($dokumenResmi, $berkas['sidik']);
         }
 
         return response($berkas['isi'], 200, [

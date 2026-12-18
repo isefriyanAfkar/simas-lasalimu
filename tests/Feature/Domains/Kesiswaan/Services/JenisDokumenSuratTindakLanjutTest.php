@@ -13,6 +13,7 @@ use App\Domains\Foundation\Services\CalonKepalaSekolah;
 use App\Domains\Foundation\Services\DaftarJenisDokumen;
 use App\Domains\Foundation\Services\DokumenResmiService;
 use App\Domains\Foundation\Services\GambarQr;
+use App\Domains\Foundation\Services\SidikDibuka;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\Kesiswaan\Enums\StatusTindakLanjut;
 use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
@@ -269,11 +270,11 @@ class JenisDokumenSuratTindakLanjutTest extends TestCase
     {
         $tahap50 = $this->tugasTahap(50, StatusTindakLanjut::Menunggu);
         $dokumen = $this->menunggu(self::PERTEMUAN, $tahap50);
-        $sidik = $this->dokumenService()->pratinjau($dokumen)->sidik;
+        app(SidikDibuka::class)->catat($dokumen, $this->dokumenService()->pratinjau($dokumen)->sidik);
 
         $this->travelTo('2026-12-01 09:00:00');
 
-        $this->assertDitolak('tanggal', 'Tanggal pertemuan tidak boleh sebelum hari ini.', fn () => $this->dokumenService()->setujui($this->kepala, $dokumen, $sidik));
+        $this->assertDitolak('tanggal', 'Tanggal pertemuan tidak boleh sebelum hari ini.', fn () => $this->dokumenService()->setujui($this->kepala, $dokumen));
         $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status);
         $this->assertNull($this->dokumenService()->persetujuanSah($dokumen));
     }
@@ -304,10 +305,10 @@ class JenisDokumenSuratTindakLanjutTest extends TestCase
     public function test_tindak_lanjut_yang_gugur_sebelum_disetujui_membuat_setujui_ditolak(): void
     {
         $dokumen = $this->menunggu();
-        $sidik = $this->dokumenService()->pratinjau($dokumen)->sidik;
+        app(SidikDibuka::class)->catat($dokumen, $this->dokumenService()->pratinjau($dokumen)->sidik);
         $this->tugas->update(['status' => StatusTindakLanjut::Gugur, 'alasan_gugur' => 'Total turun']);
 
-        $this->assertDitolak('tindak_lanjut', 'Tindak lanjut yang gugur tidak bisa disusun suratnya.', fn () => $this->dokumenService()->setujui($this->kepala, $dokumen, $sidik));
+        $this->assertDitolak('tindak_lanjut', 'Tindak lanjut yang gugur tidak bisa disusun suratnya.', fn () => $this->dokumenService()->setujui($this->kepala, $dokumen));
         $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status);
     }
 
@@ -409,7 +410,9 @@ class JenisDokumenSuratTindakLanjutTest extends TestCase
 
     private function setujui(DokumenResmi $dokumen): PersetujuanDokumen
     {
-        return $this->dokumenService()->setujui($this->kepala, $dokumen, $this->dokumenService()->pratinjau($dokumen)->sidik);
+        app(SidikDibuka::class)->catat($dokumen, $this->dokumenService()->pratinjau($dokumen)->sidik);
+
+        return $this->dokumenService()->setujui($this->kepala, $dokumen);
     }
 
     private function cetakFinal(DokumenResmi $dokumen): string

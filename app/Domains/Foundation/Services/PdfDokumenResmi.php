@@ -27,7 +27,10 @@ class PdfDokumenResmi
     ) {}
 
     /**
-     * @return array{isi: string, nama_file: string}
+     * sidik adalah sidik pratinjau yang digambar pada pemanggilan ini
+     * (null untuk salinan beku dokumen Disetujui).
+     *
+     * @return array{isi: string, nama_file: string, sidik: string|null}
      *
      * @throws ValidationException bila isi dokumen belum bisa disusun atau kepala sekolah belum diatur
      * @throws RuntimeException bila salinan tersimpan tidak cocok dengan sidiknya atau persetujuan sah hilang
@@ -42,11 +45,11 @@ class PdfDokumenResmi
             $salinan = $this->dokumenResmi->salinanTerverifikasi($persetujuan);
             $qr = $this->gambarQr->png($this->alamatVerifikasi->urlUntuk($persetujuan->kode_verifikasi));
 
-            return ['isi' => $jenis->pdf($salinan, $qr, false), 'nama_file' => $jenis->namaFile($salinan, false)];
+            return ['isi' => $jenis->pdf($salinan, $qr, false), 'nama_file' => $jenis->namaFile($salinan, false), 'sidik' => null];
         }
 
         $pratinjau = $this->dokumenResmi->pratinjau($dokumen);
 
-        return ['isi' => $jenis->pdf($pratinjau->salinan, null, true), 'nama_file' => $jenis->namaFile($pratinjau->salinan, true)];
+        return ['isi' => $jenis->pdf($pratinjau->salinan, null, true), 'nama_file' => $jenis->namaFile($pratinjau->salinan, true), 'sidik' => $pratinjau->sidik];
     }
 }

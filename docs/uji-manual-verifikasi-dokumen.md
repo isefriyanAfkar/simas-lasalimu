@@ -64,7 +64,9 @@ templat `resources/views/cetak/*`, `resources/views/verifikasi/*`,
    surat, penanda tangan; tanpa nama siswa), penyusun, dan tanggal
    diajukan. Tekan **Lihat PDF**: tab baru terbuka, PDF berstatus
    DRAF tanpa QR.
-6. Tekan **Setujui**. Bila belum konfirmasi dalam 15 menit terakhir
+6. Pastikan **Lihat PDF** pada langkah 5 sudah dibuka di sesi yang sama
+   (persetujuan hanya sah untuk isi PDF yang dibuka; lihat langkah 10).
+   Tekan **Setujui**. Bila belum konfirmasi dalam 15 menit terakhir
    diminta **Kata sandi Anda**; kata sandi salah ditolak ("Kata sandi
    salah."); lima kali salah dalam semenit: "Terlalu banyak percobaan…".
    Dengan kata sandi benar: notifikasi "Dokumen disetujui". Lencana
@@ -79,8 +81,29 @@ templat `resources/views/cetak/*`, `resources/views/verifikasi/*`,
    kepala sekolah (lencana 1). QR pada PDF lama kini berstatus Dicabut
    (lihat bagian E).
 9. Keadaan gagal: ajukan surat tahap 50/70/80 dengan tanggal pertemuan
-   yang kemudian lewat; kepala sekolah menekan **Setujui**: ditolak
-   dengan pesan bahwa tanggal pertemuan sudah lewat.
+   yang kemudian lewat; kepala sekolah membuka **Lihat PDF** (bila
+   tanggal sudah lewat, PDF pun ditolak dengan pesan itu; buka PDF
+   sebelum tanggal lewat), lalu setelah tanggal lewat menekan
+   **Setujui**: ditolak dengan pesan bahwa tanggal pertemuan sudah
+   lewat.
+10. Persetujuan terikat ke PDF yang dibuka (sidik dicatat server di
+    sesi kepala sekolah saat **Lihat PDF** dibuka):
+    1. Ajukan surat baru. Sebagai kepala sekolah, buka **Lihat PDF**,
+       lalu tekan **Setujui** (isi kata sandi bila diminta): berhasil,
+       notifikasi "Dokumen disetujui".
+    2. Ajukan surat lain. Sebagai kepala sekolah, TANPA membuka
+       **Lihat PDF**, tekan **Setujui**: ditolak dengan pesan "Buka PDF
+       dokumen ini dulu sebelum menyetujui." Dokumen tetap Menunggu.
+       Membuka PDF surat lain tidak membuka izin untuk surat ini.
+    3. Pada surat yang sama: kepala sekolah buka **Lihat PDF**; lalu
+       BK mengubah isian (**Ubah isian**, mis. nomor surat) tanpa
+       mengajukan ulang; lalu kepala sekolah menekan **Setujui**:
+       ditolak dengan pesan "Isi dokumen berubah sejak dibuka. Buka
+       PDF-nya lagi." Buka **Lihat PDF** lagi (isi baru tampil), tekan
+       **Setujui**: berhasil.
+    4. Buka PDF surat Menunggu sebagai BK (bukan kepala sekolah),
+       lalu minta kepala sekolah menekan **Setujui** tanpa membukanya
+       sendiri: tetap ditolak dengan pesan "Buka PDF dokumen ini dulu…".
 
 ## C. Alur roster operator: ajukan, setujui, cetak
 
@@ -153,9 +176,10 @@ Gunakan HP asli, tanpa masuk (buka dalam jendela pribadi bila perlu).
 
 ## G. Konfirmasi kata sandi 15 menit
 
-1. Sebagai kepala sekolah, tekan **Setujui** pada dokumen pertama: diminta
-   kata sandi. Isi benar; disetujui.
-2. Dalam 15 menit, tekan **Setujui** atau **Cabut** pada dokumen lain:
+1. Sebagai kepala sekolah, buka **Lihat PDF** lalu tekan **Setujui** pada
+   dokumen pertama: diminta kata sandi. Isi benar; disetujui.
+2. Dalam 15 menit, buka **Lihat PDF** dokumen lain, lalu tekan **Setujui**
+   atau **Cabut** pada dokumen itu:
    kolom kata sandi **tidak** muncul.
 3. Tunggu lewat 15 menit (atau majukan jam server uji): kolom muncul
    lagi.

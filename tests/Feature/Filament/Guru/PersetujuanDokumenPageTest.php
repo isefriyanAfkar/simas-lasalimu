@@ -52,7 +52,7 @@ class PersetujuanDokumenPageTest extends TestCase
         $this->hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create(['gelar_depan' => 'Dra.', 'nip' => '196501011990031001']);
         $this->jadikanKepalaSekolah($this->hafida);
 
-        $this->jenis = new JenisDokumenPalsu($this->penyusun->id);
+        $this->jenis = new JenisDokumenPalsu($this->penyusun->id, penontonIds: [$this->hafida->user->id]);
         app(DaftarJenisDokumen::class)->daftarkan($this->jenis);
     }
 
@@ -169,9 +169,10 @@ class PersetujuanDokumenPageTest extends TestCase
         $this->assertFalse(app(KonfirmasiKataSandi::class)->masihBerlaku());
     }
 
-    public function test_kata_sandi_benar_menyetujui_dengan_sidik_pratinjau_yang_dilihat(): void
+    public function test_kata_sandi_benar_menyetujui_dengan_sidik_pratinjau_yang_dibuka(): void
     {
         $dokumen = $this->menunggu(2);
+        $this->bukaPdf($dokumen);
 
         $this->halaman()
             ->callAction(TestAction::make('setujui')->table($dokumen), ['kata_sandi' => 'password'])
@@ -191,6 +192,9 @@ class PersetujuanDokumenPageTest extends TestCase
         $pertama = $this->menunggu(2);
         $kedua = $this->menunggu(3);
         $ketiga = $this->menunggu(4);
+        $this->bukaPdf($pertama);
+        $this->bukaPdf($kedua);
+        $this->bukaPdf($ketiga);
 
         $halaman = $this->halaman()->callAction(TestAction::make('setujui')->table($pertama), ['kata_sandi' => 'password']);
         $this->assertSame(StatusDokumen::Disetujui, $pertama->fresh()->status);
@@ -204,20 +208,48 @@ class PersetujuanDokumenPageTest extends TestCase
         $this->assertSame(StatusDokumen::Menunggu, $ketiga->fresh()->status);
     }
 
-    public function test_sidik_basi_karena_isian_diubah_sesudah_dialog_dibuka_ditolak_dengan_pesan_service(): void
+    public function test_setujui_tanpa_membuka_pdf_ditolak_dengan_pesan_service(): void
     {
         $dokumen = $this->menunggu(2);
 
-        $halaman = $this->halaman()->mountAction(TestAction::make('setujui')->table($dokumen));
-        app(DokumenResmiService::class)->ubahIsian($this->penyusun, $dokumen->fresh(), ['judul' => 'Laporan B']);
-
-        $halaman
-            ->setActionData(['kata_sandi' => 'password'])
-            ->callMountedAction()
-            ->assertNotified('Isi dokumen berubah sejak Anda membukanya. Buka ulang dokumen.');
+        $this->halaman()
+            ->callAction(TestAction::make('setujui')->table($dokumen), ['kata_sandi' => 'password'])
+            ->assertNotified('Buka PDF dokumen ini dulu sebelum menyetujui.');
 
         $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status);
         $this->assertNull(app(DokumenResmiService::class)->persetujuanSah($dokumen));
+    }
+
+    public function test_isian_diubah_sesudah_pdf_dibuka_membuat_setujui_ditolak_sampai_pdf_dibuka_lagi(): void
+    {
+        $dokumen = $this->menunggu(2);
+        $this->bukaPdf($dokumen);
+        app(DokumenResmiService::class)->ubahIsian($this->penyusun, $dokumen->fresh(), ['judul' => 'Laporan B']);
+
+        $halaman = $this->halaman()
+            ->callAction(TestAction::make('setujui')->table($dokumen), ['kata_sandi' => 'password'])
+            ->assertNotified('Isi dokumen berubah sejak dibuka. Buka PDF-nya lagi.');
+
+        $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status);
+        $this->assertNull(app(DokumenResmiService::class)->persetujuanSah($dokumen));
+
+        $this->bukaPdf($dokumen);
+        $halaman->callAction(TestAction::make('setujui')->table($dokumen), ['kata_sandi' => 'password'])->assertNotified('Dokumen disetujui');
+
+        $this->assertSame(StatusDokumen::Disetujui, $dokumen->fresh()->status);
+    }
+
+    public function test_pdf_dokumen_lain_yang_dibuka_tidak_berlaku_untuk_dokumen_yang_disetujui(): void
+    {
+        $x = $this->menunggu(2);
+        $y = $this->menunggu(3);
+        $this->bukaPdf($x);
+
+        $this->halaman()
+            ->callAction(TestAction::make('setujui')->table($y), ['kata_sandi' => 'password'])
+            ->assertNotified('Buka PDF dokumen ini dulu sebelum menyetujui.');
+
+        $this->assertSame(StatusDokumen::Menunggu, $y->fresh()->status);
     }
 
     public function test_tolak_tanpa_catatan_ditolak_dan_dengan_catatan_menolak_dokumen(): void
@@ -323,7 +355,15 @@ class PersetujuanDokumenPageTest extends TestCase
 
     private function setujui(DokumenResmi $dokumen): void
     {
-        $service = app(DokumenResmiService::class);
-        $service->setujui($this->hafida->user, $dokumen, $service->pratinjau($dokumen)->sidik);
+        $this->bukaPdf($dokumen);
+        app(DokumenResmiService::class)->setujui($this->hafida->user, $dokumen);
+    }
+
+    /**
+     * Kepala sekolah membuka PDF lewat rute dokumen.pdf di sesi yang sama.
+     */
+    private function bukaPdf(DokumenResmi $dokumen): void
+    {
+        $this->actingAs($this->hafida->user)->get(route('dokumen.pdf', $dokumen))->assertOk();
     }
 }

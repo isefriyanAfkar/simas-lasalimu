@@ -9,6 +9,7 @@ use App\Domains\Foundation\Models\PersetujuanDokumen;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\DaftarJenisDokumen;
 use App\Domains\Foundation\Services\DokumenResmiService;
+use App\Domains\Foundation\Services\SidikDibuka;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
@@ -239,7 +240,7 @@ class DokumenResmiServiceTest extends TestCase
         foreach ([StatusDokumen::Draf, StatusDokumen::Disetujui, StatusDokumen::Ditolak, StatusDokumen::Dicabut] as $status) {
             $dokumen = DokumenResmi::factory()->create(['status' => $status, 'penyusun_id' => $this->penyusun->id, 'isian' => ['judul' => 'A']]);
 
-            $this->assertValidasi('menunggu persetujuan', fn () => $this->service()->setujui($this->hafida->user, $dokumen, 'x'));
+            $this->assertValidasi('menunggu persetujuan', fn () => $this->service()->setujui($this->hafida->user, $dokumen));
             $this->assertSame(0, PersetujuanDokumen::query()->count(), $status->value);
         }
     }
@@ -247,7 +248,7 @@ class DokumenResmiServiceTest extends TestCase
     public function test_selain_kepala_sekolah_yang_menjabat_ditolak_di_service(): void
     {
         $dokumen = $this->menunggu();
-        $sidik = $this->service()->pratinjau($dokumen)->sidik;
+        $this->bukaPdf($dokumen);
 
         $guruBiasa = Ptk::factory()->create();
         $operator = User::factory()->operator()->create();
@@ -256,7 +257,7 @@ class DokumenResmiServiceTest extends TestCase
 
         foreach ([$guruBiasa->user, $operator, $superAdmin, $tanpaPtk, $this->penyusun] as $pelaku) {
             try {
-                $this->service()->setujui($pelaku, $dokumen, $sidik);
+                $this->service()->setujui($pelaku, $dokumen);
                 $this->fail("{$pelaku->name} seharusnya ditolak menyetujui.");
             } catch (AuthorizationException) {
                 // diharapkan
@@ -270,36 +271,75 @@ class DokumenResmiServiceTest extends TestCase
     public function test_kepala_sekolah_yang_tidak_lagi_aktif_ditolak(): void
     {
         $dokumen = $this->menunggu();
-        $sidik = $this->service()->pratinjau($dokumen)->sidik;
+        $this->bukaPdf($dokumen);
         $this->hafida->update(['status' => StatusPtk::Pensiun]);
 
         $this->expectException(AuthorizationException::class);
 
-        $this->service()->setujui($this->hafida->user, $dokumen, $sidik);
+        $this->service()->setujui($this->hafida->user, $dokumen);
     }
 
-    public function test_setujui_dengan_sidik_berbeda_ditolak_dan_tidak_mengubah_apa_pun(): void
+    public function test_setujui_tanpa_membuka_pdf_ditolak_dan_tidak_mengubah_apa_pun(): void
     {
         $dokumen = $this->menunggu();
-        $sidikDilihat = $this->service()->pratinjau($dokumen)->sidik;
+
+        $this->assertValidasi('Buka PDF dokumen ini dulu sebelum menyetujui.', fn () => $this->service()->setujui($this->hafida->user, $dokumen));
+        $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status);
+        $this->assertSame(0, PersetujuanDokumen::query()->count());
+    }
+
+    public function test_setujui_dengan_sidik_berbeda_dari_yang_dibuka_ditolak_dan_tidak_mengubah_apa_pun(): void
+    {
+        $dokumen = $this->menunggu();
+        $this->bukaPdf($dokumen);
         $this->jenis->dataSumber = ['nama' => 'Siti'];
 
-        $this->assertValidasi('Isi dokumen berubah sejak Anda membukanya. Buka ulang dokumen.', fn () => $this->service()->setujui($this->hafida->user, $dokumen, $sidikDilihat));
+        $this->assertValidasi('Isi dokumen berubah sejak dibuka. Buka PDF-nya lagi.', fn () => $this->service()->setujui($this->hafida->user, $dokumen));
         $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status);
         $this->assertSame(0, PersetujuanDokumen::query()->count());
 
-        $persetujuan = $this->service()->setujui($this->hafida->user, $dokumen, $this->service()->pratinjau($dokumen)->sidik);
+        $this->bukaPdf($dokumen);
+        $persetujuan = $this->service()->setujui($this->hafida->user, $dokumen);
 
         $this->assertSame('Siti', json_decode($persetujuan->salinan, true)['isi']['nama']);
+    }
+
+    public function test_setujui_dengan_sidik_yang_dibuka_dan_isi_tidak_berubah_lolos(): void
+    {
+        $dokumen = $this->menunggu();
+        $this->bukaPdf($dokumen);
+
+        $persetujuan = $this->service()->setujui($this->hafida->user, $dokumen);
+
+        $this->assertSame(StatusDokumen::Disetujui, $dokumen->fresh()->status);
+        $this->assertSame($dokumen->id, $persetujuan->dokumen_resmi_id);
+    }
+
+    public function test_sidik_yang_dibuka_milik_dokumen_lain_tidak_berlaku(): void
+    {
+        $x = $this->menunggu(1);
+        $y = $this->menunggu(2);
+        $this->bukaPdf($x);
+
+        $this->assertValidasi('Buka PDF dokumen ini dulu sebelum menyetujui.', fn () => $this->service()->setujui($this->hafida->user, $y));
+        $this->assertSame(StatusDokumen::Menunggu, $y->fresh()->status);
+    }
+
+    public function test_sidik_yang_dibuka_hanya_sekali_pakai_sesudah_disetujui(): void
+    {
+        $dokumen = $this->menunggu();
+        $this->setujui($dokumen);
+
+        $this->assertNull(app(SidikDibuka::class)->ambil($dokumen));
     }
 
     public function test_setujui_ditolak_bila_isi_tidak_lagi_boleh_disetujui(): void
     {
         $dokumen = $this->menunggu();
-        $sidik = $this->service()->pratinjau($dokumen)->sidik;
+        $this->bukaPdf($dokumen);
         $this->jenis->tolakIsi = 'Tanggal pertemuan sudah lewat.';
 
-        $this->assertValidasi('Tanggal pertemuan sudah lewat.', fn () => $this->service()->setujui($this->hafida->user, $dokumen, $sidik));
+        $this->assertValidasi('Tanggal pertemuan sudah lewat.', fn () => $this->service()->setujui($this->hafida->user, $dokumen));
         $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status);
     }
 
@@ -308,16 +348,16 @@ class DokumenResmiServiceTest extends TestCase
         $dokumen = $this->menunggu();
         $darto = $this->kepalaSekolah('Darto', null, 'M.Pd.', null);
         $this->jadikanKepalaSekolah($darto);
-        $sidik = $this->service()->pratinjau($dokumen)->sidik;
+        $this->bukaPdf($dokumen);
 
         try {
-            $this->service()->setujui($this->hafida->user, $dokumen, $sidik);
+            $this->service()->setujui($this->hafida->user, $dokumen);
             $this->fail('Kepala sekolah lama seharusnya ditolak.');
         } catch (AuthorizationException) {
             $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status);
         }
 
-        $persetujuan = $this->service()->setujui($darto->user, $dokumen, $sidik)->fresh();
+        $persetujuan = $this->service()->setujui($darto->user, $dokumen)->fresh();
 
         $this->assertSame('Darto, M.Pd.', $persetujuan->penanda_tangan_nama);
         $this->assertNull($persetujuan->penanda_tangan_nip);
@@ -355,7 +395,7 @@ class DokumenResmiServiceTest extends TestCase
 
         $this->expectException(AuthorizationException::class);
 
-        $this->service()->setujui($this->hafida->user, $dokumen, 'x');
+        $this->service()->setujui($this->hafida->user, $dokumen);
     }
 
     public function test_tolak_menyimpan_catatan_pelaku_dan_waktu_dan_menjadi_akhir(): void
@@ -507,18 +547,18 @@ class DokumenResmiServiceTest extends TestCase
     {
         config(['app.env' => 'production']);
         $dokumen = $this->menunggu();
-        $sidik = $this->service()->pratinjau($dokumen)->sidik;
+        $this->bukaPdf($dokumen);
 
         foreach (['http://simas.sekolah.id', 'https://localhost', 'https://127.0.0.1:8000', ''] as $url) {
             config(['app.url' => $url]);
 
-            $this->assertValidasi('APP_URL', fn () => $this->service()->setujui($this->hafida->user, $dokumen, $sidik));
+            $this->assertValidasi('APP_URL', fn () => $this->service()->setujui($this->hafida->user, $dokumen));
             $this->assertSame(StatusDokumen::Menunggu, $dokumen->fresh()->status, $url);
         }
 
         config(['app.url' => 'https://simas.sekolah.id']);
 
-        $this->service()->setujui($this->hafida->user, $dokumen, $sidik);
+        $this->service()->setujui($this->hafida->user, $dokumen);
 
         $this->assertSame(StatusDokumen::Disetujui, $dokumen->fresh()->status);
     }
@@ -688,8 +728,17 @@ class DokumenResmiServiceTest extends TestCase
     private function setujui(DokumenResmi $dokumen): PersetujuanDokumen
     {
         $dokumen->refresh();
+        $this->bukaPdf($dokumen);
 
-        return $this->service()->setujui($this->hafida->user, $dokumen, $this->service()->pratinjau($dokumen)->sidik);
+        return $this->service()->setujui($this->hafida->user, $dokumen);
+    }
+
+    /**
+     * Meniru kepala sekolah membuka PDF: sidik pratinjau saat ini dicatat di sesi.
+     */
+    private function bukaPdf(DokumenResmi $dokumen): void
+    {
+        app(SidikDibuka::class)->catat($dokumen, $this->service()->pratinjau($dokumen)->sidik);
     }
 
     private function assertValidasi(string $potonganPesan, Closure $aksi): void

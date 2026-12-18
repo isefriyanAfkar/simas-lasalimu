@@ -7,6 +7,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
 use App\Domains\Foundation\Services\DokumenResmiService;
 use App\Domains\Foundation\Services\GambarQr;
+use App\Domains\Foundation\Services\SidikDibuka;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\Kesiswaan\Models\TindakLanjutPoin;
 use App\Domains\Kesiswaan\Services\PetugasKesiswaan;
@@ -86,7 +87,8 @@ class DokumenPdfSuratTest extends TestCase
     public function test_sesudah_disetujui_pdf_dibuat_dengan_qr_verifikasi(): void
     {
         $service = app(DokumenResmiService::class);
-        $persetujuan = $service->setujui($this->kepala, $this->dokumen, $service->pratinjau($this->dokumen)->sidik);
+        app(SidikDibuka::class)->catat($this->dokumen, $service->pratinjau($this->dokumen)->sidik);
+        $persetujuan = $service->setujui($this->kepala, $this->dokumen);
         $this->mock(GambarQr::class, function (MockInterface $mock) use ($persetujuan): void {
             $mock->shouldReceive('png')->once()->with("https://simas.sekolah.id/verifikasi/{$persetujuan->kode_verifikasi}")->andReturn(app(GambarQr::class)->png('https://simas.sekolah.id/verifikasi/x'));
         });
