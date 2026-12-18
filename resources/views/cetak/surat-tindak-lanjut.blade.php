@@ -19,9 +19,13 @@
     $qr (data URI gambar QR; hanya untuk surat yang sudah disetujui, null
     untuk pratinjau).
 
-    Kotak QR (16 x 16 mm, ukurannya tetap) ada di bawah tanda tangan kepala
-    sekolah dan hanya berisi gambar bila $qr terisi. Atribut data-penanda
-    dibaca test.
+    Blok tanda tangan: ruang kosong antara jabatan dan nama tetap untuk
+    tanda tangan basah dan stempel. Di bawah nama ada baris "NIP. ..."
+    ("NIP. -" bila kosong), untuk kepala sekolah dan guru BK. QR (sekitar
+    20 mm di bawah baris NIP kepala sekolah, rata tengah kolomnya, dengan
+    keterangan kecil "Pindai untuk memeriksa keaslian dokumen") hanya ada
+    bila $qr terisi, yaitu surat yang sudah disetujui. Pratinjau draf tidak
+    memuat QR, bingkai, maupun ruangnya. Atribut data-penanda dibaca test.
 
     Surat tidak memuat kode, uraian, atau keterangan pelanggaran, dan tidak
     memuat hasil atau catatan BK: data itu memang tidak dikirim ke sini.
@@ -59,8 +63,9 @@
     table.tanda-tangan td { width: 50%; text-align: center; vertical-align: top; padding: 0; }
     .ruang-tanda-tangan { height: 20mm; }
     .nama-penandatangan { font-weight: bold; text-decoration: underline; }
-    .kotak-qr { width: 16mm; height: 16mm; border: 0.5pt solid #000; margin: 2mm auto 0; }
-    .kotak-qr img { display: block; width: 15mm; height: 15mm; margin: 0.5mm auto; }
+    .blok-qr { margin-top: 20mm; }
+    .blok-qr img { display: block; width: 22mm; height: 22mm; margin: 0 auto; }
+    .keterangan-qr { font-size: 7pt; margin-top: 1mm; }
     .draf { text-align: center; font-size: 10pt; font-weight: bold; color: #b00000; border: 1pt solid #b00000; margin: 0 0 4mm; padding: 1mm 0; }
 </style>
 </head>
@@ -161,19 +166,20 @@
             <div>{{ $penandatangan['kepala']['jabatan'] }}</div>
             <div class="ruang-tanda-tangan"></div>
             <div class="nama-penandatangan">{{ $penandatangan['kepala']['nama'] }}</div>
-            @if ($penandatangan['kepala']['nip'] !== null)
-                <div>NIP {{ $penandatangan['kepala']['nip'] }}</div>
+            <div>NIP. {{ filled($penandatangan['kepala']['nip']) ? $penandatangan['kepala']['nip'] : '-' }}</div>
+            @if ($qr !== null)
+                <div class="blok-qr">
+                    <img src="{{ $qr }}" alt="" data-penanda="qr">
+                    <div class="keterangan-qr">Pindai untuk memeriksa keaslian dokumen</div>
+                </div>
             @endif
-            <div class="kotak-qr" data-penanda="kotak-qr">@if ($qr !== null)<img src="{{ $qr }}" alt="" data-penanda="qr">@endif</div>
         </td>
         <td>
             <div>{{ $penandatangan['tempat'] }}, {{ $penandatangan['tanggal'] }}</div>
             <div>Guru Bimbingan dan Konseling</div>
             <div class="ruang-tanda-tangan"></div>
             <div class="nama-penandatangan">{{ $penandatangan['bk']['nama'] }}</div>
-            @if ($penandatangan['bk']['nip'] !== null)
-                <div>NIP {{ $penandatangan['bk']['nip'] }}</div>
-            @endif
+            <div>NIP. {{ filled($penandatangan['bk']['nip']) ? $penandatangan['bk']['nip'] : '-' }}</div>
         </td>
     </tr>
 </table>

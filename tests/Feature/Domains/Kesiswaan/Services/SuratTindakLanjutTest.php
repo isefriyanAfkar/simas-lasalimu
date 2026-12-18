@@ -93,11 +93,23 @@ class SuratTindakLanjutTest extends TestCase
         $this->assertStringContainsString('DINAS PENDIDIKAN DAN KEBUDAYAAN', $teks);
         $this->assertStringContainsString('Lasalimu, 26 November 2026', $teks);
         $this->assertStringContainsString('Siti Aminah, S.Pd.', $teks);
-        $this->assertStringContainsString('NIP 198001012005011001', $teks);
+        $this->assertStringContainsString('NIP. 198001012005011001', $teks);
         $this->assertStringContainsString('Mengetahui', $teks);
         $this->assertStringContainsString('Kepala Sekolah', $teks);
         $this->assertStringContainsString('Dra. Hafida, M.Pd.', $teks);
-        $this->assertStringContainsString('NIP 197501012000122001', $teks);
+        $this->assertStringContainsString('NIP. 197501012000122001', $teks);
+    }
+
+    public function test_nip_kosong_tercetak_sebagai_strip_untuk_kepala_sekolah_dan_guru_bk(): void
+    {
+        $this->bk->ptk->update(['nip' => null]);
+        $salinan = $this->salinan($this->tugas->id, ['nomor_surat' => '421/SP/2026']);
+        $salinan['penanda_tangan']['nip'] = null;
+
+        $teks = $this->teks($this->surat()->htmlDari($salinan, null, true));
+
+        $this->assertSame(2, substr_count($teks, 'NIP. -'));
+        $this->assertStringNotContainsString('NIP 19', $teks);
     }
 
     public function test_stages_50_70_and_80_are_parent_summons_with_the_meeting_details(): void

@@ -226,7 +226,8 @@ class JenisDokumenSuratTindakLanjutTest extends TestCase
 
         $this->assertStringContainsString('data-penanda="draf"', $htmlPratinjau);
         $this->assertStringContainsString('DRAF — belum disetujui', $htmlPratinjau);
-        $this->assertStringContainsString('data-penanda="kotak-qr"', $htmlPratinjau);
+        $this->assertStringNotContainsString('kotak-qr', $htmlPratinjau);
+        $this->assertStringNotContainsString('Pindai untuk memeriksa keaslian dokumen', $htmlPratinjau);
         $this->assertStringNotContainsString('data-penanda="qr"', $htmlPratinjau);
         $this->assertStringNotContainsString('data:image/png', $htmlPratinjau);
         $this->assertStringContainsString('Dra. Hafida, M.Pd.', $this->teks($htmlPratinjau));
@@ -248,6 +249,28 @@ class JenisDokumenSuratTindakLanjutTest extends TestCase
         $this->assertStringContainsString('data-penanda="qr"', $html);
         $this->assertStringContainsString('data:image/png;base64,', $html);
         $this->assertStringNotContainsString('DRAF', $html);
+    }
+
+    public function test_qr_surat_final_berisi_gambar_png_sungguhan_di_bawah_baris_nip_beserta_keterangannya(): void
+    {
+        $dokumen = $this->menunggu();
+        $this->setujui($dokumen);
+
+        $html = $this->cetakFinal($dokumen);
+
+        $this->assertSame(1, preg_match('/<img src="data:image\/png;base64,([A-Za-z0-9+\/=]+)"[^>]*data-penanda="qr"/', $html, $cocok));
+        $this->assertStringStartsWith("\x89PNG", (string) base64_decode($cocok[1], true));
+        $this->assertGreaterThan(200, strlen($cocok[1]));
+        $this->assertSame(1, substr_count($html, 'data-penanda="qr"'));
+
+        $posisiNip = strpos($html, 'NIP. 197501012000122001');
+        $posisiQr = strpos($html, 'data-penanda="qr"');
+        $posisiKeterangan = strpos($html, 'Pindai untuk memeriksa keaslian dokumen');
+
+        $this->assertNotFalse($posisiNip);
+        $this->assertNotFalse($posisiKeterangan);
+        $this->assertGreaterThan($posisiNip, $posisiQr);
+        $this->assertGreaterThan($posisiQr, $posisiKeterangan);
     }
 
     public function test_pdf_dan_nama_file_dari_salinan_dan_pratinjau(): void
