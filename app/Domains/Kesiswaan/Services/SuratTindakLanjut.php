@@ -170,7 +170,8 @@ class SuratTindakLanjut
                 'keterangan' => implode(' · ', array_filter([trim((string) $this->pengaturan->alamat), $npsn === '' ? '' : "NPSN {$npsn}"], fn (string $bagian): bool => $bagian !== '')),
             ],
             'bk' => ['nama' => $bk->nama_lengkap, 'nip' => $this->nipAtauNull($bk)],
-            'tempat_tanda_tangan' => $tempat,        ];
+            'tempat_tanda_tangan' => $tempat,
+        ];
     }
 
     /**
