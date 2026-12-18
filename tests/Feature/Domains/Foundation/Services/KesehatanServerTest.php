@@ -10,6 +10,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
@@ -165,7 +166,7 @@ class KesehatanServerTest extends TestCase
     {
         $hasil = $this->service()->periksa();
 
-        $this->assertCount(16, $hasil);
+        $this->assertCount(17, $hasil);
         $this->assertSame(PHP_VERSION, $hasil[0]['nilai']);
         $this->assertSame('Info', $hasil[1]['tanda']);
         $this->assertSame((string) ini_get('upload_max_filesize'), $hasil[2]['nilai']);
@@ -174,6 +175,45 @@ class KesehatanServerTest extends TestCase
         foreach ($hasil as $baris) {
             $this->assertStringNotContainsString(base_path(), $baris['nilai']);
         }
+    }
+
+    public function test_alamat_qr_verifikasi_ditampilkan_dan_cukup_bila_https_dengan_nama_server_sungguhan(): void
+    {
+        config(['app.url' => 'https://domain.sch.id/']);
+
+        $baris = $this->baris('Alamat QR verifikasi dokumen');
+
+        $this->assertSame('https://domain.sch.id', $baris['nilai']);
+        $this->assertTrue($baris['cukup']);
+        $this->assertSame('Cukup', $baris['tanda']);
+        $this->assertStringContainsString('https://domain.sch.id/verifikasi/', $baris['alasan']);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function alamatBermasalah(): array
+    {
+        return [
+            'http biasa' => ['http://domain.sch.id', 'tidak memakai https'],
+            'http localhost' => ['http://localhost', 'tidak memakai https'],
+            'https 127.0.0.1' => ['https://127.0.0.1', 'localhost atau 127.0.0.1'],
+            'https localhost berport' => ['https://localhost:8000', 'localhost atau 127.0.0.1'],
+            'kosong' => ['', 'APP_URL kosong'],
+        ];
+    }
+
+    #[DataProvider('alamatBermasalah')]
+    public function test_alamat_qr_verifikasi_yang_bukan_https_atau_lokal_diberi_peringatan(string $alamat, string $potonganAlasan): void
+    {
+        config(['app.url' => $alamat]);
+
+        $baris = $this->baris('Alamat QR verifikasi dokumen');
+
+        $this->assertSame($alamat === '' ? 'belum diisi' : rtrim($alamat, '/'), $baris['nilai']);
+        $this->assertFalse($baris['cukup']);
+        $this->assertSame('Kurang', $baris['tanda']);
+        $this->assertStringContainsString($potonganAlasan, $baris['alasan']);
     }
 
     public function test_ip_terdeteksi_dibaca_dari_permintaan_ini_dan_hanya_informasi(): void

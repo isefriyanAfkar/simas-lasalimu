@@ -106,6 +106,35 @@ class KesehatanServerPageTest extends TestCase
             ->assertSeeText('Ada penutupan yang gagal dan belum berhasil lagi. Lihat log aplikasi untuk rincian; penutupan dicoba lagi otomatis di jalan berikutnya.');
     }
 
+    public function test_menampilkan_alamat_qr_verifikasi_dengan_peringatan_bila_bukan_https_atau_lokal(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+
+        foreach (['http://domain.sch.id', 'http://localhost', 'https://127.0.0.1'] as $alamat) {
+            config(['app.url' => $alamat]);
+
+            $this->actingAs($admin)
+                ->get(LihatKesehatanServer::getUrl())
+                ->assertOk()
+                ->assertSeeText('Alamat QR verifikasi dokumen')
+                ->assertSeeText($alamat)
+                ->assertSeeText('Kurang');
+        }
+    }
+
+    public function test_alamat_qr_verifikasi_https_sungguhan_tanpa_peringatan_alamat(): void
+    {
+        config(['app.url' => 'https://domain.sch.id']);
+
+        $this->actingAs(User::factory()->superAdmin()->create())
+            ->get(LihatKesehatanServer::getUrl())
+            ->assertOk()
+            ->assertSeeText('Alamat QR verifikasi dokumen')
+            ->assertSeeText('https://domain.sch.id')
+            ->assertDontSeeText('tidak memakai https')
+            ->assertDontSeeText('mengarah ke komputer lokal');
+    }
+
     public function test_ada_di_grup_pengaturan(): void
     {
         $this->assertSame('Pengaturan', LihatKesehatanServer::getNavigationGroup());

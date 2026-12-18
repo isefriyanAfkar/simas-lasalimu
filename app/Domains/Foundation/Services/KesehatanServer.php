@@ -41,6 +41,8 @@ use Throwable;
  *   juga dipakai widget dasbor;
  * - hari pelajaran cocok dengan hari gerbang siswa (KecocokanHariSekolah,
  *   diisi Attendance); hari yang tidak cocok ditandai Perlu dicek;
+ * - alamat dasar QR verifikasi dokumen resmi (AlamatVerifikasi, dari
+ *   APP_URL): Kurang bila kosong, bukan https, atau localhost/127.0.0.1;
  * - diagnosis proxy (hanya Info): IP terdeteksi untuk permintaan ini dan
  *   ada tidaknya header X-Forwarded-For, tanpa nilai headernya.
  *
@@ -96,7 +98,30 @@ class KesehatanServer
             'penutupan_jurnal_terakhir' => is_int($penutupan) ? CarbonImmutable::createFromTimestamp($penutupan, date_default_timezone_get()) : null,
             'penutupan_gagal' => $this->penutupanGagalTerbuka(),
             'hari_tidak_cocok' => app(KecocokanHariSekolah::class)->ketidakcocokan(),
-        ]), ...$this->barisProxy((string) request()->ip(), request()->headers->has('X-Forwarded-For'))];
+        ]), ...$this->barisProxy((string) request()->ip(), request()->headers->has('X-Forwarded-For')), ...$this->barisAlamatVerifikasi()];
+    }
+
+    /**
+     * Baris alamat dasar QR verifikasi dokumen resmi (APP_URL, dibaca lewat
+     * AlamatVerifikasi). Kurang bila alamatnya kosong, bukan https, atau
+     * mengarah ke localhost atau 127.0.0.1: QR yang tercetak tidak akan
+     * bisa dipindai dari perangkat lain, dan di produksi persetujuan
+     * dokumen ditolak. Alasannya memuat peringatan itu.
+     *
+     * @return list<array{nama: string, nilai: string, cukup: bool, tanda: string, alasan: string}>
+     */
+    public function barisAlamatVerifikasi(): array
+    {
+        $alamat = app(AlamatVerifikasi::class);
+        $dasar = $alamat->dasar();
+        $masalah = $alamat->masalah();
+
+        return [self::baris(
+            'Alamat QR verifikasi dokumen',
+            $dasar === '' ? 'belum diisi' : $dasar,
+            $masalah === null,
+            $masalah ?? "QR pada dokumen resmi mengarah ke {$alamat->urlUntuk('kode')} (kode sesuai persetujuan). Alamat diatur lewat APP_URL.",
+        )];
     }
 
     /**
