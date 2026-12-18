@@ -104,6 +104,23 @@ templat `resources/views/cetak/*`, `resources/views/verifikasi/*`,
     4. Buka PDF surat Menunggu sebagai BK (bukan kepala sekolah),
        lalu minta kepala sekolah menekan **Setujui** tanpa membukanya
        sendiri: tetap ditolak dengan pesan "Buka PDF dokumen ini dulu…".
+    5. Di HP Android asli (Chrome), masuk sebagai kepala sekolah, buka
+       **Persetujuan Dokumen**, ajukan satu surat Menunggu, lalu tekan
+       **Lihat PDF**. Perhatikan apa yang terjadi, lalu kembali ke
+       halaman Persetujuan Dokumen (tombol kembali atau pindah tab) dan
+       tekan **Setujui** (isi kata sandi bila diminta). Catat hasilnya:
+       - **PDF tampil di tab baru**: setelah kembali, **Setujui**
+         berhasil, notifikasi "Dokumen disetujui".
+       - **PDF terunduh, tidak tampil** (Chrome Android sering begitu):
+         server tetap mencatat sidik begitu PDF disajikan, jadi
+         **Setujui** tetap berhasil walau berkas belum dibaca. Buka
+         berkas yang terunduh dan pastikan isinya sama dengan yang
+         disetujui. Perilaku ini batas bawaan desain ("PDF disajikan =
+         dibuka"), bukan kegagalan.
+       - Dalam kedua kemungkinan, bila BK mengubah isian sesudah
+         **Lihat PDF** dan sebelum **Setujui**, hasilnya tetap ditolak
+         dengan pesan "Isi dokumen berubah sejak dibuka. Buka PDF-nya
+         lagi."; hanya hasil membuka ulang PDF yang membuka izin.
 
 ## C. Alur roster operator: ajukan, setujui, cetak
 
