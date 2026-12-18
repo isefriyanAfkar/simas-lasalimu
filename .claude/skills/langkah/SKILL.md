@@ -157,7 +157,7 @@ setelah perubahan terakhir:
 
 ```
 vendor/bin/pint --dirty --format agent
-php artisan test --parallel --processes=6 --compact
+php artisan test --parallel --processes=4 --compact
 vendor/bin/pint --test --format agent
 vendor/bin/phpstan analyse --memory-limit=1G
 composer audit --no-interaction
