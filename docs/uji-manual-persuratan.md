@@ -62,14 +62,29 @@ Langkah ini dijalankan Riyan sendiri; pelaksana tidak pernah menjalankan
    Hasil: file `/d/backup/dev-sebelum-persuratan.sql` tidak kosong dan
    baris terakhirnya `-- Dump completed on ...`. Bila di laptop dipakai
    `mariadb-dump`, perintahnya sama. Jangan lanjut bila file kosong.
-2. Jalankan `php artisan migrate`. Hasil: migration Persuratan berjalan,
-   yaitu `create_kode_surat_table`, `create_penghitung_nomor_surat_table`,
-   `create_surat_keluar_table`, dan `create_surat_masuk_table`, serta
-   settings migration `tambah_petugas_persuratan_ke_pengaturan_sekolah`
-   (di folder `database/settings`, dijalankan perintah `migrate` yang sama
-   oleh spatie/laravel-settings). Migration dokumen resmi
-   (`create_dokumen_resmi_table`, `create_persetujuan_dokumen_table`)
-   ikut berjalan bila belum pernah.
+2. Sebelum migrate, periksa daftar yang menunggu (hanya baca):
+   `php artisan migrate:status --pending`. Di database dev ini harus tepat
+   enam baris, urut:
+   1. `2026_12_19_100000_tambah_petugas_persuratan_ke_pengaturan_sekolah`
+      (settings migration di folder `database/settings`; tercatat di daftar
+      yang sama dan dijalankan perintah `migrate` yang sama oleh
+      spatie/laravel-settings);
+   2. `2026_12_19_154458_create_kode_surat_table`;
+   3. `2026_12_19_161116_create_penghitung_nomor_surat_table`;
+   4. `2026_12_19_161117_create_surat_keluar_table`;
+   5. `2026_12_19_195456_create_surat_masuk_table`;
+   6. `2026_12_19_214812_tambah_disalin_dari_id_ke_surat_keluar_table`
+      (kolom `disalin_dari_id` di `surat_keluar`, asal "Salin ke draf
+      baru").
+
+   Migration dokumen resmi (`create_dokumen_resmi_table`,
+   `create_persetujuan_dokumen_table`) sudah berjalan di database dev ini
+   dan tidak ada di daftar. Di database lain yang belum pernah menjalankannya
+   keduanya ikut menunggu, jadi daftarnya lebih panjang dua baris. Bila
+   daftar berbeda dari ini, berhenti dan periksa dulu.
+   Lalu jalankan `php artisan migrate`. Hasil: keenam baris itu berjalan
+   tanpa galat, dan `php artisan migrate:status --pending` sesudahnya
+   kosong ("Nothing to migrate" atau tanpa baris Pending).
 3. Jalankan `php artisan db:seed --class=KodeSuratSeeder`. Hasil: satu kode
    surat `421.3` dengan nama sementara "Nama klasifikasi belum diisi (ubah
    lewat Daftar Kode Surat)". Jalankan perintah yang sama sekali lagi:
