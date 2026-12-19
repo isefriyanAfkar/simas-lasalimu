@@ -194,6 +194,7 @@ Ikuti langkah 3 sampai 6 di [pemasangan.md](pemasangan.md), dengan
 /opt/alt/php84/usr/bin/php artisan migrate --force
 /opt/alt/php84/usr/bin/php artisan db:seed --class=PeranDanIzinSeeder --force
 /opt/alt/php84/usr/bin/php artisan db:seed --class=AturanPoinSeeder --force
+/opt/alt/php84/usr/bin/php artisan db:seed --class=KodeSuratSeeder --force
 /opt/alt/php84/usr/bin/php artisan storage:link
 /opt/alt/php84/usr/bin/php artisan optimize
 /opt/alt/php84/usr/bin/php artisan simas:buat-super-admin
@@ -410,7 +411,8 @@ Skrip ini menjalankan berurutan: pemeriksaan prasyarat (sebelum `down`),
 `composer install --no-dev --optimize-autoloader`,
 `migrate --force`, `PeranDanIzinSeeder`, `AturanPoinSeeder` (mengisi 43 butir
 tata tertib, 8 prestasi, dan saldo awal, aman diulang, dan tidak menimpa bobot
-yang diubah operator), `optimize:clear`, `optimize`, `up`.
+yang diubah operator), `KodeSuratSeeder` (kode surat awal `421.3`, aman
+diulang, dan tidak menimpa nama yang diubah operator), `optimize:clear`, `optimize`, `up`.
 
 - **Skrip menjalankan ulang dirinya bila isinya berubah.** `git pull` bisa
   mengubah `scripts/perbarui.sh` sendiri, padahal proses yang sedang berjalan

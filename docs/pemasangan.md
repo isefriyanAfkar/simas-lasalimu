@@ -107,6 +107,7 @@ di repo.
 php artisan migrate --force
 php artisan db:seed --class=PeranDanIzinSeeder --force
 php artisan db:seed --class=AturanPoinSeeder --force
+php artisan db:seed --class=KodeSuratSeeder --force
 ```
 
 - `migrate --force` membuat semua tabel, termasuk tabel pengaturan dan nilai awalnya.
@@ -114,6 +115,9 @@ php artisan db:seed --class=AturanPoinSeeder --force
   pengguna. Seeder ini aman dijalankan berulang.
 - `AturanPoinSeeder` mengisi 43 butir tata tertib, 8 prestasi, dan saldo awal,
   aman diulang, dan tidak menimpa bobot yang diubah operator.
+- `KodeSuratSeeder` membuat kode surat awal `421.3` dengan nama sementara,
+  aman diulang, dan tidak menimpa nama yang sudah diubah operator di Daftar
+  Kode Surat.
 - **Jangan** menjalankan `php artisan db:seed` tanpa `--class`. `DatabaseSeeder`
   memakai factory untuk data contoh, dan factory butuh paket pengembangan yang
   tidak terpasang dengan `--no-dev`.
@@ -175,6 +179,7 @@ composer install --no-dev --optimize-autoloader
 php artisan migrate --force
 php artisan db:seed --class=PeranDanIzinSeeder --force
 php artisan db:seed --class=AturanPoinSeeder --force
+php artisan db:seed --class=KodeSuratSeeder --force
 
 php artisan optimize:clear
 php artisan optimize
