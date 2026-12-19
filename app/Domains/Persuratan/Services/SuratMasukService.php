@@ -317,7 +317,7 @@ class SuratMasukService
         }
 
         $valid = Validator::make($masukan, [
-            'tanggal_terima' => ['required', 'date_format:Y-m-d'],
+            'tanggal_terima' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$this->waktu->hariIni()],
             'nomor_surat' => ['required', 'string', 'max:100'],
             'tanggal_surat' => ['required', 'date_format:Y-m-d'],
             'instansi_pengirim' => ['required', 'string', 'max:200'],
@@ -330,6 +330,7 @@ class SuratMasukService
         ], [
             'tanggal_terima.required' => 'Tanggal terima wajib diisi.',
             'tanggal_terima.date_format' => 'Tanggal terima tidak valid.',
+            'tanggal_terima.before_or_equal' => 'Tanggal terima tidak boleh di masa depan.',
             'nomor_surat.required' => 'Nomor surat wajib diisi.',
             'nomor_surat.max' => 'Nomor surat paling banyak 100 karakter.',
             'tanggal_surat.required' => 'Tanggal surat wajib diisi.',

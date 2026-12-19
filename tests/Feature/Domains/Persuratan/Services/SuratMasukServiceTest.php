@@ -6,6 +6,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
 use App\Domains\Persuratan\Models\SuratMasuk;
 use App\Domains\Persuratan\Services\SuratMasukService;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -52,6 +53,7 @@ class SuratMasukServiceTest extends TestCase
     {
         $this->service()->catat($this->petugas, $this->data());
         $this->service()->catat($this->petugas, $this->data());
+        $this->travelTo(CarbonImmutable::parse('2027-01-10 10:00:00', config('app.timezone')));
         $baru = $this->service()->catat($this->petugas, $this->data(['tanggal_terima' => '2027-01-04']));
         $lagi = $this->service()->catat($this->petugas, $this->data());
 
@@ -114,6 +116,40 @@ class SuratMasukServiceTest extends TestCase
         $this->service()->koreksi($this->petugas, $surat, $this->data());
 
         $this->assertSame(0, Activity::query()->where('event', 'surat_masuk_dikoreksi')->count());
+    }
+
+    public function test_catat_dengan_tanggal_terima_di_masa_depan_ditolak_tanpa_menghabiskan_nomor(): void
+    {
+        try {
+            $this->service()->catat($this->petugas, $this->data(['tanggal_terima' => '2026-01-16']));
+            $this->fail('Seharusnya ditolak.');
+        } catch (ValidationException $galat) {
+            $this->assertSame(['Tanggal terima tidak boleh di masa depan.'], $galat->errors()['tanggal_terima']);
+        }
+
+        $this->assertSame(0, SuratMasuk::query()->count());
+        $this->assertSame(0, DB::table('penghitung_nomor_surat')->where('jenis', 'masuk')->count());
+    }
+
+    public function test_catat_dengan_tanggal_terima_hari_ini_diterima(): void
+    {
+        $surat = $this->service()->catat($this->petugas, $this->data(['tanggal_terima' => '2026-01-15']));
+
+        $this->assertSame('2026-01-15', $surat->tanggal_terima->toDateString());
+    }
+
+    public function test_koreksi_dengan_tanggal_terima_di_masa_depan_ditolak(): void
+    {
+        $surat = $this->service()->catat($this->petugas, $this->data());
+
+        try {
+            $this->service()->koreksi($this->petugas, $surat, $this->data(['tanggal_terima' => '2026-12-31']));
+            $this->fail('Seharusnya ditolak.');
+        } catch (ValidationException $galat) {
+            $this->assertSame(['Tanggal terima tidak boleh di masa depan.'], $galat->errors()['tanggal_terima']);
+        }
+
+        $this->assertSame('2026-01-15', $surat->fresh()->tanggal_terima->toDateString());
     }
 
     public function test_koreksi_yang_memindahkan_tanggal_terima_ke_tahun_lain_ditolak(): void

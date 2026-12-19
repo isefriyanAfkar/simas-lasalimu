@@ -160,10 +160,10 @@ class SuratMasukPageTest extends TestCase
     public function test_folder_pindaian_mengikuti_tahun_tanggal_terima(): void
     {
         $this->halaman()
-            ->callAction('catat', $this->isian(['tanggal_terima' => '2027-02-03', 'pindaian' => $this->pdf()]))
+            ->callAction('catat', $this->isian(['tanggal_terima' => '2025-12-30', 'pindaian' => $this->pdf()]))
             ->assertHasNoFormErrors();
 
-        $this->assertStringStartsWith('pindaian-surat-masuk/2027/', (string) SuratMasuk::query()->sole()->pindaian);
+        $this->assertStringStartsWith('pindaian-surat-masuk/2025/', (string) SuratMasuk::query()->sole()->pindaian);
     }
 
     public function test_pindaian_sekitar_empat_megabyte_diterima(): void
