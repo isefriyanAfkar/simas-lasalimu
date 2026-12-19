@@ -1,0 +1,182 @@
+<?php
+
+namespace App\Domains\Persuratan\Services;
+
+use App\Domains\Foundation\Enums\StatusDokumen;
+use App\Domains\Foundation\Models\DokumenResmi;
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\DokumenResmiService;
+use App\Domains\Persuratan\Enums\AksiPersuratan;
+use App\Domains\Persuratan\Models\KodeSurat;
+use App\Domains\Persuratan\Models\SuratKeluar;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use LogicException;
+
+/**
+ * Satu-satunya penulis tabel surat_keluar selain
+ * JenisDokumenSuratKeluar::beriNomor (yang hanya mengisi nomor). Dokumen
+ * resminya (jenis 'surat-keluar-umum') tetap ditulis DokumenResmiService;
+ * layar tidak boleh memanggil DokumenResmiService::susun atau ubahIsian
+ * untuk jenis ini, karena salinan register akan menyimpang dari isian.
+ *
+ * - susun: satu transaksi membuat baris register, dokumen Draf, lalu
+ *   menyamakan salinan register (kode_surat_id, hal, alamat_penerima, sifat)
+ *   dengan isian yang sudah dirapikan. Isian diperiksa lebih dulu, jadi
+ *   isian tak sah tidak meninggalkan baris.
+ * - ubahIsian: satu transaksi mengubah isian dokumen lalu menyamakan
+ *   salinan register. Kode tidak bisa diganti sesudah surat bernomor.
+ * - ajukan: memanggil DokumenResmiService::ajukan TANPA transaksi luar,
+ *   karena siapkanNomor (penghitung) harus di luar transaksi; nomor
+ *   diberikan di dalam transaksi ajukan.
+ * - salinKeDraf: untuk surat yang dokumennya Ditolak (final untuk jenis ini;
+ *   nomornya tetap di barisnya dan tidak dipakai ulang). Membuat baris dan
+ *   dokumen Draf baru dengan isian yang sama, tanpa nomor. Bila kode surat
+ *   lama sudah tidak aktif, salinan ditolak (tidak dibuat tanpa kode) dan
+ *   penyusun diminta memilih kode lain lewat surat baru. Dicabut tidak bisa
+ *   disalin lewat jalan ini.
+ *
+ * Hanya Petugas Persuratan aktif yang boleh memanggil semuanya.
+ */
+class SuratKeluarService
+{
+    public function __construct(
+        private DokumenResmiService $dokumenResmi,
+        private PetugasPersuratan $petugas,
+    ) {}
+
+    /**
+     * @param  array<string, mixed>  $isian
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function susun(User $pelaku, array $isian): SuratKeluar
+    {
+        $this->pastikanPetugas($pelaku);
+        $rapi = app(JenisDokumenSuratKeluar::class)->validasiIsian(0, $isian);
+
+        return DB::transaction(function () use ($pelaku, $rapi): SuratKeluar {
+            $baris = SuratKeluar::query()->create([
+                ...$this->salinanRegister($rapi),
+                'dibuat_oleh' => $pelaku->getKey(),
+            ]);
+
+            $dokumen = $this->dokumenResmi->susun($pelaku, JenisDokumenSuratKeluar::KUNCI, (int) $baris->getKey(), $rapi);
+
+            $baris->update(['dokumen_resmi_id' => $dokumen->getKey(), ...$this->salinanRegister($dokumen->isian ?? [])]);
+
+            return $baris;
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $isian
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function ubahIsian(User $pelaku, SuratKeluar $suratKeluar, array $isian): SuratKeluar
+    {
+        $this->pastikanPetugas($pelaku);
+
+        return DB::transaction(function () use ($pelaku, $suratKeluar, $isian): SuratKeluar {
+            $dokumen = $this->dokumenDari($suratKeluar);
+            $dokumen = $this->dokumenResmi->ubahIsian($pelaku, $dokumen, $isian);
+
+            $baris = SuratKeluar::query()->lockForUpdate()->findOrFail($suratKeluar->getKey());
+            $baris->update($this->salinanRegister($dokumen->isian ?? []));
+
+            return $baris;
+        });
+    }
+
+    /**
+     * Mengajukan dokumen surat ini; nomor diberikan di dalam transaksi
+     * ajukan. Jangan dipanggil dari dalam DB::transaction lain.
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function ajukan(User $pelaku, SuratKeluar $suratKeluar): SuratKeluar
+    {
+        $this->pastikanPetugas($pelaku);
+        $this->dokumenResmi->ajukan($pelaku, $this->dokumenDari($suratKeluar));
+
+        return $suratKeluar->refresh();
+    }
+
+    /**
+     * Salinan surat yang ditolak sebagai draf baru tanpa nomor.
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function salinKeDraf(User $pelaku, SuratKeluar $suratKeluar): SuratKeluar
+    {
+        $this->pastikanPetugas($pelaku);
+        $dokumenLama = $this->dokumenDari($suratKeluar);
+
+        if ($dokumenLama->status !== StatusDokumen::Ditolak) {
+            throw ValidationException::withMessages(['status' => 'Hanya surat yang ditolak yang bisa disalin ke draf baru.']);
+        }
+
+        /** @var array<string, mixed> $isian */
+        $isian = $dokumenLama->isian ?? [];
+        $kode = KodeSurat::query()->find($isian['kode_surat_id'] ?? 0);
+
+        if ($kode === null || ! $kode->aktif) {
+            $nama = $kode === null ? 'surat ini' : "Kode surat {$kode->kode}";
+
+            throw ValidationException::withMessages(['kode_surat_id' => "{$nama} sudah tidak aktif. Salinan tidak dibuat; susun surat baru dan pilih kode surat yang aktif."]);
+        }
+
+        return DB::transaction(function () use ($pelaku, $suratKeluar, $isian): SuratKeluar {
+            $baru = $this->susun($pelaku, $isian);
+
+            activity(KodeSuratService::LOG_NAME)
+                ->causedBy($pelaku)
+                ->performedOn($baru)
+                ->event(AksiPersuratan::SuratKeluarDisalin->value)
+                ->withProperties(['id' => $baru->getKey(), 'dari' => $suratKeluar->getKey()])
+                ->log(AksiPersuratan::SuratKeluarDisalin->label());
+
+            return $baru;
+        });
+    }
+
+    /**
+     * @throws AuthorizationException
+     */
+    private function pastikanPetugas(User $pelaku): void
+    {
+        if (! $this->petugas->akunAdalahPetugas($pelaku)) {
+            throw new AuthorizationException('Hanya Petugas Persuratan yang boleh mengelola surat keluar.');
+        }
+    }
+
+    private function dokumenDari(SuratKeluar $suratKeluar): DokumenResmi
+    {
+        $id = SuratKeluar::query()->whereKey($suratKeluar->getKey())->value('dokumen_resmi_id');
+
+        return DokumenResmi::query()->find($id)
+            ?? throw new LogicException('Surat keluar ini belum punya dokumen resmi.');
+    }
+
+    /**
+     * Kolom register yang menyalin isian dokumen.
+     *
+     * @param  array<string, mixed>  $isian
+     * @return array{kode_surat_id: mixed, hal: mixed, alamat_penerima: mixed, sifat: mixed}
+     */
+    private function salinanRegister(array $isian): array
+    {
+        return [
+            'kode_surat_id' => $isian['kode_surat_id'] ?? null,
+            'hal' => $isian['hal'] ?? null,
+            'alamat_penerima' => $isian['alamat_penerima'] ?? null,
+            'sifat' => $isian['sifat'] ?? null,
+        ];
+    }
+}

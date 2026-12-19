@@ -15,7 +15,7 @@ class DaftarJenisDokumenTest extends TestCase
 {
     public function test_daftar_awalnya_hanya_berisi_jenis_bawaan_dan_diikat_sebagai_singleton(): void
     {
-        $this->assertSame(['roster-semester', 'surat-tindak-lanjut'], array_keys(app(DaftarJenisDokumen::class)->semua()));
+        $this->assertSame(['roster-semester', 'surat-tindak-lanjut', 'surat-keluar-umum'], array_keys(app(DaftarJenisDokumen::class)->semua()));
         $this->assertSame(app(DaftarJenisDokumen::class), app(DaftarJenisDokumen::class));
     }
 
@@ -28,7 +28,7 @@ class DaftarJenisDokumenTest extends TestCase
 
         $this->assertTrue($daftar->ada('jenis-uji'));
         $this->assertSame($jenis, $daftar->ambil('jenis-uji'));
-        $this->assertSame(['roster-semester', 'surat-tindak-lanjut', 'jenis-uji'], array_keys($daftar->semua()));
+        $this->assertSame(['roster-semester', 'surat-tindak-lanjut', 'surat-keluar-umum', 'jenis-uji'], array_keys($daftar->semua()));
     }
 
     public function test_kunci_tidak_dikenal_ditolak(): void

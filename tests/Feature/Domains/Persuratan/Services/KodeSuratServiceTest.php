@@ -4,6 +4,7 @@ namespace Tests\Feature\Domains\Persuratan\Services;
 
 use App\Domains\Foundation\Models\User;
 use App\Domains\Persuratan\Models\KodeSurat;
+use App\Domains\Persuratan\Models\SuratKeluar;
 use App\Domains\Persuratan\Services\KodeSuratService;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -254,6 +255,76 @@ class KodeSuratServiceTest extends TestCase
             $a->getKey() => '421.3 — Kurikulum',
             $b->getKey() => '800 — Kepegawaian',
         ], $this->service()->pilihanAktif());
+    }
+
+    public function test_ubah_kode_ditolak_bila_dipakai_surat_bernomor_dan_kode_tetap(): void
+    {
+        $kode = KodeSurat::factory()->create(['kode' => '421.3', 'nama' => 'Kurikulum']);
+        SuratKeluar::factory()->bernomor(2026, 1, '421.3/001/I/2026', '2026-01-15')->create(['kode_surat_id' => $kode->getKey()]);
+
+        try {
+            $this->service()->ubahKode($this->pelaku, $kode, '421.4');
+            $this->fail('Seharusnya ditolak.');
+        } catch (ValidationException $galat) {
+            $this->assertStringContainsString('sudah dipakai oleh 1 surat bernomor', $galat->errors()['kode'][0]);
+        }
+
+        $this->assertSame('421.3', $kode->fresh()->kode);
+        $this->assertSame(0, Activity::query()->where('event', 'kode_surat_kode_diubah')->count());
+    }
+
+    public function test_ubah_menolak_perubahan_kode_pada_kode_yang_dipakai_surat_bernomor_dan_tidak_mengubah_nama(): void
+    {
+        $kode = KodeSurat::factory()->create(['kode' => '421.3', 'nama' => 'Kurikulum']);
+        SuratKeluar::factory()->bernomor(2026, 1, '421.3/001/I/2026', '2026-01-15')->create(['kode_surat_id' => $kode->getKey()]);
+
+        try {
+            $this->service()->ubah($this->pelaku, $kode, ['kode' => '421.4', 'nama' => 'Nama baru']);
+            $this->fail('Seharusnya ditolak.');
+        } catch (ValidationException) {
+            $this->assertTrue(true);
+        }
+
+        $this->assertSame('Kurikulum', $kode->fresh()->nama);
+    }
+
+    public function test_ubah_kode_boleh_bila_surat_pemakainya_belum_bernomor(): void
+    {
+        $kode = KodeSurat::factory()->create(['kode' => '421.3']);
+        SuratKeluar::factory()->create(['kode_surat_id' => $kode->getKey()]);
+
+        $this->service()->ubahKode($this->pelaku, $kode, '421.4');
+
+        $this->assertSame('421.4', $kode->fresh()->kode);
+    }
+
+    public function test_nama_dan_status_tetap_boleh_diubah_walau_kode_dipakai_surat_bernomor(): void
+    {
+        $kode = KodeSurat::factory()->create(['kode' => '421.3', 'nama' => 'Kurikulum']);
+        SuratKeluar::factory()->bernomor(2026, 1, '421.3/001/I/2026', '2026-01-15')->create(['kode_surat_id' => $kode->getKey()]);
+
+        $this->service()->ubahNama($this->pelaku, $kode, 'Kurikulum dan pembelajaran');
+        $this->service()->nonaktifkan($this->pelaku, $kode);
+        $this->service()->aktifkan($this->pelaku, $kode);
+
+        $this->assertSame('Kurikulum dan pembelajaran', $kode->fresh()->nama);
+        $this->assertTrue($kode->fresh()->aktif);
+    }
+
+    public function test_hapus_ditolak_bila_kode_dipakai_surat_keluar_walau_belum_bernomor(): void
+    {
+        $kode = KodeSurat::factory()->create(['kode' => '421.3']);
+        SuratKeluar::factory()->create(['kode_surat_id' => $kode->getKey()]);
+
+        try {
+            $this->service()->hapus($this->pelaku, $kode);
+            $this->fail('Seharusnya ditolak.');
+        } catch (ValidationException $galat) {
+            $this->assertStringContainsString('sudah dipakai oleh 1 surat keluar; nonaktifkan saja.', $galat->errors()['kode'][0]);
+        }
+
+        $this->assertNotNull($kode->fresh());
+        $this->assertSame(0, Activity::query()->where('event', 'kode_surat_dihapus')->count());
     }
 
     private function service(): KodeSuratService

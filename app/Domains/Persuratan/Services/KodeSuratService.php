@@ -6,6 +6,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KeunikanDatabase;
 use App\Domains\Persuratan\Enums\AksiPersuratan;
 use App\Domains\Persuratan\Models\KodeSurat;
+use App\Domains\Persuratan\Models\SuratKeluar;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -28,9 +29,11 @@ use Illuminate\Validation\ValidationException;
  *
  * Keunikan diperiksa di dalam transaksi; bila dua simpanan tetap bertabrakan,
  * KeunikanDatabase mengubah pelanggaran indeks unik menjadi galat field.
- * Penjaga "kode tidak berubah dan tidak terhapus sesudah dipakai surat
- * bernomor" belum ada di sini: dipasang di pastikanKodeBolehDiubah() dan
- * pastikanBolehDihapus() ketika surat keluar ada.
+ * Penjaga pemakaian: kode tidak bisa diubah sesudah ada surat bernomor yang
+ * memakainya (pastikanKodeBolehDiubah), dan tidak bisa dihapus bila dipakai
+ * surat keluar mana pun, hanya dinonaktifkan (pastikanBolehDihapus); nama
+ * boleh diubah kapan saja. Urutan kunci: baris kode_surat dulu, baru
+ * pembacaan surat_keluar, sama dengan JenisDokumenSuratKeluar::beriNomor.
  */
 class KodeSuratService
 {
@@ -195,18 +198,45 @@ class KodeSuratService
     }
 
     /**
-     * Tempat penjaga "kode tidak bisa diubah sesudah ada surat bernomor yang
-     * memakainya". Belum ada surat keluar, jadi belum menolak apa pun; kelak
-     * melempar ValidationException.
+     * Penjaga "kode tidak bisa diubah sesudah ada surat bernomor yang
+     * memakainya" (nomor surat sudah memuat kode itu). Dihitung dengan
+     * sharedLock pada indeks kode_surat_id, di bawah kunci baris kode yang
+     * sudah dipegang pemanggil.
+     *
+     * @throws ValidationException
      */
-    private function pastikanKodeBolehDiubah(KodeSurat $kodeSurat): void {}
+    private function pastikanKodeBolehDiubah(KodeSurat $kodeSurat): void
+    {
+        $jumlah = SuratKeluar::query()
+            ->where('kode_surat_id', $kodeSurat->getKey())
+            ->whereNotNull('nomor')
+            ->sharedLock()
+            ->count();
+
+        if ($jumlah > 0) {
+            throw ValidationException::withMessages(['kode' => "Kode {$kodeSurat->kode} tidak bisa diubah karena sudah dipakai oleh {$jumlah} surat bernomor. Ubah nama kodenya, atau nonaktifkan kode ini dan tambahkan kode baru."]);
+        }
+    }
 
     /**
-     * Tempat penjaga "kode yang sudah dipakai surat tidak dihapus, hanya
-     * dinonaktifkan". Belum ada surat keluar, jadi belum menolak apa pun;
-     * kelak melempar ValidationException.
+     * Penjaga "kode yang sudah dipakai surat tidak dihapus, hanya
+     * dinonaktifkan". Menghitung surat keluar apa pun (bernomor atau belum)
+     * dengan sharedLock pada indeks kode_surat_id; foreign key
+     * restrictOnDelete tetap penjaga terakhir.
+     *
+     * @throws ValidationException
      */
-    private function pastikanBolehDihapus(KodeSurat $kodeSurat): void {}
+    private function pastikanBolehDihapus(KodeSurat $kodeSurat): void
+    {
+        $jumlah = SuratKeluar::query()
+            ->where('kode_surat_id', $kodeSurat->getKey())
+            ->sharedLock()
+            ->count();
+
+        if ($jumlah > 0) {
+            throw ValidationException::withMessages(['kode' => "Kode {$kodeSurat->kode} sudah dipakai oleh {$jumlah} surat keluar; nonaktifkan saja."]);
+        }
+    }
 
     /**
      * @param  array<string, mixed>  $atribut

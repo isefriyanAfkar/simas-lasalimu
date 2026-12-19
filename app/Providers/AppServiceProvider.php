@@ -37,6 +37,7 @@ use App\Domains\People\Services\PelepasanKartu;
 use App\Domains\People\Services\PembinaKesiswaanDariPtk;
 use App\Domains\People\Services\PetugasPersuratanDariPtk;
 use App\Domains\Persuratan\Services\AksesPanelGuruPetugasPersuratan;
+use App\Domains\Persuratan\Services\JenisDokumenSuratKeluar;
 use App\Filament\Support\GalatKonkurensi;
 use App\Filament\Support\GalatTanpaField;
 use App\Filament\Support\PesanPilihan;
@@ -67,6 +68,7 @@ class AppServiceProvider extends ServiceProvider
             $daftar = new DaftarJenisDokumen;
             $daftar->daftarkan(new JenisDokumenRoster);
             $daftar->daftarkan(new JenisDokumenSuratTindakLanjut);
+            $daftar->daftarkan(new JenisDokumenSuratKeluar);
 
             return $daftar;
         });
