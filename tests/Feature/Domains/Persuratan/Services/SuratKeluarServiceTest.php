@@ -526,6 +526,36 @@ class SuratKeluarServiceTest extends TestCase
         $this->assertSame(2, SuratKeluar::query()->whereNotNull('nomor')->count());
     }
 
+    public function test_klik_ganda_salin_ke_draf_hanya_menghasilkan_satu_draf_salinan(): void
+    {
+        $lama = $this->susunAjukanDanTolak();
+        $pertama = $this->service()->salinKeDraf($this->petugas, $lama->fresh());
+
+        try {
+            $this->service()->salinKeDraf($this->petugas, $lama->fresh());
+            $this->fail('Seharusnya ditolak.');
+        } catch (ValidationException $galat) {
+            $this->assertSame(['Surat ini sudah punya salinan yang masih berstatus draf.'], $galat->errors()['status']);
+        }
+
+        $this->assertSame(2, SuratKeluar::query()->count());
+        $this->assertSame(1, SuratKeluar::query()->whereKeyNot($lama->getKey())->count());
+        $this->assertSame(1, Activity::query()->where('event', 'surat_keluar_disalin')->count());
+        $this->assertSame(StatusDokumen::Draf, $this->dokumenDari($pertama)->status);
+    }
+
+    public function test_salinan_baru_boleh_dibuat_sesudah_salinan_sebelumnya_diajukan(): void
+    {
+        $lama = $this->susunAjukanDanTolak();
+        $pertama = $this->service()->salinKeDraf($this->petugas, $lama->fresh());
+        $this->service()->ajukan($this->petugas, $pertama);
+
+        $kedua = $this->service()->salinKeDraf($this->petugas, $lama->fresh());
+
+        $this->assertSame(StatusDokumen::Draf, $this->dokumenDari($kedua)->status);
+        $this->assertSame(3, SuratKeluar::query()->count());
+    }
+
     public function test_salin_ke_draf_dicatat_di_log(): void
     {
         $lama = $this->susunAjukanDanTolak();

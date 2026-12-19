@@ -13,6 +13,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * Satu-satunya penulis tabel surat_keluar selain
@@ -117,6 +118,11 @@ class SuratKeluarService
 
     /**
      * Salinan surat yang ditolak atau dicabut sebagai draf baru tanpa nomor.
+     * Baris lama dikunci (lockForUpdate lewat primary key) lebih dulu, lalu
+     * semua pemeriksaan dibaca di bawah kunci itu. Selama salinan sebelumnya
+     * masih Draf, salinan kedua ditolak (klik ganda atau dua petugas); sesudah
+     * salinan itu diajukan, salinan baru boleh dibuat. Hubungan salinan dan
+     * asalnya dibaca dari log aktivitas surat_keluar_disalin (properti dari).
      *
      * @throws AuthorizationException
      * @throws ValidationException
@@ -124,23 +130,29 @@ class SuratKeluarService
     public function salinKeDraf(User $pelaku, SuratKeluar $suratKeluar): SuratKeluar
     {
         $this->pastikanPetugas($pelaku);
-        $dokumenLama = $this->dokumenDari($suratKeluar);
 
-        if ($dokumenLama->status !== StatusDokumen::Ditolak && $dokumenLama->status !== StatusDokumen::Dicabut) {
-            throw ValidationException::withMessages(['status' => 'Hanya surat yang ditolak atau dicabut yang bisa disalin ke draf baru.']);
-        }
+        return DB::transaction(function () use ($pelaku, $suratKeluar): SuratKeluar {
+            SuratKeluar::query()->lockForUpdate()->findOrFail($suratKeluar->getKey());
+            $dokumenLama = $this->dokumenDari($suratKeluar);
 
-        /** @var array<string, mixed> $isian */
-        $isian = $dokumenLama->isian ?? [];
-        $kode = KodeSurat::query()->find($isian['kode_surat_id'] ?? 0);
+            if ($dokumenLama->status !== StatusDokumen::Ditolak && $dokumenLama->status !== StatusDokumen::Dicabut) {
+                throw ValidationException::withMessages(['status' => 'Hanya surat yang ditolak atau dicabut yang bisa disalin ke draf baru.']);
+            }
 
-        if ($kode === null || ! $kode->aktif) {
-            $nama = $kode === null ? 'surat ini' : "Kode surat {$kode->kode}";
+            if ($this->adaSalinanYangMasihDraf($suratKeluar)) {
+                throw ValidationException::withMessages(['status' => 'Surat ini sudah punya salinan yang masih berstatus draf.']);
+            }
 
-            throw ValidationException::withMessages(['kode_surat_id' => "{$nama} sudah tidak aktif. Salinan tidak dibuat; susun surat baru dan pilih kode surat yang aktif."]);
-        }
+            /** @var array<string, mixed> $isian */
+            $isian = $dokumenLama->isian ?? [];
+            $kode = KodeSurat::query()->find($isian['kode_surat_id'] ?? 0);
 
-        return DB::transaction(function () use ($pelaku, $suratKeluar, $isian): SuratKeluar {
+            if ($kode === null || ! $kode->aktif) {
+                $nama = $kode === null ? 'surat ini' : "Kode surat {$kode->kode}";
+
+                throw ValidationException::withMessages(['kode_surat_id' => "{$nama} sudah tidak aktif. Salinan tidak dibuat; susun surat baru dan pilih kode surat yang aktif."]);
+            }
+
             $baru = $this->susun($pelaku, $isian);
 
             activity(KodeSuratService::LOG_NAME)
@@ -151,7 +163,31 @@ class SuratKeluarService
                 ->log(AksiPersuratan::SuratKeluarDisalin->label());
 
             return $baru;
-        });
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * Apakah salinan dari baris ini (menurut log surat_keluar_disalin) masih
+     * berstatus Draf.
+     */
+    private function adaSalinanYangMasihDraf(SuratKeluar $suratKeluar): bool
+    {
+        $idSalinan = Activity::query()
+            ->where('event', AksiPersuratan::SuratKeluarDisalin->value)
+            ->where('properties->dari', $suratKeluar->getKey())
+            ->get()
+            ->map(fn (Activity $log): mixed => $log->properties['id'] ?? null)
+            ->filter()
+            ->all();
+
+        if ($idSalinan === []) {
+            return false;
+        }
+
+        return SuratKeluar::query()
+            ->whereIn('id', $idSalinan)
+            ->whereHas('dokumen', fn ($dokumen) => $dokumen->where('status', StatusDokumen::Draf->value))
+            ->exists();
     }
 
     /**
