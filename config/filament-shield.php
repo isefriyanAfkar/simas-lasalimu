@@ -28,6 +28,7 @@ use App\Filament\Resources\AturanPoins\AturanPoinResource;
 use App\Filament\Resources\HariLiburs\HariLiburResource;
 use App\Filament\Resources\KartuPresensis\KartuPresensiResource;
 use App\Filament\Resources\KelompokMapelPilihans\KelompokMapelPilihanResource;
+use App\Filament\Resources\KodeSurats\KodeSuratResource;
 use App\Filament\Resources\MataPelajarans\MataPelajaranResource;
 use App\Filament\Resources\PengecualianWaktuPresensis\PengecualianWaktuPresensiResource;
 use App\Filament\Resources\PenggantianGurus\PenggantianGuruResource;
@@ -256,6 +257,7 @@ return [
             PenggantianGuruResource::class,
             PertemuanKelasResource::class,
             AturanPoinResource::class,
+            KodeSuratResource::class,
         ],
     ],
 
