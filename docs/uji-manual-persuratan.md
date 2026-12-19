@@ -34,6 +34,17 @@ prasyarat APP_URL untuk QR (bagian prasyarat dokumen itu) berlaku juga di sini.
    di atas 5 MB (mis. 6 MB), serta satu berkas bertipe lain (mis. `.docx`
    atau `.txt`).
 5. HP asli dengan aplikasi kamera bawaan, untuk memindai QR.
+6. **Sebelum menguji unggah** (bagian J), cek batas PHP web di laptop DAN di
+   staging Hostinger (PHP 8.4), lewat halaman **Kesehatan Server**:
+   **upload_max_filesize** minimal `16M` dan **post_max_size** minimal
+   `20M`. Bila lebih kecil, naikkan dulu (di laptop lewat `php.ini` PHP web
+   yang dipakai server lokal, lalu mulai ulang; di staging lewat hPanel,
+   Advanced, PHP Configuration, PHP Options), baru uji unggah. Batas PHP
+   baris perintah bisa berbeda dari PHP web, jadi jangan membaca nilainya
+   dari `php -i`.
+7. **Cadangkan database dev sebelum `php artisan migrate`** (bagian A langkah
+   1). Jangan menjalankan migrate bila file cadangan belum ada dan tidak
+   kosong.
 
 ## A. Persiapan database dev
 
@@ -329,3 +340,13 @@ berbeda dari PHP baris perintah.
 3. Ulangi bagian J langkah 1 dan 2 di staging dengan pindaian ~4 MB (harus
    diterima) dan >5 MB (harus ditolak dengan pesan 5 MB, bukan pesan
    kegagalan kirim).
+4. Uji yang sama di laptop dan di staging, dan bandingkan hasilnya:
+   - Pindaian ±4 MB: **lolos**, surat tercatat dan pindaian bisa dibuka.
+   - Pindaian lebih dari 5 MB: **ditolak** dengan pesan bahasa Indonesia
+     ("Pindaian terlalu besar. Paling besar 5 MB.") di bawah isian
+     pindaian, tanpa baris baru dan tanpa nomor agenda terpakai.
+   - Yang **tidak boleh** muncul: halaman galat 413 ("Request Entity Too
+     Large") atau 500, atau kegagalan unggah tanpa pesan. Bila muncul,
+     batas PHP web atau server (mis. `client_max_body_size`) lebih kecil
+     dari yang diperlukan: catat nilainya di halaman Kesehatan Server dan
+     laporkan, jangan lanjut.
