@@ -483,10 +483,12 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   lockForUpdate lewat primary key di dalam transaksi; dilarang exists() atau
   lockForUpdate pada rentang kosong. Indeks unik (tahun, urut) menjadi
   penjaga terakhir. Nomor tidak pernah dipakai ulang dan melekat pada
-  barisnya. Surat keluar Ditolak bersifat final untuk jenis ini (tidak
-  diubah atau diajukan lagi; dijaga di sisi Persuratan); nomornya tercatat
-  "ditolak, tidak terpakai"; untuk mengulang dipakai "Salin ke draf baru"
-  (baris baru tanpa nomor). Kode surat (tabel kode_surat) hanya ditulis
+  barisnya. Surat keluar berstatus Disetujui, Ditolak, dan Dicabut dikunci
+  (dijaga lewat JenisDokumenSuratKeluar::bolehMenyusun). Koreksi sesudah
+  disetujui: kepala sekolah mencabut, lalu petugas memakai "Salin ke draf
+  baru" (untuk Ditolak dan Dicabut; baris baru tanpa nomor). Nomor Ditolak
+  dan Dicabut tercatat "tidak terpakai" di register dan tidak dipakai
+  ulang. Kode surat (tabel kode_surat) hanya ditulis
   lewat KodeSuratService: kode tidak bisa diubah sesudah ada surat bernomor
   yang memakainya dan tidak bisa dihapus bila dipakai (hanya nonaktif);
   nama boleh diubah. Surat masuk (tabel surat_masuk) hanya ditulis lewat
