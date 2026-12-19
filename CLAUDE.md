@@ -161,12 +161,17 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   dengan panel guru /guru), dan Kesiswaan (E-POIN: aturan poin, catatan
   pelanggaran dan prestasi, saldo awal, tahapan tata tertib dan tindak
   lanjutnya, skorsing, surat, dan rekap), serta dokumen resmi
-  (persetujuan kepala sekolah dan verifikasi QR, intinya di Foundation).
+  (persetujuan kepala sekolah dan verifikasi QR, intinya di Foundation),
+  dan Persuratan (surat menyurat: surat keluar umum sebagai dokumen resmi
+  bernomor dengan register, daftar kode surat, dan register surat masuk
+  dengan pindaian).
   Jangan membuat tabel atau kode
   untuk presensi kegiatan, perpustakaan, notifikasi (termasuk pengiriman
   ke orang tua atau WA Gateway; E-POIN hanya menyediakan titik sambung),
-  atau halaman jurnal publik.
-- Struktur: app/Domains/{Foundation,Academic,People,Attendance,Kesiswaan}/{Models,Services,Enums}.
+  halaman jurnal publik, disposisi surat, templat surat keterangan, surat
+  tugas, templat surat yang bisa diubah sekolah, klasifikasi arsip lengkap,
+  atau ekspor register.
+- Struktur: app/Domains/{Foundation,Academic,People,Attendance,Kesiswaan,Persuratan}/{Models,Services,Enums}.
   Kelas pengaturan (spatie/laravel-settings) di app/Domains/Foundation/Settings;
   settings migration di database/settings.
   Tampilan Filament di app/Filament. Policy di app/Domains/{Domain}/Policies.
@@ -452,6 +457,46 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   riwayat jabatan. Halaman publik /verifikasi/{kode} hanya menampilkan
   status (Sah, Dicabut, Tidak ditemukan) dan kolom publik jenis itu,
   tidak pernah data pribadi. Cetakan sistem lain tidak memakai modul ini.
+- Persuratan. Petugas Persuratan (satu atau lebih PTK aktif, guru maupun
+  tendik, dari PengaturanSekolah::petugas_persuratan_ptk_ids) selalu dibaca
+  lewat App\Domains\Persuratan\Services\PetugasPersuratan, tanpa peran
+  Spatie. Petugas menyusun dan mengajukan surat keluar, mencatat dan
+  mengoreksi surat masuk, dan melihat kedua register; operator melihat
+  kedua register dan mengelola kode surat, tidak menyusun; kepala sekolah
+  menyetujui lewat alur dokumen resmi dan melihat kedua register. Operator
+  dan super admin tidak melihat PDF surat keluar kecuali ia sendiri petugas.
+  Panel /guru terbuka juga bagi PTK aktif yang menjadi Petugas Persuratan
+  (lewat kontrak Foundation yang diisi Persuratan, dipakai
+  User::canAccessPanel). Tolak-bawaan: setiap halaman, resource, dan widget
+  /guru wajib punya penjaga; petugas yang bukan guru hanya membuka dasbor
+  dan halaman persuratan; test yang menelusuri registry panel /guru menjaga
+  ini. Surat keluar (tabel surat_keluar) hanya ditulis lewat
+  SuratKeluarService; dokumen resminya tetap lewat DokumenResmiService
+  (jenis surat-keluar-umum). Salinan kolom register (kode_surat_id, hal,
+  alamat_penerima, sifat) ditulis dalam transaksi yang sama dengan isian.
+  Nomor surat keluar berbentuk {kode}/{urut 3 digit}/{bulan Romawi}/{tahun},
+  satu urutan lintas kode, diulang tiap tahun kalender, diberikan saat
+  ajukan lewat hook JenisDokumenBernomor di dalam transaksi ajukan
+  (attempts 3); isiSaatIni hanya membaca nomor tersimpan. Penghitung nomor
+  (surat keluar dan agenda surat masuk) satu baris per jenis per tahun:
+  baris dipastikan dengan insertOrIgnore di luar transaksi, lalu
+  lockForUpdate lewat primary key di dalam transaksi; dilarang exists() atau
+  lockForUpdate pada rentang kosong. Indeks unik (tahun, urut) menjadi
+  penjaga terakhir. Nomor tidak pernah dipakai ulang dan melekat pada
+  barisnya. Surat keluar Ditolak bersifat final untuk jenis ini (tidak
+  diubah atau diajukan lagi; dijaga di sisi Persuratan); nomornya tercatat
+  "ditolak, tidak terpakai"; untuk mengulang dipakai "Salin ke draf baru"
+  (baris baru tanpa nomor). Kode surat (tabel kode_surat) hanya ditulis
+  lewat KodeSuratService: kode tidak bisa diubah sesudah ada surat bernomor
+  yang memakainya dan tidak bisa dihapus bila dipakai (hanya nonaktif);
+  nama boleh diubah. Surat masuk (tabel surat_masuk) hanya ditulis lewat
+  SuratMasukService: bukan dokumen resmi (tanpa persetujuan, QR, atau
+  disposisi); nomor agenda urut per tahun tidak pernah berubah; tanpa hapus,
+  salah catat ditandai batal dengan alasan; koreksi tercatat di log
+  aktivitas. Pindaian hanya di disk privat, diunduh hanya lewat rute
+  berizin, tidak pernah lewat URL publik. Kop surat (surat tindak lanjut
+  dan surat keluar) berasal dari satu partial di resources/views/cetak/bagian;
+  templat roster punya kop sendiri.
 - Penghapusan:
   - Data yang punya riwayat dan dirujuk data lain tidak dihapus, tetapi
     diganti statusnya (nonaktifkan dan aktifkan), seperti mata pelajaran dan
