@@ -7,6 +7,7 @@ use App\Domains\Foundation\Enums\Agama;
 use App\Domains\Foundation\Enums\JenisKelamin;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Policies\UserPolicy;
+use App\Domains\Foundation\Services\AksesPanelGuru;
 use App\Domains\Foundation\Services\KunciNikTidakSiap;
 use App\Domains\Foundation\Services\PenjagaNik;
 use App\Domains\People\Models\Ptk;
@@ -83,7 +84,8 @@ class User extends Authenticatable implements FilamentUser
     /**
      * Hanya akun aktif yang masuk panel:
      * - panel guru: akun yang punya data PTK berjenis guru dan berstatus
-     *   aktif;
+     *   aktif, atau yang diizinkan kontrak AksesPanelGuru (PTK aktif yang
+     *   menjadi Petugas Persuratan, guru maupun tendik);
      * - panel admin (dan panel lain): akun yang punya peran panel.
      */
     public function canAccessPanel(Panel $panel): bool
@@ -93,8 +95,17 @@ class User extends Authenticatable implements FilamentUser
         }
 
         return $panel->getId() === 'guru'
-            ? $this->ptk?->adalahGuruAktif() === true
+            ? $this->bisaMembukaPanelGuru()
             : $this->hasAnyRole(Peran::nilaiPanel());
+    }
+
+    /**
+     * Apakah akun ini boleh membuka panel guru: guru aktif, atau diizinkan
+     * kontrak AksesPanelGuru. Tidak memeriksa status akun.
+     */
+    private function bisaMembukaPanelGuru(): bool
+    {
+        return $this->ptk?->adalahGuruAktif() === true || app(AksesPanelGuru::class)->bolehMembuka($this);
     }
 
     /**
@@ -198,7 +209,8 @@ class User extends Authenticatable implements FilamentUser
 
     /**
      * Apakah akun aktif ini punya panel untuk dibuka selain kios: punya
-     * peran panel selain perangkat presensi, atau guru aktif (panel guru).
+     * peran panel selain perangkat presensi, atau boleh membuka panel guru
+     * (guru aktif atau Petugas Persuratan aktif).
      */
     public function bisaMembukaPanel(): bool
     {
@@ -208,7 +220,7 @@ class User extends Authenticatable implements FilamentUser
 
         $peranPanel = array_values(array_diff(Peran::nilaiPanel(), [Peran::PerangkatPresensi->value]));
 
-        return $this->hasAnyRole($peranPanel) || $this->ptk?->adalahGuruAktif() === true;
+        return $this->hasAnyRole($peranPanel) || $this->bisaMembukaPanelGuru();
     }
 
     /**

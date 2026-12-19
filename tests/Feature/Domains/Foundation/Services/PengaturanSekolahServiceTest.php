@@ -496,6 +496,84 @@ class PengaturanSekolahServiceTest extends TestCase
         $this->assertSame([$hafida->id => 'Dra. Hafida, S.Pd.', $sari->id => 'Sari'], $this->service()->opsiPembinaKesiswaan());
     }
 
+    public function test_petugas_persuratan_kosong_sampai_diisi(): void
+    {
+        $this->assertSame([], $this->freshSettings()->petugas_persuratan_ptk_ids);
+    }
+
+    public function test_petugas_persuratan_guru_dan_tendik_aktif_tersimpan_dan_dicatat(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $guru = $this->ptk('Hafida', StatusPtk::Aktif);
+        $tendik = $this->ptk('Budi', StatusPtk::Aktif, ['jenis_ptk' => JenisPtk::Tendik]);
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'petugas_persuratan_ptk_ids' => [$tendik->id, (string) $guru->id]]);
+
+        $tersimpan = $this->freshSettings()->petugas_persuratan_ptk_ids;
+        $this->assertEqualsCanonicalizing([$guru->id, $tendik->id], $tersimpan);
+        $log = Activity::query()->where('event', 'pengaturan_sekolah_diubah')->latest('id')->firstOrFail();
+        $this->assertEqualsCanonicalizing([$guru->id, $tendik->id], $log->attribute_changes['attributes']['petugas_persuratan_ptk_ids']);
+        $this->assertSame([], $log->attribute_changes['old']['petugas_persuratan_ptk_ids']);
+    }
+
+    public function test_petugas_persuratan_harus_ptk_aktif(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $nonaktif = $this->ptk('Darto', StatusPtk::Pensiun);
+
+        foreach ([$nonaktif->id, 999999, 'abc'] as $id) {
+            try {
+                $this->service()->simpan($superAdmin, [...$this->validData(), 'petugas_persuratan_ptk_ids' => [$id]]);
+                $this->fail("Petugas persuratan {$id} diterima.");
+            } catch (ValidationException $exception) {
+                $this->assertSame(['Petugas Persuratan harus PTK yang berstatus aktif.'], $exception->errors()['petugas_persuratan_ptk_ids.0']);
+            }
+        }
+
+        $this->assertSame([], $this->freshSettings()->petugas_persuratan_ptk_ids);
+    }
+
+    public function test_petugas_persuratan_tanpa_duplikat(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $guru = $this->ptk('Hafida', StatusPtk::Aktif);
+
+        try {
+            $this->service()->simpan($superAdmin, [...$this->validData(), 'petugas_persuratan_ptk_ids' => [$guru->id, (string) $guru->id]]);
+            $this->fail('Duplikat diterima.');
+        } catch (ValidationException $exception) {
+            $this->assertContains('Petugas Persuratan tidak boleh dipilih dua kali.', array_merge(...array_values($exception->errors())));
+        }
+
+        $this->assertSame([], $this->freshSettings()->petugas_persuratan_ptk_ids);
+    }
+
+    public function test_petugas_persuratan_boleh_kosong_dan_yang_tersimpan_tidak_aktif_boleh_tetap(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $guru = $this->ptk('Hafida', StatusPtk::Aktif);
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'petugas_persuratan_ptk_ids' => [$guru->id]]);
+        $guru->update(['status' => StatusPtk::Pensiun, 'tanggal_keluar' => '2026-11-02']);
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'telepon' => '0402999999', 'petugas_persuratan_ptk_ids' => [$guru->id]]);
+        $this->assertSame([$guru->id], $this->freshSettings()->petugas_persuratan_ptk_ids);
+        $this->assertSame([$guru->id => 'Hafida (tidak aktif)'], $this->service()->opsiPetugasPersuratan());
+
+        $this->service()->simpan($superAdmin, [...$this->validData(), 'petugas_persuratan_ptk_ids' => []]);
+        $this->assertSame([], $this->freshSettings()->petugas_persuratan_ptk_ids);
+    }
+
+    public function test_pilihan_petugas_persuratan_guru_dan_tendik_aktif_urut_nama_bergelar(): void
+    {
+        $sari = $this->ptk('Sari', StatusPtk::Aktif);
+        $hafida = $this->ptk('Hafida', StatusPtk::Aktif, ['gelar_depan' => 'Dra.', 'gelar_belakang' => 'S.Pd.']);
+        $budi = $this->ptk('Budi', StatusPtk::Aktif, ['jenis_ptk' => JenisPtk::Tendik]);
+        $this->ptk('Darto', StatusPtk::Pensiun);
+
+        $this->assertSame([$budi->id => 'Budi', $hafida->id => 'Dra. Hafida, S.Pd.', $sari->id => 'Sari'], $this->service()->opsiPetugasPersuratan());
+    }
+
     public function test_panel_name_is_null_before_the_settings_are_first_saved(): void
     {
         $this->assertNull($this->service()->namaPanel());

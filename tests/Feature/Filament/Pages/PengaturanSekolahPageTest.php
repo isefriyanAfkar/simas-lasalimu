@@ -190,6 +190,25 @@ class PengaturanSekolahPageTest extends TestCase
         $this->assertSame($hafida->id, app(PengaturanSekolah::class)->pembina_kesiswaan_ptk_id);
     }
 
+    public function test_form_menyimpan_petugas_persuratan_dari_pilihan_ptk_aktif_guru_dan_tendik(): void
+    {
+        $this->actingAs(User::factory()->superAdmin()->create());
+        $hafida = Ptk::factory()->for(User::factory()->state(['name' => 'Hafida']))->create(['gelar_depan' => null, 'gelar_belakang' => null]);
+        $budi = Ptk::factory()->tendik()->for(User::factory()->state(['name' => 'Budi']))->create(['gelar_depan' => null, 'gelar_belakang' => null]);
+
+        Livewire::test(KelolaPengaturanSekolah::class)
+            ->assertFormFieldExists('petugas_persuratan_ptk_ids', fn (Select $field): bool => $field->getLabel() === 'Petugas Persuratan'
+                && $field->isMultiple()
+                && $field->getOptions() === [$budi->id => 'Budi', $hafida->id => 'Hafida']
+                && ! $field->isRequired())
+            ->fillForm(['nama_sekolah' => 'SMA Negeri 1 Lasalimu', 'petugas_persuratan_ptk_ids' => [$budi->id, $hafida->id]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        app()->forgetInstance(PengaturanSekolah::class);
+        $this->assertEqualsCanonicalizing([$budi->id, $hafida->id], app(PengaturanSekolah::class)->petugas_persuratan_ptk_ids);
+    }
+
     public function test_kepala_sekolah_tersimpan_yang_pensiun_diberi_peringatan_dan_isian_lain_tetap_tersimpan(): void
     {
         $superAdmin = User::factory()->superAdmin()->create();

@@ -6,6 +6,7 @@ use App\Domains\Attendance\Services\BlokPertemuan;
 use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Foundation\Models\User;
 use App\Domains\People\Models\Ptk;
+use App\Filament\Support\KhususGuru;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
@@ -25,6 +26,8 @@ use Livewire\Attributes\Locked;
  */
 class MengajarDiLuarJadwal extends Page
 {
+    use KhususGuru;
+
     protected string $view = 'filament.guru.pages.mengajar-di-luar-jadwal';
 
     protected static ?string $title = 'Mengajar di luar jadwal';

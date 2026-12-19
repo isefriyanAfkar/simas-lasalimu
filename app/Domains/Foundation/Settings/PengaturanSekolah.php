@@ -23,6 +23,10 @@ use Spatie\LaravelSettings\Settings;
  *   menyalin penanda tangan saat disetujui.
  * - pembina_kesiswaan_ptk_id: guru aktif yang menjadi Pembina Kesiswaan di
  *   E-POIN; hak E-POIN dibaca lewat PetugasKesiswaan. Kosong sampai diisi.
+ * - petugas_persuratan_ptk_ids: id PTK aktif (guru atau tendik, satu atau
+ *   lebih, tanpa duplikat) yang menjadi Petugas Persuratan; hak persuratan
+ *   dibaca lewat App\Domains\Persuratan\Services\PetugasPersuratan.
+ *   Daftar kosong sampai diisi.
  * - tempat_tanda_tangan: kota di atas tanda tangan ("Lasalimu, 7 Desember
  *   2026").
  * - kop_instansi: baris kop di atas nama sekolah, urut dari atas
@@ -53,6 +57,8 @@ class PengaturanSekolah extends Settings
     public ?int $kepala_sekolah_ptk_id;
 
     public ?int $pembina_kesiswaan_ptk_id;
+
+    public array $petugas_persuratan_ptk_ids;
 
     public ?string $tempat_tanda_tangan;
 

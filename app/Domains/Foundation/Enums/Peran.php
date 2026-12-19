@@ -14,8 +14,9 @@ namespace App\Domains\Foundation\Enums;
  * - peran staf (guru, tendik) mengikuti data guru dan staf (PTK), tidak
  *   pernah membuka panel admin, dan tidak pernah diubah Kelola Pengguna.
  *   Panel guru (/guru) tidak ditentukan peran ini, tetapi data PTK-nya:
- *   akun aktif dengan PTK berjenis guru yang berstatus aktif
- *   (User::canAccessPanel);
+ *   akun aktif dengan PTK berjenis guru yang berstatus aktif, atau PTK
+ *   aktif (guru maupun tendik) yang menjadi Petugas Persuratan lewat
+ *   kontrak AksesPanelGuru (User::canAccessPanel);
  * - peran siswa mengikuti data siswa, tidak pernah membuka panel admin, dan
  *   tidak pernah diubah Kelola Pengguna. Siswa kelak masuk lewat panelnya
  *   sendiri, dengan NIS sebagai nama pengguna;

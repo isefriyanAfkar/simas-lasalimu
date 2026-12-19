@@ -16,6 +16,7 @@ use App\Domains\Kesiswaan\Services\PoinService;
 use App\Domains\Kesiswaan\Services\PoinSiswa;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Support\GalatValidasi;
+use App\Filament\Support\KhususGuru;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
@@ -51,6 +52,7 @@ use Illuminate\Validation\ValidationException;
 class CatatPelanggaran extends Page implements HasTable
 {
     use InteractsWithTable;
+    use KhususGuru;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedExclamationTriangle;
 
@@ -66,7 +68,7 @@ class CatatPelanggaran extends Page implements HasTable
     {
         $pengguna = self::pengguna();
 
-        return $pengguna !== null && app(PetugasKesiswaan::class)->bolehMencatatPelanggaran($pengguna);
+        return static::penggunaAdalahGuruAktif() && $pengguna !== null && app(PetugasKesiswaan::class)->bolehMencatatPelanggaran($pengguna);
     }
 
     public static function shouldRegisterNavigation(): bool

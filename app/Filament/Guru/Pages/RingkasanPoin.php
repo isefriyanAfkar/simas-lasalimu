@@ -5,6 +5,7 @@ namespace App\Filament\Guru\Pages;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Services\PoinSiswa;
+use App\Filament\Support\KhususGuru;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
@@ -21,6 +22,8 @@ use Filament\Support\Icons\Heroicon;
  */
 class RingkasanPoin extends Page
 {
+    use KhususGuru;
+
     protected string $view = 'filament.guru.pages.ringkasan-poin';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
@@ -37,7 +40,7 @@ class RingkasanPoin extends Page
     {
         $pengguna = self::pengguna();
 
-        return $pengguna !== null && app(PoinSiswa::class)->bolehMelihatRahasia($pengguna);
+        return static::penggunaAdalahGuruAktif() && $pengguna !== null && app(PoinSiswa::class)->bolehMelihatRahasia($pengguna);
     }
 
     public static function shouldRegisterNavigation(): bool

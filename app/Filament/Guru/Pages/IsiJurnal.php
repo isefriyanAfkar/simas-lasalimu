@@ -12,6 +12,7 @@ use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PemrosesFoto;
 use App\Domains\Foundation\Services\WaktuSekolah;
+use App\Filament\Support\KhususGuru;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
@@ -52,6 +53,7 @@ use Livewire\Features\SupportFileUploads\WithFileUploads;
  */
 class IsiJurnal extends Page
 {
+    use KhususGuru;
     use WithFileUploads {
         _startUpload as protected mulaiUnggahLivewire;
     }

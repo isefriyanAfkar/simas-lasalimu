@@ -120,6 +120,12 @@ class KelolaPengaturanSekolah extends SettingsPage
                             ->options(fn (): array => app(PengaturanSekolahService::class)->opsiPembinaKesiswaan())
                             ->searchable()
                             ->helperText('Guru aktif yang membina kesiswaan; dipakai untuk hak E-POIN. Boleh dikosongkan.'),
+                        Select::make('petugas_persuratan_ptk_ids')
+                            ->label('Petugas Persuratan')
+                            ->multiple()
+                            ->options(fn (): array => app(PengaturanSekolahService::class)->opsiPetugasPersuratan())
+                            ->searchable()
+                            ->helperText('PTK aktif (guru atau tendik) yang menyusun surat keluar dan mencatat surat masuk. Boleh lebih dari satu; boleh dikosongkan.'),
                         TextInput::make('tempat_tanda_tangan')
                             ->label('Tempat tanda tangan')
                             ->placeholder('Nama kota atau kecamatan')

@@ -39,6 +39,10 @@ use Spatie\LaravelSettings\Exceptions\MissingSettings;
  *   aktif (kontrak CalonPembinaKesiswaan, diisi People); boleh kosong.
  *   Pembina tersimpan yang kemudian tidak aktif tidak menghalangi
  *   penyimpanan isian lain;
+ * - petugas_persuratan_ptk_ids daftar PTK aktif (guru atau tendik; kontrak
+ *   CalonPetugasPersuratan, diisi People), tanpa duplikat, boleh kosong;
+ *   yang sudah tersimpan dan kemudian tidak aktif tidak menghalangi
+ *   penyimpanan isian lain. Disimpan terurut naik;
  * - tempat_tanda_tangan paling banyak 100 huruf;
  * - kop_instansi daftar baris: spasi tepi dipangkas, baris kosong dibuang,
  *   lalu paling banyak 5 baris dan 150 huruf per baris;
@@ -72,7 +76,7 @@ class PengaturanSekolahService
      */
     private const array FIELDS = [
         'nama_sekolah', 'npsn', 'jenjang', 'alamat', 'telepon', 'email', 'logo', 'zona_waktu',
-        'kepala_sekolah_ptk_id', 'pembina_kesiswaan_ptk_id', 'tempat_tanda_tangan', 'kop_instansi', 'logo_instansi',
+        'kepala_sekolah_ptk_id', 'pembina_kesiswaan_ptk_id', 'petugas_persuratan_ptk_ids', 'tempat_tanda_tangan', 'kop_instansi', 'logo_instansi',
     ];
 
     /**
@@ -85,6 +89,7 @@ class PengaturanSekolahService
     public function __construct(
         private CalonKepalaSekolah $calonKepalaSekolah,
         private CalonPembinaKesiswaan $calonPembinaKesiswaan,
+        private CalonPetugasPersuratan $calonPetugasPersuratan,
     ) {}
 
     /**
@@ -187,6 +192,30 @@ class PengaturanSekolahService
     }
 
     /**
+     * Petugas Persuratan yang boleh dipilih: PTK berstatus aktif (guru atau
+     * tendik), urut nama, sebagai id => nama lengkap bergelar. Petugas
+     * tersimpan yang sudah tidak aktif ikut di depan dengan tanda "(tidak
+     * aktif)", supaya isian lain tetap bisa disimpan tanpa menggantinya.
+     *
+     * @return array<int, string>
+     */
+    public function opsiPetugasPersuratan(): array
+    {
+        $pilihan = $this->calonPetugasPersuratan->pilihan();
+        $tidakAktif = [];
+
+        foreach ($this->settings()->petugas_persuratan_ptk_ids as $id) {
+            $nama = array_key_exists($id, $pilihan) ? null : $this->calonPetugasPersuratan->namaLengkap($id);
+
+            if ($nama !== null) {
+                $tidakAktif[$id] = "{$nama} (tidak aktif)";
+            }
+        }
+
+        return $tidakAktif + $pilihan;
+    }
+
+    /**
      * Apakah kepala sekolah tersimpan bukan guru aktif (nonaktif, tendik,
      * atau datanya hilang), untuk peringatan di layar. Kosong berarti
      * tidak ada yang diperingatkan.
@@ -249,11 +278,18 @@ class PengaturanSekolahService
      * sebelum diperiksa.
      *
      * @param  array<string, mixed>  $data
-     * @return array{nama_sekolah: string, npsn: ?string, jenjang: ?string, alamat: ?string, telepon: ?string, email: ?string, logo: ?string, zona_waktu: ?string, kepala_sekolah_ptk_id: ?int, pembina_kesiswaan_ptk_id: ?int, tempat_tanda_tangan: ?string, kop_instansi: list<string>, logo_instansi: ?string}
+     * @return array{nama_sekolah: string, npsn: ?string, jenjang: ?string, alamat: ?string, telepon: ?string, email: ?string, logo: ?string, zona_waktu: ?string, kepala_sekolah_ptk_id: ?int, pembina_kesiswaan_ptk_id: ?int, petugas_persuratan_ptk_ids: list<int>, tempat_tanda_tangan: ?string, kop_instansi: list<string>, logo_instansi: ?string}
      */
     private function validate(array $data, PengaturanSekolah $current): array
     {
         $data = array_intersect_key($data, array_flip(self::FIELDS));
+
+        if (is_array($data['petugas_persuratan_ptk_ids'] ?? null)) {
+            $data['petugas_persuratan_ptk_ids'] = array_values(array_map(
+                fn (mixed $id): mixed => is_string($id) && ctype_digit($id) ? (int) $id : $id,
+                $data['petugas_persuratan_ptk_ids'],
+            ));
+        }
 
         if (is_array($data['kop_instansi'] ?? null)) {
             $data['kop_instansi'] = array_values(array_filter(
@@ -262,7 +298,7 @@ class PengaturanSekolahService
             ));
         }
 
-        /** @var array{nama_sekolah: string, npsn?: ?string, jenjang?: ?string, alamat?: ?string, telepon?: ?string, email?: ?string, logo?: ?string, zona_waktu?: string, kepala_sekolah_ptk_id?: mixed, pembina_kesiswaan_ptk_id?: mixed, tempat_tanda_tangan?: ?string, kop_instansi?: ?list<string>, logo_instansi?: ?string} $validated */
+        /** @var array{nama_sekolah: string, npsn?: ?string, jenjang?: ?string, alamat?: ?string, telepon?: ?string, email?: ?string, logo?: ?string, zona_waktu?: string, kepala_sekolah_ptk_id?: mixed, pembina_kesiswaan_ptk_id?: mixed, petugas_persuratan_ptk_ids?: ?list<int>, tempat_tanda_tangan?: ?string, kop_instansi?: ?list<string>, logo_instansi?: ?string} $validated */
         $validated = Validator::make($data, [
             'zona_waktu' => ['sometimes', 'required', 'string', Rule::enum(ZonaWaktu::class)],
             'nama_sekolah' => ['required', 'string', 'max:255'],
@@ -295,11 +331,21 @@ class PengaturanSekolahService
                     $fail('Pembina kesiswaan harus guru yang berstatus aktif.');
                 }
             }],
+            'petugas_persuratan_ptk_ids' => ['nullable', 'array', 'list'],
+            'petugas_persuratan_ptk_ids.*' => ['integer', 'distinct', function (string $attribute, mixed $value, Closure $fail) use ($current): void {
+                if (is_int($value) && ! in_array($value, $current->petugas_persuratan_ptk_ids, true) && ! $this->calonPetugasPersuratan->aktif($value)) {
+                    $fail('Petugas Persuratan harus PTK yang berstatus aktif.');
+                }
+            }],
             'tempat_tanda_tangan' => ['nullable', 'string', 'max:100'],
             'kop_instansi' => ['nullable', 'array', 'list', 'max:'.self::BARIS_KOP_MAKS],
             'kop_instansi.*' => ['string', 'max:150'],
         ], [
             'npsn.regex' => 'NPSN harus terdiri dari tepat 8 digit angka.',
+            'petugas_persuratan_ptk_ids.array' => 'Petugas Persuratan harus berupa daftar PTK.',
+            'petugas_persuratan_ptk_ids.list' => 'Petugas Persuratan harus berupa daftar PTK.',
+            'petugas_persuratan_ptk_ids.*.integer' => 'Petugas Persuratan harus PTK yang berstatus aktif.',
+            'petugas_persuratan_ptk_ids.*.distinct' => 'Petugas Persuratan tidak boleh dipilih dua kali.',
             'kop_instansi.array' => 'Kop harus berupa daftar baris.',
             'kop_instansi.list' => 'Kop harus berupa daftar baris.',
             'kop_instansi.max' => 'Kop paling banyak '.self::BARIS_KOP_MAKS.' baris.',
@@ -322,10 +368,26 @@ class PengaturanSekolahService
             'zona_waktu' => $validated['zona_waktu'] ?? null,
             'kepala_sekolah_ptk_id' => isset($validated['kepala_sekolah_ptk_id']) ? (int) $validated['kepala_sekolah_ptk_id'] : null,
             'pembina_kesiswaan_ptk_id' => isset($validated['pembina_kesiswaan_ptk_id']) ? (int) $validated['pembina_kesiswaan_ptk_id'] : null,
+            'petugas_persuratan_ptk_ids' => $this->urutkanId($validated['petugas_persuratan_ptk_ids'] ?? []),
             'tempat_tanda_tangan' => $validated['tempat_tanda_tangan'] ?? null,
             'kop_instansi' => $validated['kop_instansi'] ?? [],
             'logo_instansi' => $validated['logo_instansi'] ?? null,
         ];
+    }
+
+    /**
+     * Id terurut naik, supaya log tidak mencatat perubahan yang hanya
+     * urutan.
+     *
+     * @param  array<array-key, int>  $ids
+     * @return list<int>
+     */
+    private function urutkanId(array $ids): array
+    {
+        $ids = array_map('intval', array_values($ids));
+        sort($ids);
+
+        return $ids;
     }
 
     /**

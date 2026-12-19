@@ -7,6 +7,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Kesiswaan\Enums\TahapPoin;
 use App\Domains\Kesiswaan\Services\PoinSiswa;
 use App\Domains\People\Models\Siswa;
+use App\Filament\Support\KhususGuru;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
@@ -41,6 +42,7 @@ use Livewire\Attributes\Url;
 class ProfilPoinSiswa extends Page implements HasTable
 {
     use InteractsWithTable;
+    use KhususGuru;
 
     protected string $view = 'filament.guru.pages.profil-poin-siswa';
 
@@ -61,7 +63,7 @@ class ProfilPoinSiswa extends Page implements HasTable
     {
         $pengguna = self::pengguna();
 
-        return $pengguna !== null && app(PoinSiswa::class)->bolehMembukaProfil($pengguna);
+        return static::penggunaAdalahGuruAktif() && $pengguna !== null && app(PoinSiswa::class)->bolehMembukaProfil($pengguna);
     }
 
     public static function shouldRegisterNavigation(): bool

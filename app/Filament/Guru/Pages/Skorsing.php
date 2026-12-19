@@ -8,6 +8,7 @@ use App\Domains\Kesiswaan\Services\PilihanSiswaPoin;
 use App\Domains\Kesiswaan\Services\PoinSiswa;
 use App\Domains\Kesiswaan\Services\SkorsingService;
 use App\Filament\Support\GalatValidasi;
+use App\Filament\Support\KhususGuru;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -42,6 +43,7 @@ use Illuminate\Validation\ValidationException;
 class Skorsing extends Page implements HasTable
 {
     use InteractsWithTable;
+    use KhususGuru;
 
     protected string $view = 'filament.guru.pages.skorsing';
 
@@ -63,7 +65,7 @@ class Skorsing extends Page implements HasTable
     {
         $pengguna = self::pengguna();
 
-        return $pengguna !== null && app(PoinSiswa::class)->bolehMelihatRahasia($pengguna);
+        return static::penggunaAdalahGuruAktif() && $pengguna !== null && app(PoinSiswa::class)->bolehMelihatRahasia($pengguna);
     }
 
     public static function shouldRegisterNavigation(): bool

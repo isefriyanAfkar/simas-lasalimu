@@ -7,6 +7,7 @@ use App\Domains\Attendance\Policies\RekapPresensiKelasPolicy;
 use App\Domains\Attendance\Services\RekapPresensiKelas;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
+use App\Filament\Support\KhususGuru;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -37,6 +38,8 @@ use Livewire\Attributes\Url;
  */
 class RekapKelas extends Page
 {
+    use KhususGuru;
+
     /**
      * Kolom jumlah kehadiran: semua status untuk yang melihat lengkap, alpa
      * dan bolos saja untuk guru BK.
@@ -82,7 +85,7 @@ class RekapKelas extends Page
     {
         $pengguna = Filament::auth()->user();
 
-        return $pengguna instanceof User && Gate::forUser($pengguna)->allows('lihatRekapPresensiKelas');
+        return static::penggunaAdalahGuruAktif() && $pengguna instanceof User && Gate::forUser($pengguna)->allows('lihatRekapPresensiKelas');
     }
 
     public static function shouldRegisterNavigation(): bool

@@ -12,6 +12,7 @@ use App\Domains\Kesiswaan\Services\PoinSiswa;
 use App\Domains\Kesiswaan\Services\TindakLanjutService;
 use App\Filament\Support\AksiSuratTindakLanjut;
 use App\Filament\Support\GalatValidasi;
+use App\Filament\Support\KhususGuru;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -47,6 +48,7 @@ use Illuminate\Validation\ValidationException;
 class TindakLanjut extends Page implements HasTable
 {
     use InteractsWithTable;
+    use KhususGuru;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;
 
@@ -62,7 +64,7 @@ class TindakLanjut extends Page implements HasTable
     {
         $pengguna = self::pengguna();
 
-        return $pengguna !== null && app(PetugasKesiswaan::class)->akunAdalahBk($pengguna);
+        return static::penggunaAdalahGuruAktif() && $pengguna !== null && app(PetugasKesiswaan::class)->akunAdalahBk($pengguna);
     }
 
     public static function shouldRegisterNavigation(): bool

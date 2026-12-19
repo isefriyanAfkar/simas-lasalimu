@@ -1,0 +1,40 @@
+<?php
+
+namespace App\Domains\People\Services;
+
+use App\Domains\Foundation\Services\CalonPetugasPersuratan;
+use App\Domains\People\Enums\StatusPtk;
+use App\Domains\People\Models\Ptk;
+
+/**
+ * Calon Petugas Persuratan untuk Pengaturan Sekolah
+ * (App\Domains\Foundation\Services\PengaturanSekolahService), diikat di
+ * AppServiceProvider: PTK berstatus aktif, guru maupun tendik. Hanya
+ * membaca.
+ */
+class PetugasPersuratanDariPtk implements CalonPetugasPersuratan
+{
+    public function pilihan(): array
+    {
+        return Ptk::query()
+            ->with('user')
+            ->where('status', StatusPtk::Aktif->value)
+            ->get()
+            ->sortBy(fn (Ptk $ptk): string => $ptk->user->name)
+            ->mapWithKeys(fn (Ptk $ptk): array => [(int) $ptk->getKey() => $ptk->nama_lengkap])
+            ->all();
+    }
+
+    public function aktif(int $ptkId): bool
+    {
+        return Ptk::query()
+            ->whereKey($ptkId)
+            ->where('status', StatusPtk::Aktif->value)
+            ->exists();
+    }
+
+    public function namaLengkap(int $ptkId): ?string
+    {
+        return Ptk::query()->with('user')->find($ptkId)?->nama_lengkap;
+    }
+}
