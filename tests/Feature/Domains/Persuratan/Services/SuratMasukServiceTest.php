@@ -342,6 +342,30 @@ class SuratMasukServiceTest extends TestCase
         $this->assertSame($baru, $surat->fresh()->pindaian);
     }
 
+    public function test_folder_unggahan_untuk_tahun_ada_di_folder_milik_service(): void
+    {
+        $this->assertSame('pindaian-surat-masuk/2026', $this->service()->folderUntukTahun(2026));
+        $this->assertSame('pindaian-surat-masuk/0999', $this->service()->folderUntukTahun(999));
+    }
+
+    public function test_unggahan_tak_terpakai_dibuang_hanya_di_folder_sendiri_dan_bila_tak_dipakai_surat(): void
+    {
+        $yatim = $this->simpanPdf('pindaian-surat-masuk/2026/yatim.pdf');
+        $dipakai = $this->simpanPdf('pindaian-surat-masuk/2026/dipakai.pdf');
+        $luar = $this->simpanPdf('foto-pengguna/orang.pdf');
+        $this->service()->catat($this->petugas, $this->data(['pindaian' => $dipakai]));
+
+        $this->service()->buangUnggahanTakTerpakai($yatim);
+        $this->service()->buangUnggahanTakTerpakai($dipakai);
+        $this->service()->buangUnggahanTakTerpakai($luar);
+        $this->service()->buangUnggahanTakTerpakai('pindaian-surat-masuk/2026/../../foto-pengguna/orang.pdf');
+        $this->service()->buangUnggahanTakTerpakai(null);
+
+        Storage::disk('local')->assertMissing($yatim);
+        Storage::disk('local')->assertExists($dipakai);
+        Storage::disk('local')->assertExists($luar);
+    }
+
     public function test_ganti_pindaian_tak_sah_tidak_menghapus_berkas_lama(): void
     {
         $lama = $this->simpanPdf('pindaian-surat-masuk/2026/lama.pdf');

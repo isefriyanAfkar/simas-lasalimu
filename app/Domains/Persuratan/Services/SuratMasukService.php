@@ -238,6 +238,32 @@ class SuratMasukService
     }
 
     /**
+     * Folder tujuan unggahan layar untuk satu tahun: FOLDER/{tahun 4 digit}.
+     */
+    public function folderUntukTahun(int $tahun): string
+    {
+        return self::FOLDER.'/'.sprintf('%04d', $tahun);
+    }
+
+    /**
+     * Membuang unggahan layar yang tidak jadi dipakai (misalnya isian
+     * ditolak sesudah berkasnya tersimpan): hanya bila path ada di folder
+     * milik Service ini dan tidak dipakai surat mana pun.
+     */
+    public function buangUnggahanTakTerpakai(?string $path): void
+    {
+        if ($path === null || ! $this->diFolderSendiri($path)) {
+            return;
+        }
+
+        if (SuratMasuk::query()->where('pindaian', $path)->exists()) {
+            return;
+        }
+
+        Storage::disk(self::DISK)->delete($path);
+    }
+
+    /**
      * @throws AuthorizationException
      */
     private function pastikanPetugas(User $pelaku): void

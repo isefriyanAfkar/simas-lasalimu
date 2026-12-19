@@ -4,6 +4,7 @@ use App\Http\Controllers\DokumenPdfController;
 use App\Http\Controllers\FotoJurnalController;
 use App\Http\Controllers\FotoPenggunaController;
 use App\Http\Controllers\FotoPresensiController;
+use App\Http\Controllers\PindaianSuratMasukController;
 use App\Http\Controllers\VerifikasiDokumenController;
 use App\Http\Controllers\VerifikasiLaporanLamaController;
 use Filament\Facades\Filament;
@@ -33,6 +34,10 @@ Route::get('/verifikasi/{kode}', VerifikasiDokumenController::class)
 Route::get('/dokumen/{dokumenResmi}/pdf', DokumenPdfController::class)
     ->middleware('auth')
     ->name('dokumen.pdf');
+
+Route::get('/surat-masuk/{suratMasuk}/pindaian', PindaianSuratMasukController::class)
+    ->middleware('auth')
+    ->name('surat-masuk.pindaian');
 
 Route::get('/foto-pengguna/{user}', FotoPenggunaController::class)
     ->middleware('auth')

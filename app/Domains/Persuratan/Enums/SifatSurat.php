@@ -48,4 +48,20 @@ enum SifatSurat: string
 
         return $pilihan;
     }
+
+    /**
+     * Pilihan surat masuk (semua sifat, termasuk Rahasia): nilai => label.
+     *
+     * @return array<string, string>
+     */
+    public static function pilihanSuratMasuk(): array
+    {
+        $pilihan = [];
+
+        foreach (self::cases() as $sifat) {
+            $pilihan[$sifat->value] = $sifat->label();
+        }
+
+        return $pilihan;
+    }
 }
