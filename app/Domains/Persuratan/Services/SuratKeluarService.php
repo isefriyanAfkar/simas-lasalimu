@@ -13,7 +13,6 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use LogicException;
-use Spatie\Activitylog\Models\Activity;
 
 /**
  * Satu-satunya penulis tabel surat_keluar selain
@@ -122,7 +121,8 @@ class SuratKeluarService
      * semua pemeriksaan dibaca di bawah kunci itu. Selama salinan sebelumnya
      * masih Draf, salinan kedua ditolak (klik ganda atau dua petugas); sesudah
      * salinan itu diajukan, salinan baru boleh dibuat. Hubungan salinan dan
-     * asalnya dibaca dari log aktivitas surat_keluar_disalin (properti dari).
+     * asalnya disimpan di kolom disalin_dari_id (aturan bisnis tidak membaca
+     * log); log surat_keluar_disalin tetap ditulis sebagai riwayat.
      *
      * @throws AuthorizationException
      * @throws ValidationException
@@ -154,6 +154,7 @@ class SuratKeluarService
             }
 
             $baru = $this->susun($pelaku, $isian);
+            $baru->update(['disalin_dari_id' => $suratKeluar->getKey()]);
 
             activity(KodeSuratService::LOG_NAME)
                 ->causedBy($pelaku)
@@ -167,25 +168,13 @@ class SuratKeluarService
     }
 
     /**
-     * Apakah salinan dari baris ini (menurut log surat_keluar_disalin) masih
-     * berstatus Draf.
+     * Apakah salinan dari baris ini (kolom disalin_dari_id) masih berstatus
+     * Draf.
      */
     private function adaSalinanYangMasihDraf(SuratKeluar $suratKeluar): bool
     {
-        $idSalinan = Activity::query()
-            ->where('event', AksiPersuratan::SuratKeluarDisalin->value)
-            ->where('properties->dari', $suratKeluar->getKey())
-            ->get()
-            ->map(fn (Activity $log): mixed => $log->properties['id'] ?? null)
-            ->filter()
-            ->all();
-
-        if ($idSalinan === []) {
-            return false;
-        }
-
         return SuratKeluar::query()
-            ->whereIn('id', $idSalinan)
+            ->where('disalin_dari_id', $suratKeluar->getKey())
             ->whereHas('dokumen', fn ($dokumen) => $dokumen->where('status', StatusDokumen::Draf->value))
             ->exists();
     }

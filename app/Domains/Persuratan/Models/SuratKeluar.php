@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $alamat_penerima
  * @property SifatSurat $sifat
  * @property int|null $dokumen_resmi_id
+ * @property int|null $disalin_dari_id
  * @property int|null $tahun
  * @property int|null $urut
  * @property string|null $nomor
@@ -32,7 +33,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $dibuat_oleh
  */
 #[Table('surat_keluar')]
-#[Fillable(['kode_surat_id', 'hal', 'alamat_penerima', 'sifat', 'dokumen_resmi_id', 'tahun', 'urut', 'nomor', 'tanggal_nomor', 'dibuat_oleh'])]
+#[Fillable(['kode_surat_id', 'hal', 'alamat_penerima', 'sifat', 'dokumen_resmi_id', 'disalin_dari_id', 'tahun', 'urut', 'nomor', 'tanggal_nomor', 'dibuat_oleh'])]
 #[UseFactory(SuratKeluarFactory::class)]
 class SuratKeluar extends Model
 {
