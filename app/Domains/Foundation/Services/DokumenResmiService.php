@@ -10,6 +10,7 @@ use App\Domains\Foundation\Models\DokumenResmi;
 use App\Domains\Foundation\Models\PersetujuanDokumen;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -155,6 +156,14 @@ class DokumenResmiService
      * Draf menjadi Menunggu persetujuan, bila isian sah dan isi saat ini
      * bisa disusun.
      *
+     * Untuk jenis bernomor (JenisDokumenBernomor): siapkanNomor dipanggil di
+     * luar transaksi, sebelum transaksi dibuka, sehingga ajukan tidak boleh
+     * dipanggil dari dalam DB::transaction lain; beriNomor dipanggil di
+     * dalam transaksi, sesudah dokumen dikunci dan terbukti Draf, sebelum
+     * isian divalidasi dan isiSaatIni dihitung, dan ikut batal bila ajukan
+     * gagal. Tanggalnya hari ini di sekolah, diambil sekali. Transaksi
+     * diulang otomatis saat deadlock (attempts 3).
+     *
      * @throws AuthorizationException
      * @throws ValidationException
      */
@@ -162,12 +171,21 @@ class DokumenResmiService
     {
         $penanganJenis = $this->daftarJenis->ambil($dokumen->jenis);
         $this->pastikanBolehMenyusun($penanganJenis, $pelaku, (int) $dokumen->sumber_id);
+        $tanggal = CarbonImmutable::parse($this->waktuSekolah->hariIni(), (string) config('app.timezone'));
 
-        return DB::transaction(function () use ($pelaku, $dokumen, $penanganJenis): DokumenResmi {
+        if ($penanganJenis instanceof JenisDokumenBernomor) {
+            $penanganJenis->siapkanNomor($tanggal);
+        }
+
+        return DB::transaction(function () use ($pelaku, $dokumen, $penanganJenis, $tanggal): DokumenResmi {
             $dokumen = $this->kunci($dokumen);
 
             if ($dokumen->status !== StatusDokumen::Draf) {
                 throw ValidationException::withMessages(['status' => "Hanya dokumen berstatus Draf yang bisa diajukan; dokumen ini berstatus {$dokumen->status->label()}."]);
+            }
+
+            if ($penanganJenis instanceof JenisDokumenBernomor) {
+                $penanganJenis->beriNomor((int) $dokumen->sumber_id, $tanggal);
             }
 
             $isian = $penanganJenis->validasiIsian((int) $dokumen->sumber_id, $dokumen->isian ?? []);
@@ -180,7 +198,7 @@ class DokumenResmiService
             $this->catat($pelaku, $dokumen, AksiDokumen::Diajukan);
 
             return $dokumen;
-        });
+        }, 3);
     }
 
     /**
