@@ -83,7 +83,7 @@ class SuratKeluarService
         $this->pastikanPetugas($pelaku);
 
         return DB::transaction(function () use ($pelaku, $suratKeluar, $isian): SuratKeluar {
-            $dokumen = $this->dokumenDari($suratKeluar);
+            $dokumen = $this->kunciDokumenYangMasihBolehDiubah($suratKeluar);
             $dokumen = $this->dokumenResmi->ubahIsian($pelaku, $dokumen, $isian);
 
             $baris = SuratKeluar::query()->lockForUpdate()->findOrFail($suratKeluar->getKey());
@@ -155,6 +155,29 @@ class SuratKeluarService
         if (! $this->petugas->akunAdalahPetugas($pelaku)) {
             throw new AuthorizationException('Hanya Petugas Persuratan yang boleh mengelola surat keluar.');
         }
+    }
+
+    /**
+     * Mengunci baris dokumen (lockForUpdate lewat primary key) sebagai
+     * langkah pertama transaksi ubahIsian, lalu memeriksa ulang statusnya
+     * dari baris yang terkunci: Disetujui, Ditolak, dan Dicabut final.
+     * Tanpa ini, penjaga bolehMenyusun yang membaca tanpa kunci bisa lolos
+     * saat kepala sekolah menyetujui di antara pemeriksaan dan penguncian
+     * di Foundation, sehingga persetujuan gugur dan isi berubah dengan nomor
+     * lama. Urutan kunci tetap dokumen, lalu surat_keluar.
+     *
+     * @throws AuthorizationException
+     */
+    private function kunciDokumenYangMasihBolehDiubah(SuratKeluar $suratKeluar): DokumenResmi
+    {
+        $dokumenId = $suratKeluar->dokumen_resmi_id ?? $this->dokumenDari($suratKeluar)->getKey();
+        $dokumen = DokumenResmi::query()->lockForUpdate()->findOrFail($dokumenId);
+
+        if (in_array($dokumen->status, [StatusDokumen::Disetujui, StatusDokumen::Ditolak, StatusDokumen::Dicabut], true)) {
+            throw new AuthorizationException('Surat yang sudah disetujui, ditolak, atau dicabut tidak bisa diubah. Untuk koreksi, cabut persetujuan lalu salin ke draf baru.');
+        }
+
+        return $dokumen;
     }
 
     private function dokumenDari(SuratKeluar $suratKeluar): DokumenResmi

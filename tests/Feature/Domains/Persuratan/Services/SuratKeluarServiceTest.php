@@ -310,6 +310,41 @@ class SuratKeluarServiceTest extends TestCase
         $this->assertSame('Undangan rapat dinas', $this->dokumenDari($surat)->isian['hal']);
     }
 
+    public function test_ubah_isian_ditolak_bila_dokumen_menjadi_disetujui_tepat_sebelum_dikunci(): void
+    {
+        $surat = $this->susunDanAjukan();
+        $this->setujuiSebagaiKepala($surat);
+        $dokumenId = $surat->dokumen_resmi_id;
+
+        // Keadaan yang dilihat petugas saat penjaga membaca: Menunggu.
+        DB::table('dokumen_resmi')->where('id', $dokumenId)->update(['status' => StatusDokumen::Menunggu->value]);
+
+        // Kepala sekolah menyetujui tepat sebelum pembacaan terkunci pertama.
+        $sudahDibalik = false;
+        DB::beforeExecuting(function (string $query) use (&$sudahDibalik, $dokumenId): void {
+            if (! $sudahDibalik && str_contains($query, 'dokumen_resmi') && str_contains(strtolower($query), 'for update')) {
+                $sudahDibalik = true;
+                DB::table('dokumen_resmi')->where('id', $dokumenId)->update(['status' => StatusDokumen::Disetujui->value]);
+            }
+        });
+
+        try {
+            $this->service()->ubahIsian($this->petugas, $surat->fresh(), $this->isianSurat(['hal' => 'Hal diselundupkan']));
+            $this->fail('Seharusnya ditolak.');
+        } catch (AuthorizationException $galat) {
+            $this->assertStringContainsString('tidak bisa diubah', $galat->getMessage());
+        }
+
+        $segar = $surat->fresh();
+        // Status tidak diperiksa: pembalikan simulasi terjadi di dalam savepoint
+        // Service dan ikut di-rollback; yang dijaga adalah isi dan persetujuan.
+        $this->assertTrue($sudahDibalik);
+        $this->assertSame('421.3/001/I/2026', $segar->nomor);
+        $this->assertSame('Undangan rapat dinas', $segar->hal);
+        $this->assertSame('Undangan rapat dinas', $this->dokumenDari($segar)->isian['hal']);
+        $this->assertNotNull(app(DokumenResmiService::class)->persetujuanSah($this->dokumenDari($segar)));
+    }
+
     public function test_disetujui_final_susun_ulang_untuk_baris_yang_sama_ditolak(): void
     {
         $surat = $this->susunDanAjukan();
