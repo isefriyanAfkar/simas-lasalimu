@@ -68,9 +68,19 @@ class PetugasPersuratan
             return false;
         }
 
-        return $akun->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value])
+        return $this->adalahOperatorAtauSuperAdmin($akun)
             || $this->akunAdalahPetugas($akun)
             || $this->dokumenResmi->akunKepalaSekolah($akun);
+    }
+
+    /**
+     * Akun aktif berperan operator atau super admin (super admin
+     * diperlakukan sama dengan operator). Dipakai register di panel admin.
+     */
+    public function adalahOperatorAtauSuperAdmin(User $akun): bool
+    {
+        return $akun->status_aktif
+            && $akun->hasAnyRole([Peran::SuperAdmin->value, Peran::Operator->value]);
     }
 
     /**
