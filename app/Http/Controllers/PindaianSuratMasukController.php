@@ -30,7 +30,7 @@ class PindaianSuratMasukController extends Controller
         /** @var User $penonton */
         $penonton = $request->user();
 
-        abort_unless($penonton->can('lihatPindaian', $suratMasuk), 403);
+        abort_unless($penonton->status_aktif && $penonton->can('lihatPindaian', $suratMasuk), 403);
 
         $path = $suratMasukService->pathPindaianUntukDisajikan($suratMasuk);
         $mime = $path === null ? null : $suratMasukService->mimePindaian($path);

@@ -110,6 +110,18 @@ class PindaianSuratMasukTest extends TestCase
         $this->get($this->rute($surat))->assertForbidden();
     }
 
+    public function test_super_admin_yang_dinonaktifkan_dengan_sesi_masih_hidup_ditolak(): void
+    {
+        $surat = $this->suratBerpindaian();
+        $superAdmin = User::factory()->superAdmin()->create();
+
+        $this->actingAs($superAdmin)->get($this->rute($surat))->assertOk();
+
+        $superAdmin->update(['status_aktif' => false]);
+
+        $this->get($this->rute($surat))->assertForbidden();
+    }
+
     public function test_surat_batal_pindaiannya_tetap_bisa_dibuka(): void
     {
         $surat = $this->suratBerpindaian();
