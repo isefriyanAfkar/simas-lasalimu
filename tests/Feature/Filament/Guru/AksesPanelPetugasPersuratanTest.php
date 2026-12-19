@@ -115,6 +115,32 @@ class AksesPanelPetugasPersuratanTest extends TestCase
             ->assertOk();
     }
 
+    public function test_petugas_yang_dicabut_dari_pengaturan_langsung_kehilangan_akses_pada_permintaan_berikutnya(): void
+    {
+        $tendik = $this->tendikPetugas();
+        $this->actingAs($tendik->user->refresh());
+
+        $this->get('/guru')->assertOk();
+
+        app(PengaturanSekolahService::class)->simpan(User::factory()->superAdmin()->create(), [
+            'nama_sekolah' => 'SMA Negeri 1 Lasalimu',
+            'petugas_persuratan_ptk_ids' => [],
+        ]);
+
+        $this->get('/guru')->assertForbidden();
+        $this->get('/guru/buat-kata-sandi')->assertForbidden();
+    }
+
+    public function test_tendik_bukan_petugas_dengan_kata_sandi_sementara_tetap_ditolak_di_guru_dan_tidak_dialihkan(): void
+    {
+        $this->tendikPetugas();
+        $lain = Ptk::factory()->tendik()->create();
+        $lain->user->forceFill(['harus_ganti_kata_sandi' => true])->save();
+
+        $this->actingAs($lain->user->refresh())->get('/guru')->assertForbidden();
+        $this->actingAs($lain->user->refresh())->get('/guru/buat-kata-sandi')->assertForbidden();
+    }
+
     private function tendikPetugas(): Ptk
     {
         $tendik = Ptk::factory()->tendik()->create();
