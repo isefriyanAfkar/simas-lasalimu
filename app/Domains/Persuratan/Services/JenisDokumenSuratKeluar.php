@@ -31,12 +31,14 @@ use LogicException;
  *   dirender), lampiran (opsional, paling banyak 255), dan sifat (biasa,
  *   penting, atau segera).
  * - Hak menyusun: hanya Petugas Persuratan aktif, untuk baris yang ada dan
- *   tidak final. Penjaga K5: baris final bila dokumennya Ditolak atau
- *   Dicabut. Alur umum Foundation mengizinkan susun dokumen baru untuk sumber
- *   yang dokumen terakhirnya Ditolak atau Dicabut; penjaga ini menutup jalan
- *   itu khusus jenis ini tanpa mengubah Foundation. Dicabut ikut final
- *   karena dokumen baru untuk baris yang sama akan memakai nomor lama untuk
- *   persetujuan baru. Untuk mengulang dipakai SuratKeluarService::salinKeDraf.
+ *   tidak final. Penjaga K5/K6: baris final bila dokumennya Disetujui,
+ *   Ditolak, atau Dicabut. Alur umum Foundation mengizinkan susun dokumen
+ *   baru untuk sumber yang dokumen terakhirnya Ditolak atau Dicabut, dan
+ *   mengubah isian dokumen Disetujui (persetujuan gugur, kembali Menunggu);
+ *   penjaga ini menutup kedua jalan itu khusus jenis ini tanpa mengubah
+ *   Foundation, karena nomor lama tidak boleh dipakai untuk isi baru.
+ *   Koreksi sesudah disetujui: kepala sekolah mencabut, lalu petugas memakai
+ *   SuratKeluarService::salinKeDraf (draf baru, nomor baru).
  * - Hak melihat: Petugas Persuratan dan kepala sekolah yang menjabat. Operator
  *   dan super admin tidak, kecuali ia sendiri petugas.
  * - Nomor ({kode}/{urut 3 digit}/{bulan Romawi}/{tahun}) diberikan saat ajukan
@@ -284,13 +286,15 @@ class JenisDokumenSuratKeluar implements JenisDokumen, JenisDokumenBernomor
     }
 
     /**
-     * Baris final bila dokumennya Ditolak atau Dicabut (K5).
+     * Baris final bila dokumennya Disetujui, Ditolak, atau Dicabut (K5, K6).
      */
     private function final(SuratKeluar $baris): bool
     {
         $status = $baris->dokumen?->status;
 
-        return $status === StatusDokumen::Ditolak || $status === StatusDokumen::Dicabut;
+        return $status === StatusDokumen::Disetujui
+            || $status === StatusDokumen::Ditolak
+            || $status === StatusDokumen::Dicabut;
     }
 
     /**

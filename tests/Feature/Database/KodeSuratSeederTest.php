@@ -31,6 +31,18 @@ class KodeSuratSeederTest extends TestCase
         $this->assertSame(1, KodeSurat::query()->count());
     }
 
+    public function test_dijalankan_ulang_sesudah_operator_mengubah_nama_tidak_mengembalikan_nama_sementara(): void
+    {
+        $this->seed(KodeSuratSeeder::class);
+        KodeSurat::query()->sole()->update(['nama' => 'Kurikulum dan Pembelajaran']);
+
+        $this->seed(KodeSuratSeeder::class);
+
+        $kode = KodeSurat::query()->sole();
+        $this->assertSame('Kurikulum dan Pembelajaran', $kode->nama);
+        $this->assertTrue($kode->aktif);
+    }
+
     public function test_tidak_menimpa_nama_yang_sudah_diubah_maupun_status_nonaktif(): void
     {
         KodeSurat::factory()->nonaktif()->create(['kode' => '421.3', 'nama' => 'Pengelolaan Kurikulum']);

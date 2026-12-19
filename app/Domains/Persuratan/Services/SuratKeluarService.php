@@ -30,12 +30,13 @@ use LogicException;
  * - ajukan: memanggil DokumenResmiService::ajukan TANPA transaksi luar,
  *   karena siapkanNomor (penghitung) harus di luar transaksi; nomor
  *   diberikan di dalam transaksi ajukan.
- * - salinKeDraf: untuk surat yang dokumennya Ditolak (final untuk jenis ini;
- *   nomornya tetap di barisnya dan tidak dipakai ulang). Membuat baris dan
- *   dokumen Draf baru dengan isian yang sama, tanpa nomor. Bila kode surat
- *   lama sudah tidak aktif, salinan ditolak (tidak dibuat tanpa kode) dan
- *   penyusun diminta memilih kode lain lewat surat baru. Dicabut tidak bisa
- *   disalin lewat jalan ini.
+ * - salinKeDraf: untuk surat yang dokumennya Ditolak atau Dicabut (final untuk
+ *   jenis ini, begitu pula Disetujui yang isinya terkunci; nomornya tetap di
+ *   barisnya dan tidak dipakai ulang). Membuat baris dan dokumen Draf baru
+ *   dengan isian yang sama, tanpa nomor. Bila kode surat lama sudah tidak
+ *   aktif, salinan ditolak (tidak dibuat tanpa kode) dan penyusun diminta
+ *   memilih kode lain lewat surat baru. Koreksi surat Disetujui: dicabut
+ *   dulu oleh kepala sekolah, lalu disalin.
  *
  * Hanya Petugas Persuratan aktif yang boleh memanggil semuanya.
  */
@@ -108,7 +109,7 @@ class SuratKeluarService
     }
 
     /**
-     * Salinan surat yang ditolak sebagai draf baru tanpa nomor.
+     * Salinan surat yang ditolak atau dicabut sebagai draf baru tanpa nomor.
      *
      * @throws AuthorizationException
      * @throws ValidationException
@@ -118,8 +119,8 @@ class SuratKeluarService
         $this->pastikanPetugas($pelaku);
         $dokumenLama = $this->dokumenDari($suratKeluar);
 
-        if ($dokumenLama->status !== StatusDokumen::Ditolak) {
-            throw ValidationException::withMessages(['status' => 'Hanya surat yang ditolak yang bisa disalin ke draf baru.']);
+        if ($dokumenLama->status !== StatusDokumen::Ditolak && $dokumenLama->status !== StatusDokumen::Dicabut) {
+            throw ValidationException::withMessages(['status' => 'Hanya surat yang ditolak atau dicabut yang bisa disalin ke draf baru.']);
         }
 
         /** @var array<string, mixed> $isian */

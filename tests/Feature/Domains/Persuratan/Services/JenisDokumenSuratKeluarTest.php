@@ -79,6 +79,22 @@ class JenisDokumenSuratKeluarTest extends TestCase
         $this->assertTrue($this->jenis()->bolehMenyusun($this->petugas, $berjalan->id));
     }
 
+    public function test_petugas_tidak_boleh_menyusun_surat_yang_disetujui_ditolak_atau_dicabut(): void
+    {
+        $disetujui = app(SuratKeluarService::class)->ajukan($this->petugas, app(SuratKeluarService::class)->susun($this->petugas, $this->isianSurat()));
+        $this->setujuiSebagaiKepala($disetujui);
+        $this->assertFalse($this->jenis()->bolehMenyusun($this->petugas, $disetujui->id));
+
+        $ditolak = app(SuratKeluarService::class)->ajukan($this->petugas, app(SuratKeluarService::class)->susun($this->petugas, $this->isianSurat()));
+        app(DokumenResmiService::class)->tolak($this->kepala->user, $this->dokumenDari($ditolak), 'Perbaiki.');
+        $this->assertFalse($this->jenis()->bolehMenyusun($this->petugas, $ditolak->id));
+
+        $dicabut = app(SuratKeluarService::class)->ajukan($this->petugas, app(SuratKeluarService::class)->susun($this->petugas, $this->isianSurat()));
+        $this->setujuiSebagaiKepala($dicabut);
+        app(DokumenResmiService::class)->cabut($this->kepala->user, $this->dokumenDari($dicabut), 'Salah terbit.');
+        $this->assertFalse($this->jenis()->bolehMenyusun($this->petugas, $dicabut->id));
+    }
+
     public function test_petugas_boleh_melihat_kepala_sekolah_boleh_operator_dan_super_admin_tidak(): void
     {
         $this->assertTrue($this->jenis()->bolehMelihat($this->petugas, 1));

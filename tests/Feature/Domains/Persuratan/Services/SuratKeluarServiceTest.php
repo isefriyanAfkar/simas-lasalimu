@@ -274,22 +274,63 @@ class SuratKeluarServiceTest extends TestCase
         $this->assertSame(0, DB::table('penghitung_nomor_surat')->count());
     }
 
-    public function test_nomor_melekat_saat_persetujuan_gugur_dan_dokumen_kembali_menunggu(): void
+    public function test_disetujui_final_isian_tak_bisa_diubah_dan_nomor_serta_persetujuan_tetap(): void
     {
         $surat = $this->susunDanAjukan();
         $this->setujuiSebagaiKepala($surat);
         $this->assertSame(StatusDokumen::Disetujui, $this->dokumenDari($surat)->status);
 
-        $this->service()->ubahIsian($this->petugas, $surat->fresh(), $this->isianSurat(['hal' => 'Hal diperbaiki']));
+        try {
+            $this->service()->ubahIsian($this->petugas, $surat->fresh(), $this->isianSurat(['hal' => 'Hal diperbaiki']));
+            $this->fail('Seharusnya ditolak.');
+        } catch (AuthorizationException) {
+            $this->assertTrue(true);
+        }
 
         $segar = $surat->fresh();
-        $this->assertSame(StatusDokumen::Menunggu, $this->dokumenDari($segar)->status);
+        $this->assertSame(StatusDokumen::Disetujui, $this->dokumenDari($segar)->status);
         $this->assertSame('421.3/001/I/2026', $segar->nomor);
-        $this->assertSame('Hal diperbaiki', $segar->hal);
+        $this->assertSame('Undangan rapat dinas', $segar->hal);
+        $this->assertNotNull(app(DokumenResmiService::class)->persetujuanSah($this->dokumenDari($segar)));
+    }
 
-        $this->setujuiSebagaiKepala($segar);
-        $this->assertSame('421.3/001/I/2026', $segar->fresh()->nomor);
-        $this->assertSame(1, (int) DB::table('penghitung_nomor_surat')->where('tahun', 2026)->value('terakhir'));
+    public function test_disetujui_final_ubah_isian_langsung_lewat_foundation_ditolak(): void
+    {
+        $surat = $this->susunDanAjukan();
+        $this->setujuiSebagaiKepala($surat);
+
+        try {
+            app(DokumenResmiService::class)->ubahIsian($this->petugas, $this->dokumenDari($surat), $this->isianSurat(['hal' => 'Hal diperbaiki']));
+            $this->fail('Seharusnya ditolak.');
+        } catch (AuthorizationException) {
+            $this->assertTrue(true);
+        }
+
+        $this->assertSame(StatusDokumen::Disetujui, $this->dokumenDari($surat)->status);
+        $this->assertSame('Undangan rapat dinas', $this->dokumenDari($surat)->isian['hal']);
+    }
+
+    public function test_disetujui_final_susun_ulang_untuk_baris_yang_sama_ditolak(): void
+    {
+        $surat = $this->susunDanAjukan();
+        $this->setujuiSebagaiKepala($surat);
+
+        $this->expectException(AuthorizationException::class);
+        app(DokumenResmiService::class)->susun($this->petugas, JenisDokumenSuratKeluar::KUNCI, $surat->id, $this->isianSurat());
+    }
+
+    public function test_koreksi_sesudah_disetujui_lewat_cabut_lalu_salin_ke_draf_baru_bernomor_baru(): void
+    {
+        $lama = $this->susunDanAjukan();
+        $this->setujuiSebagaiKepala($lama);
+        app(DokumenResmiService::class)->cabut($this->kepala->user, $this->dokumenDari($lama), 'Salah redaksi.');
+
+        $baru = $this->service()->salinKeDraf($this->petugas, $lama->fresh());
+        $this->service()->ajukan($this->petugas, $baru);
+
+        $this->assertSame('421.3/001/I/2026', $lama->fresh()->nomor);
+        $this->assertSame('421.3/002/I/2026', $baru->fresh()->nomor);
+        $this->assertSame(StatusDokumen::Dicabut, $this->dokumenDari($lama)->status);
     }
 
     public function test_salinan_beku_memuat_nomor_dan_tanggal_dari_baris(): void
@@ -477,12 +518,31 @@ class SuratKeluarServiceTest extends TestCase
         $this->assertSame(1, SuratKeluar::query()->count());
     }
 
-    public function test_salin_ke_draf_hanya_untuk_surat_yang_ditolak(): void
+    public function test_salin_ke_draf_untuk_surat_dicabut_membuat_draf_tanpa_nomor(): void
+    {
+        $lama = $this->susunDanAjukan(['sifat' => 'penting']);
+        $this->setujuiSebagaiKepala($lama);
+        app(DokumenResmiService::class)->cabut($this->kepala->user, $this->dokumenDari($lama), 'Salah terbit.');
+
+        $baru = $this->service()->salinKeDraf($this->petugas, $lama->fresh());
+
+        $this->assertNotSame($lama->id, $baru->id);
+        $this->assertNull($baru->nomor);
+        $this->assertNull($baru->urut);
+        $this->assertSame(StatusDokumen::Draf, $this->dokumenDari($baru)->status);
+        $this->assertSame($this->dokumenDari($lama)->isian, $this->dokumenDari($baru)->isian);
+        $this->assertSame('penting', $baru->sifat->value);
+        $this->assertSame(StatusDokumen::Dicabut, $this->dokumenDari($lama)->status);
+    }
+
+    public function test_salin_ke_draf_hanya_untuk_surat_ditolak_atau_dicabut(): void
     {
         $draf = $this->service()->susun($this->petugas, $this->isianSurat());
         $menunggu = $this->susunDanAjukan();
+        $disetujui = $this->susunDanAjukan(['hal' => 'Surat disetujui']);
+        $this->setujuiSebagaiKepala($disetujui);
 
-        foreach ([$draf, $menunggu] as $surat) {
+        foreach ([$draf, $menunggu, $disetujui] as $surat) {
             try {
                 $this->service()->salinKeDraf($this->petugas, $surat->fresh());
                 $this->fail('Seharusnya ditolak.');
@@ -491,7 +551,7 @@ class SuratKeluarServiceTest extends TestCase
             }
         }
 
-        $this->assertSame(2, SuratKeluar::query()->count());
+        $this->assertSame(3, SuratKeluar::query()->count());
     }
 
     public function test_salin_ke_draf_oleh_yang_bukan_petugas_ditolak(): void
