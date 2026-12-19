@@ -19,6 +19,11 @@
     $qr (data URI gambar QR; hanya untuk surat yang sudah disetujui, null
     untuk pratinjau).
 
+    Kop (tabel logo, baris instansi, nama sekolah, keterangan) dan gayanya
+    dipasang dari partial bersama cetak/bagian/kop-surat dan
+    cetak/bagian/kop-surat-gaya; $kop diteruskan apa adanya. Roster
+    punya kop sendiri dan tidak memakai partial itu.
+
     Blok tanda tangan: ruang kosong antara jabatan dan nama tetap untuk
     tanda tangan basah dan stempel. Di bawah nama ada baris "NIP. ..."
     ("NIP. -" bila kosong), untuk kepala sekolah dan guru BK. QR (sekitar
@@ -45,13 +50,7 @@
 <style>
     @page { margin: 15mm 20mm; }
     body { font-family: Helvetica, sans-serif; font-size: 11pt; color: #000; margin: 0; line-height: 1.4; }
-    .kop { width: 100%; border-collapse: collapse; border-bottom: 2pt solid #000; margin-bottom: 5mm; }
-    .kop td { text-align: center; vertical-align: middle; padding: 0 0 2mm; }
-    .kop td.logo { width: 24mm; }
-    .kop img { max-width: 22mm; max-height: 20mm; }
-    .kop .baris { font-size: 10pt; text-transform: uppercase; }
-    .kop .nama { font-size: 14pt; font-weight: bold; text-transform: uppercase; }
-    .kop .keterangan-kop { font-size: 8.5pt; }
+    @include('cetak.bagian.kop-surat-gaya')
     .judul { text-align: center; font-size: 13pt; font-weight: bold; text-decoration: underline; margin: 0; }
     .nomor { text-align: center; margin: 1mm 0 6mm; }
     p { margin: 0 0 3mm; text-align: justify; }
@@ -70,21 +69,7 @@
 </style>
 </head>
 <body>
-<table class="kop">
-    <tr>
-        <td class="logo">@if ($kop['logo_kiri'] !== null)<img src="{{ $kop['logo_kiri'] }}" alt="">@endif</td>
-        <td>
-            @foreach ($kop['baris'] as $baris)
-                <div class="baris">{{ $baris }}</div>
-            @endforeach
-            <div class="nama">{{ $kop['nama_sekolah'] }}</div>
-            @if ($kop['keterangan'] !== '')
-                <div class="keterangan-kop">{{ $kop['keterangan'] }}</div>
-            @endif
-        </td>
-        <td class="logo">@if ($kop['logo_kanan'] !== null)<img src="{{ $kop['logo_kanan'] }}" alt="">@endif</td>
-    </tr>
-</table>
+@include('cetak.bagian.kop-surat')
 
 @if ($draf)
     <p class="draf" data-penanda="draf">DRAF — belum disetujui</p>

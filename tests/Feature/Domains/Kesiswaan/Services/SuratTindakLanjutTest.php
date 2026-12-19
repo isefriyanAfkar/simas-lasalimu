@@ -13,6 +13,7 @@ use App\Domains\Kesiswaan\Services\SuratTindakLanjut;
 use App\Domains\Kesiswaan\Services\TindakLanjutService;
 use App\Domains\People\Models\Ptk;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Tests\Feature\Domains\Kesiswaan\PoinContoh;
 use Tests\TestCase;
@@ -30,6 +31,10 @@ class SuratTindakLanjutTest extends TestCase
 {
     use LazilyRefreshDatabase;
     use PoinContoh;
+
+    private const string SIDIK_FINAL = '152a656e330782eab723f79028e70a942995856162ad8630d347e29bfa7b425e';
+
+    private const string SIDIK_DRAF = 'e9fd6f929ecec1852e24e7ddbda40c95711ae6858b83dee0acd213a75113c164';
 
     private const array PERTEMUAN = ['tanggal' => '2026-11-30', 'pukul' => '08.00 WITA', 'tempat' => 'Ruang BK'];
 
@@ -265,6 +270,60 @@ class SuratTindakLanjutTest extends TestCase
 
         $this->assertDitolak('tindak_lanjut', 'Tindak lanjut tidak ditemukan di tahun ajaran aktif.', fn () => $this->isi($lain->id, ['nomor_surat' => '1'] + self::PERTEMUAN));
         $this->assertDitolak('tindak_lanjut', 'Tindak lanjut tidak ditemukan di tahun ajaran aktif.', fn () => $this->isi(999999, ['nomor_surat' => '1']));
+    }
+
+    /**
+     * Test karakterisasi (cakupan, bukan perilaku baru): HTML surat dari
+     * salinan tetap, dengan spasi dirapatkan, harus sama persis sebelum dan
+     * sesudah kop dipindah ke partial bersama. Sidik direkam dari templat
+     * sebelum diekstrak.
+     */
+    public function test_the_letter_html_for_a_fixed_final_copy_is_unchanged(): void
+    {
+        $this->assertSame(self::SIDIK_FINAL, $this->sidikHtmlTetap(false));
+    }
+
+    public function test_the_letter_html_for_a_fixed_draft_preview_is_unchanged(): void
+    {
+        $this->assertSame(self::SIDIK_DRAF, $this->sidikHtmlTetap(true));
+    }
+
+    private function sidikHtmlTetap(bool $draf): string
+    {
+        Storage::fake('public');
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+        Storage::disk('public')->put('logo/kiri.png', $png);
+        Storage::disk('public')->put('logo/kanan.png', $png);
+        $pengaturan = app(PengaturanSekolah::class);
+        $pengaturan->logo_instansi = 'logo/kiri.png';
+        $pengaturan->logo = 'logo/kanan.png';
+        $pengaturan->save();
+        $this->lupakanInstance();
+
+        $salinan = [
+            'versi_salinan' => 1,
+            'jenis' => 'surat-tindak-lanjut',
+            'isi' => [
+                'tahap' => 50,
+                'siswa' => ['nama' => 'Budi Santoso', 'nis' => '2026001', 'rombel' => 'X-A'],
+                'total' => 55,
+                'nomor_surat' => '421/SP/2026',
+                'pertemuan' => ['hari' => 'Senin', 'tanggal' => '30 November 2026', 'pukul' => '08.00 WITA', 'tempat' => 'Ruang BK'],
+                'kop' => ['baris' => ['PEMERINTAH PROVINSI SULAWESI TENGGARA', 'DINAS PENDIDIKAN DAN KEBUDAYAAN'], 'nama_sekolah' => 'SMA Negeri 1 Lasalimu', 'keterangan' => 'Jl. Pendidikan No. 1, NPSN 40201234'],
+                'bk' => ['nama' => 'Siti Aminah, S.Pd.', 'nip' => '198001012005011001'],
+                'tempat_tanda_tangan' => 'Lasalimu',
+            ],
+            'penanda_tangan' => ['nama' => 'Dra. Hafida, M.Pd.', 'nip' => '197501012000122001', 'jabatan' => 'Kepala Sekolah'],
+        ];
+
+        if (! $draf) {
+            $salinan['disetujui_pada'] = '2026-11-26 09:00:00';
+        }
+
+        $html = $this->surat()->htmlDari($salinan, $draf ? null : 'data:image/png;base64,QRTETAP', $draf);
+        $rapat = trim((string) preg_replace('/>\s+</', '><', (string) preg_replace('/\s+/', ' ', $html)));
+
+        return hash('sha256', $rapat);
     }
 
     private function surat(): SuratTindakLanjut
