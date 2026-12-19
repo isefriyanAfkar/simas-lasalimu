@@ -42,6 +42,13 @@ use LogicException;
  */
 class SuratKeluarService
 {
+    /**
+     * Percobaan ulang transaksi tulis saat deadlock. Pola kunci celah pada
+     * indeks dokumen_resmi (susun serentak) dan urutan kunci kode_surat
+     * (ubahIsian yang mengganti kode) bisa memilih korban deadlock.
+     */
+    private const int ATTEMPTS = 3;
+
     public function __construct(
         private DokumenResmiService $dokumenResmi,
         private PetugasPersuratan $petugas,
@@ -69,7 +76,7 @@ class SuratKeluarService
             $baris->update(['dokumen_resmi_id' => $dokumen->getKey(), ...$this->salinanRegister($dokumen->isian ?? [])]);
 
             return $baris;
-        });
+        }, self::ATTEMPTS);
     }
 
     /**
@@ -90,7 +97,7 @@ class SuratKeluarService
             $baris->update($this->salinanRegister($dokumen->isian ?? []));
 
             return $baris;
-        });
+        }, self::ATTEMPTS);
     }
 
     /**
