@@ -85,10 +85,34 @@ Langkah ini dijalankan Riyan sendiri; pelaksana tidak pernah menjalankan
    Lalu jalankan `php artisan migrate`. Hasil: keenam baris itu berjalan
    tanpa galat, dan `php artisan migrate:status --pending` sesudahnya
    kosong ("Nothing to migrate" atau tanpa baris Pending).
-3. Jalankan `php artisan db:seed --class=KodeSuratSeeder`. Hasil: satu kode
-   surat `421.3` dengan nama sementara "Nama klasifikasi belum diisi (ubah
-   lewat Daftar Kode Surat)". Jalankan perintah yang sama sekali lagi:
-   tidak ada kode ganda dan tidak ada galat.
+3. Jalankan kedua seeder berikut, **sesudah migrate** (migration hanya
+   membuat tabel; izin dan kode awal datang dari seeder):
+   - `php artisan db:seed --class=PeranDanIzinSeeder`: memberi **operator**
+     izin Daftar Kode Surat (`ViewAny/View/Create/Update/Delete:KodeSurat`).
+     Tanpa seeder ini menu **Daftar Kode Surat** tidak muncul untuk
+     operator, hanya untuk super admin (yang melewati pemeriksaan izin).
+   - `php artisan db:seed --class=KodeSuratSeeder`: satu kode surat `421.3`
+     dengan nama sementara "Nama klasifikasi belum diisi (ubah lewat Daftar
+     Kode Surat)".
+
+   Jalankan keduanya sekali lagi: tidak ada izin atau kode ganda, tidak ada
+   galat, dan nama yang sudah diubah operator tidak tertimpa. Di staging dan
+   produksi langkah ini tidak perlu dilakukan sendiri:
+   `scripts/perbarui.sh` menjalankan `PeranDanIzinSeeder`, `AturanPoinSeeder`,
+   dan `KodeSuratSeeder` sesudah `migrate --force`, dan ketiganya aman
+   diulang.
+4. Periksa isi tabel kode surat (hanya baca):
+
+   ```
+   mariadb -u root -p simas_lasalimu_dev -e "SELECT kode, nama, aktif FROM kode_surat;"
+   ```
+
+   Hasil: tepat satu baris `421.3` dengan `aktif` = 1.
+
+> **Penting untuk seluruh uji hak akses:** uji WAJIB dilakukan dengan masuk
+> sebagai **operator**, bukan super admin. Super admin melewati semua
+> pemeriksaan izin (Gate::before), jadi menu atau tombol yang hilang untuk
+> operator tidak akan kelihatan bila hanya diuji dengan super admin.
 
 ## B. Petugas Persuratan dan perpindahan panel
 
