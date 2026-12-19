@@ -20,9 +20,14 @@
     Kop dan gayanya dipasang dari partial bersama cetak/bagian/kop-surat dan
     cetak/bagian/kop-surat-gaya (sama dengan surat tindak lanjut).
 
+    Penutup (.penutup): paragraf terakhir isi dan blok tanda tangan satu
+    pembungkus yang tidak terpotong antar halaman, jadi blok tanda tangan
+    dan QR tidak pernah sendirian di halaman baru; paragraf terakhir ikut
+    pindah bersamanya.
+
     Blok tanda tangan (tidak pernah terpotong antar halaman): ruang kosong
     antara jabatan dan nama tetap untuk tanda tangan basah dan stempel; di
-    bawah nama ada baris "NIP. ..." ("NIP. -" bila kosong). QR (sekitar 20 mm
+    bawah nama ada baris "NIP. ..." ("NIP. -" bila kosong). QR (sekitar 12 mm
     di bawah baris NIP, rata tengah kolomnya, dengan keterangan kecil "Pindai
     untuk memeriksa keaslian dokumen") hanya ada bila $qr terisi, yaitu surat
     yang sudah disetujui. Pratinjau draf tidak memuat QR, bingkai, maupun
@@ -46,12 +51,13 @@
     table.data td.label { width: 22mm; }
     table.data td.titik { width: 5mm; }
     .tujuan { margin: 0 0 5mm; }
-    table.tanda-tangan { width: 100%; border-collapse: collapse; margin-top: 8mm; page-break-inside: avoid; }
+    .penutup { page-break-inside: avoid; }
+    table.tanda-tangan { width: 100%; border-collapse: collapse; margin-top: 6mm; page-break-inside: avoid; }
     table.tanda-tangan td { width: 50%; text-align: center; vertical-align: top; padding: 0; }
     .ruang-tanda-tangan { height: 20mm; }
     .nama-penandatangan { font-weight: bold; text-decoration: underline; }
-    .blok-qr { margin-top: 20mm; }
-    .blok-qr img { display: block; width: 22mm; height: 22mm; margin: 0 auto; }
+    .blok-qr { margin-top: 12mm; }
+    .blok-qr img { display: block; width: 20mm; height: 20mm; margin: 0 auto; }
     .keterangan-qr { font-size: 7pt; margin-top: 1mm; }
     .draf { text-align: center; font-size: 10pt; font-weight: bold; color: #b00000; border: 1pt solid #b00000; margin: 0 0 4mm; padding: 1mm 0; }
 </style>
@@ -99,9 +105,15 @@
 </div>
 
 @foreach ($paragraf as $baris)
+@if ($loop->last)
+<div class="penutup">
+@endif
 <p class="isi-paragraf">@foreach ($baris as $teks){{ $teks }}@if (! $loop->last)<br />
 @endif@endforeach</p>
 @endforeach
+@if (count($paragraf) === 0)
+<div class="penutup">
+@endif
 
 <table class="tanda-tangan">
     <tr>
@@ -120,5 +132,6 @@
         </td>
     </tr>
 </table>
+</div>
 </body>
 </html>

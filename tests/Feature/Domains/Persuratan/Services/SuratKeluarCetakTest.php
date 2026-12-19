@@ -172,6 +172,33 @@ class SuratKeluarCetakTest extends TestCase
         $this->assertStringContainsString('595.28', $pdf);
     }
 
+    public function test_pdf_surat_disetujui_dengan_isi_pendek_adalah_satu_halaman_termasuk_qr(): void
+    {
+        $kalimat = 'Sehubungan dengan pelaksanaan kegiatan pembelajaran di sekolah kami pada semester ini, kami memohon kesediaan Bapak atau Ibu untuk hadir dan memberikan masukan yang membangun demi kemajuan peserta didik.';
+        $isi = implode("\n\n", [
+            $kalimat.' '.$kalimat,
+            $kalimat.' '.$kalimat,
+            $kalimat.' '.$kalimat.' Demikian surat ini kami sampaikan, atas perhatian Bapak atau Ibu kami ucapkan terima kasih.',
+        ]);
+        $qr = app(GambarQr::class)->png('https://simas.sekolah.id/verifikasi/kode-uji');
+
+        $pdf = app(SuratKeluarCetak::class)->pdfDari($this->salinanDisetujui($this->isianSurat(['isi' => $isi])), $qr, false);
+
+        $this->assertSame(1, preg_match_all('/\/Type\s*\/Page\b(?!s)/', $pdf));
+    }
+
+    public function test_paragraf_terakhir_dan_blok_tanda_tangan_satu_pembungkus_yang_tidak_terpotong(): void
+    {
+        $html = $this->htmlDisetujui($this->isianSurat(['isi' => "Paragraf satu.\n\nParagraf dua.\n\nParagraf terakhir."]));
+
+        $this->assertMatchesRegularExpression('/\.penutup\s*\{[^}]*page-break-inside:\s*avoid/', $html);
+        $this->assertSame(1, preg_match('/<div class="penutup">(.*?)<\/div>\s*<\/body>/s', $html, $cocok));
+        $this->assertStringContainsString('Paragraf terakhir.', $cocok[1]);
+        $this->assertStringNotContainsString('Paragraf dua.', $cocok[1]);
+        $this->assertStringContainsString('class="tanda-tangan"', $cocok[1]);
+        $this->assertStringContainsString('data-penanda="qr"', $cocok[1]);
+    }
+
     /**
      * @param  array<string, mixed>  $isian
      */
