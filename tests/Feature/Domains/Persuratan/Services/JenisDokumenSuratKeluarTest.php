@@ -16,7 +16,6 @@ use App\Domains\Persuratan\Services\SuratKeluarService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\MenyiapkanSuratKeluar;
 use Tests\TestCase;
@@ -306,12 +305,13 @@ class JenisDokumenSuratKeluarTest extends TestCase
         $this->assertSame('surat-keluar-draf.pdf', $this->jenis()->namaFile($belum, true));
     }
 
-    public function test_pdf_belum_tersedia_sampai_c6(): void
+    public function test_pdf_menggambar_pratinjau_draf_sebagai_berkas_pdf(): void
     {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('PDF surat keluar belum tersedia.');
+        $surat = app(SuratKeluarService::class)->susun($this->petugas, $this->isianSurat());
+        $dokumen = $this->dokumenDari($surat);
+        $pratinjau = app(DokumenResmiService::class)->pratinjau($dokumen);
 
-        $this->jenis()->pdf([], null, true);
+        $this->assertStringStartsWith('%PDF', $this->jenis()->pdf($pratinjau->salinan, null, true));
     }
 
     public function test_kepala_sekolah_tidak_bisa_menyusun_lewat_alur_umum(): void

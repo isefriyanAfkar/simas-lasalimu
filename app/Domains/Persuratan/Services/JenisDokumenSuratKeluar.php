@@ -16,7 +16,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use LogicException;
 
 /**
  * Jenis dokumen resmi "surat keluar umum" ('surat-keluar-umum'): satu
@@ -45,8 +44,8 @@ use LogicException;
  *   lewat JenisDokumenBernomor. Urutan kunci: dokumen_resmi (oleh ajukan),
  *   kode_surat (bersama), surat_keluar (primary key), penghitung_nomor_surat
  *   (primary key). isiSaatIni hanya membaca nomor tersimpan.
- * - PDF surat keluar belum ada (C6); pdf() melempar LogicException dan tidak
- *   ada layar yang mencapainya sebelum layar surat keluar (C7).
+ * - PDF digambar SuratKeluarCetak dari salinan (surat Disetujui, dengan QR)
+ *   atau pratinjau (DRAF, tanpa QR).
  * - Kolom publik: jenis, nomor, tanggal surat, dan penanda tangan; tanpa hal,
  *   alamat penerima, isi, atau lampiran.
  *
@@ -184,12 +183,9 @@ class JenisDokumenSuratKeluar implements JenisDokumen, JenisDokumenBernomor
         ];
     }
 
-    /**
-     * @throws LogicException selama PDF surat keluar belum dibuat (C6)
-     */
     public function pdf(array $salinanAtauPratinjau, ?string $qrPng, bool $draf): string
     {
-        throw new LogicException('PDF surat keluar belum tersedia.');
+        return app(SuratKeluarCetak::class)->pdfDari($salinanAtauPratinjau, $qrPng, $draf);
     }
 
     public function kolomPublik(array $salinan): array
