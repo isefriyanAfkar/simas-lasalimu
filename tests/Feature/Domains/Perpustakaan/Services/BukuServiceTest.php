@@ -168,6 +168,19 @@ class BukuServiceTest extends TestCase
         $this->assertSame(7, $log->attribute_changes['attributes']['jumlah_total']);
     }
 
+    public function test_waktu_pencatatan_total_memakai_zona_waktu_sekolah(): void
+    {
+        config(['app.timezone' => 'Asia/Jayapura']);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-21 02:30:00', 'UTC'));
+
+        $baru = $this->service()->tambah($this->petugas(), ['judul' => 'Fisika', 'jenis' => JenisBuku::Umum->value, 'jumlah_total' => 5]);
+        $this->assertSame('2026-12-21 11:30:00', $baru->total_dicatat_pada->format('Y-m-d H:i:s'));
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-21 03:00:00', 'UTC'));
+        $hasil = $this->service()->catatUlangTotal($this->petugas(), $baru, 4);
+        $this->assertSame('2026-12-21 12:00:00', $hasil->total_dicatat_pada->format('Y-m-d H:i:s'));
+    }
+
     public function test_catat_ulang_dengan_angka_sama_tetap_menaikkan_revisi(): void
     {
         $buku = Buku::factory()->total(10)->create();

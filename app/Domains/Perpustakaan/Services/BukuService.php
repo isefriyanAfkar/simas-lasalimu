@@ -5,6 +5,7 @@ namespace App\Domains\Perpustakaan\Services;
 use App\Domains\Academic\Enums\Tingkat;
 use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Perpustakaan\Enums\AksiPerpustakaan;
 use App\Domains\Perpustakaan\Enums\JenisBuku;
 use App\Domains\Perpustakaan\Models\Buku;
@@ -45,7 +46,7 @@ class BukuService
 
     private const int ATTEMPTS = 3;
 
-    public function __construct(private PetugasPerpustakaan $petugas) {}
+    public function __construct(private PetugasPerpustakaan $petugas, private WaktuSekolah $waktu) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -63,7 +64,7 @@ class BukuService
             $buku = Buku::create([
                 ...$valid,
                 'revisi_total' => 0,
-                'total_dicatat_pada' => now(),
+                'total_dicatat_pada' => $this->waktu->sekarang(),
                 'aktif' => true,
             ]);
 
@@ -130,7 +131,7 @@ class BukuService
             $terkunci->update([
                 'jumlah_total' => $jumlah,
                 'revisi_total' => $terkunci->revisi_total + 1,
-                'total_dicatat_pada' => now(),
+                'total_dicatat_pada' => $this->waktu->sekarang(),
             ]);
 
             $this->catat(
