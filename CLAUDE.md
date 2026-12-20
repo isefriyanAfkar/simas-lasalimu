@@ -166,7 +166,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   bernomor dengan register, daftar kode surat, dan register surat masuk
   dengan pindaian).
   Jangan membuat tabel atau kode
-  untuk presensi kegiatan, perpustakaan, notifikasi (termasuk pengiriman
+  untuk presensi kegiatan, notifikasi (termasuk pengiriman
   ke orang tua atau WA Gateway; E-POIN hanya menyediakan titik sambung),
   halaman jurnal publik, disposisi surat, templat surat keterangan, surat
   tugas, templat surat yang bisa diubah sekolah, klasifikasi arsip lengkap,

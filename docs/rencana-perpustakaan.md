@@ -109,7 +109,9 @@ induk). Tidak ada SoftDeletes.
 - `status` string(20) → enum `StatusPinjaman`: Dipinjam, Kembali, Hilang
 - `tanggal_kembali` date null, `kondisi_kembali` string(10) null → enum
   `KondisiKembali`: Baik, Rusak
-- `dinyatakan_hilang_pada` date null
+- `dinyatakan_hilang_pada` datetime(6) null (waktu, bukan tanggal, supaya
+  dapat dibandingkan dengan `total_dicatat_pada` pada hari yang sama; rumus
+  P-23). `total_dicatat_pada` pada tabel `buku` juga datetime(6).
 - `dicatat_oleh` FK `users`, `ditutup_oleh` FK `users` null (yang mencatat
   kembali atau hilang)
 - `catatan` string(500) null, timestamps
@@ -366,26 +368,29 @@ kelas yang belum ada), test terkait, `pint --test`, `phpstan`.
 7. DB dev tanpa `PeranDanIzinSeeder` tidak punya izin halaman admin baru
    (pelajaran dari Persuratan); dokumen uji manual menyebutnya.
 
-## 8. Pertanyaan untuk Riyan (bawaan bila tidak dijawab)
+## 8. Jawaban Riyan atas lima pertanyaan (dikunci di commit L0)
 
-1. **Jumlah di pinjam massal.** Apakah selalu satu eksemplar per siswa
-   (jumlah = siswa yang dicentang), atau satu eksemplar boleh dipakai
-   berdua sehingga jumlah < jumlah siswa? *Bawaan: satu per siswa; siswa
-   dipilih dengan centang, semua anggota aktif tercentang.* Pilihan kedua
-   tidak cocok dengan "baris pinjaman per siswa".
-2. **Jatuh tempo pinjam massal.** *Bawaan: hari yang sama dengan tanggal
-   pinjam, petugas boleh mengisi sampai akhir semester Genap TA aktif
-   (untuk buku paket yang dibawa satu semester).*
-3. **Stok tidak cukup.** Tolak, atau hanya peringatan? *Bawaan: hanya
-   peringatan; tersedia minus ditampilkan merah di Daftar Buku.*
-4. **Tempat isian Petugas Perpustakaan.** *Bawaan: halaman Pengaturan
-   Perpustakaan (bersama batas hari dan nominal denda), bukan Pengaturan
-   Sekolah*, supaya `PengaturanSekolahService` dan kontrak calon petugas di
-   Foundation tidak bertambah. Konsekuensi: pemilihan petugas ada di
-   halaman lain dari Petugas Persuratan.
-5. **Izin L0.** Boleh mengubah CLAUDE.md (lingkup, domain Perpustakaan,
-   aturan bagian 2–3) sebagai commit pertama? Tanpa izin ini kode tidak
-   bisa dimulai.
+1. **Jumlah di pinjam massal:** satu eksemplar per siswa; siswa dipilih
+   dengan centang, semua anggota aktif tercentang di awal.
+2. **Jatuh tempo pinjam massal:** bawaan hari yang sama dengan tanggal
+   pinjam; petugas boleh mengisi sampai akhir semester Genap TA aktif.
+3. **Stok tidak cukup:** hanya peringatan, tidak ditolak (tersedia minus
+   ditampilkan merah di Daftar Buku).
+4. **Tempat isian Petugas Perpustakaan:** halaman Pengaturan Perpustakaan
+   (bersama batas hari), bukan Pengaturan Sekolah.
+5. **CLAUDE.md:** boleh diubah di L0, hanya bagian yang melarang tabel dan
+   kode perpustakaan (kata "perpustakaan" dihapus dari daftar larangan).
+   Tidak ada perubahan lain di CLAUDE.md.
+
+Aturan tambahan yang dikunci di L0:
+- P-23 (rumus tersedia, eksplisit): `tersedia = jumlah_total − pinjaman
+  berstatus Dipinjam − pinjaman berstatus Hilang yang dinyatakan hilang
+  SESUDAH total_dicatat_pada`. Hilang yang dicatat sebelum total terakhir
+  diperbarui tidak dipotong lagi karena sudah terserap hitung ulang rak.
+- P-8 (jatuh tempo pinjaman perorangan siswa): bawaan tanggal pinjam +
+  `batas_pinjam_siswa_hari` (awal 7); petugas boleh memperpendek; DITOLAK
+  di server bila melebihi batas, dengan pesan berbahasa Indonesia. Tidak
+  ada perpanjangan (P-10).
 
 ## Usul di luar cakupan (bukan bagian rencana)
 
