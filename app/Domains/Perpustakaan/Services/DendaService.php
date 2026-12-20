@@ -16,6 +16,7 @@ use App\Domains\Perpustakaan\Models\Pinjaman;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -92,7 +93,7 @@ class DendaService
     {
         $this->pastikanPetugas($pelaku);
 
-        $alasan = trim($alasan);
+        $alasan = Str::trim($alasan);
 
         if ($alasan === '') {
             throw ValidationException::withMessages(['alasan' => 'Alasan pembebasan wajib diisi.']);

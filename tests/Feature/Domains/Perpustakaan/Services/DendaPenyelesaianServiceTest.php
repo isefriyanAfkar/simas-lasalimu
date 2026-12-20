@@ -113,6 +113,23 @@ class DendaPenyelesaianServiceTest extends TestCase
         $this->assertSame(0, Activity::query()->where('event', AksiPerpustakaan::DendaDibebaskan->value)->count());
     }
 
+    public function test_bebaskan_dengan_alasan_hanya_spasi_unicode_ditolak_dan_status_tetap(): void
+    {
+        $denda = DendaPerpustakaan::factory()->create();
+
+        foreach (["\u{00A0}\u{00A0}", "\u{200B}", " \u{00A0}\u{200B}\u{3000} "] as $alasan) {
+            try {
+                app(DendaService::class)->bebaskan($this->petugas, $denda, $alasan);
+                $this->fail('Pembebasan dengan alasan spasi Unicode seharusnya ditolak.');
+            } catch (ValidationException $exception) {
+                $this->assertSame('Alasan pembebasan wajib diisi.', $exception->errors()['alasan'][0]);
+            }
+        }
+
+        $this->assertSame(StatusDenda::BelumDibayar, DendaPerpustakaan::query()->findOrFail($denda->getKey())->status);
+        $this->assertSame(0, Activity::query()->where('event', AksiPerpustakaan::DendaDibebaskan->value)->count());
+    }
+
     public function test_alasan_lima_ratus_karakter_diterima_dan_lima_ratus_satu_ditolak(): void
     {
         $diterima = DendaPerpustakaan::factory()->create();
