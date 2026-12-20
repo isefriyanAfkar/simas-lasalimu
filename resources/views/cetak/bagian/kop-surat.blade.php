@@ -8,7 +8,8 @@
     null), baris (daftar teks), nama_sekolah, dan keterangan (teks;
     kosong berarti tidak ditampilkan).
 
-    Dipakai surat tindak lanjut (E-POIN) dan surat keluar umum. Cetakan roster
+    Dipakai surat tindak lanjut (E-POIN), surat keluar umum, dan rekap
+    bulanan Perpustakaan (cetakan sistem, bukan dokumen resmi). Cetakan roster
     punya kop sendiri dan tidak memakai partial ini.
 --}}
 <table class="kop">

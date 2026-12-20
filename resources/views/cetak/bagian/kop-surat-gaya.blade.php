@@ -4,7 +4,8 @@
     blok <style> templat induk lewat @include, berpasangan dengan partial
     kop-surat (markup). Tidak menerima variabel.
 
-    Dipakai surat tindak lanjut (E-POIN) dan surat keluar umum. Cetakan roster
+    Dipakai surat tindak lanjut (E-POIN), surat keluar umum, dan rekap
+    bulanan Perpustakaan (cetakan sistem, bukan dokumen resmi). Cetakan roster
     punya kop sendiri dan tidak memakai partial ini.
 --}}
     .kop { width: 100%; border-collapse: collapse; border-bottom: 2pt solid #000; margin-bottom: 5mm; }

@@ -5,6 +5,7 @@ use App\Http\Controllers\FotoJurnalController;
 use App\Http\Controllers\FotoPenggunaController;
 use App\Http\Controllers\FotoPresensiController;
 use App\Http\Controllers\PindaianSuratMasukController;
+use App\Http\Controllers\RekapPerpustakaanPdfController;
 use App\Http\Controllers\VerifikasiDokumenController;
 use App\Http\Controllers\VerifikasiLaporanLamaController;
 use Filament\Facades\Filament;
@@ -38,6 +39,11 @@ Route::get('/dokumen/{dokumenResmi}/pdf', DokumenPdfController::class)
 Route::get('/surat-masuk/{suratMasuk}/pindaian', PindaianSuratMasukController::class)
     ->middleware('auth')
     ->name('surat-masuk.pindaian');
+
+Route::get('/perpustakaan/rekap/{bulan}/pdf', RekapPerpustakaanPdfController::class)
+    ->where('bulan', '[0-9]{4}-[0-9]{2}')
+    ->middleware('auth')
+    ->name('perpustakaan.rekap.pdf');
 
 Route::get('/foto-pengguna/{user}', FotoPenggunaController::class)
     ->middleware('auth')
