@@ -8,6 +8,7 @@ use App\Domains\Foundation\Services\DokumenResmiService;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Satu-satunya sumber hak persuratan. Petugas Persuratan tidak memakai
@@ -48,13 +49,17 @@ class PetugasPersuratan
     }
 
     /**
-     * Apakah sudah ada setidaknya satu Petugas Persuratan yang aktif.
+     * Apakah sudah ada setidaknya satu Petugas Persuratan yang aktif: PTK
+     * berstatus aktif dengan akun yang aktif juga (sama dengan
+     * akunAdalahPetugas), supaya peringatan "belum ada petugas" tetap muncul
+     * bila satu-satunya petugas akunnya nonaktif.
      */
     public function adaPetugas(): bool
     {
         return Ptk::query()
             ->whereKey($this->idPetugas())
             ->where('status', StatusPtk::Aktif->value)
+            ->whereHas('user', fn (Builder $akun) => $akun->where('status_aktif', true))
             ->exists();
     }
 

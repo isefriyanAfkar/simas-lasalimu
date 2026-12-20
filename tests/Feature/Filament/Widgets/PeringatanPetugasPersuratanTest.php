@@ -53,6 +53,15 @@ class PeringatanPetugasPersuratanTest extends TestCase
         $this->actingAs(User::factory()->operator()->create())->get('/admin')->assertOk()->assertSeeText(self::TEKS);
     }
 
+    public function test_peringatan_tampil_bila_satu_satunya_petugas_akunnya_nonaktif(): void
+    {
+        $tendik = Ptk::factory()->tendik()->create();
+        $this->aturPetugas($tendik);
+        $tendik->user->update(['status_aktif' => false]);
+
+        $this->actingAs(User::factory()->operator()->create())->get('/admin')->assertOk()->assertSeeText(self::TEKS);
+    }
+
     public function test_peringatan_tidak_tampil_bagi_petugas_presensi(): void
     {
         $petugas = User::factory()->create();

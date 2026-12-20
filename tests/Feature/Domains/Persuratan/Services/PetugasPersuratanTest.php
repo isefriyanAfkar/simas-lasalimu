@@ -60,6 +60,18 @@ class PetugasPersuratanTest extends TestCase
         $this->assertFalse($this->service()->akunAdalahPetugas(User::factory()->operator()->create()));
     }
 
+    public function test_ada_petugas_menghitung_hanya_petugas_berakun_aktif(): void
+    {
+        $nonaktif = Ptk::factory()->tendik()->create();
+        $aktif = Ptk::factory()->tendik()->create();
+        $this->aturPetugas([$nonaktif]);
+        $nonaktif->user->update(['status_aktif' => false]);
+        $this->assertFalse($this->service()->adaPetugas());
+
+        $this->aturPetugas([$nonaktif, $aktif]);
+        $this->assertTrue($this->service()->adaPetugas());
+    }
+
     public function test_ada_petugas_hanya_bila_ada_yang_aktif(): void
     {
         $this->assertFalse($this->service()->adaPetugas());
