@@ -11,6 +11,7 @@ use App\Domains\Attendance\Policies\RekapPresensiKelasPolicy;
 use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
 use App\Domains\Attendance\Services\KecocokanHariPelajaranGerbang;
 use App\Domains\Attendance\Services\PelepasanKartuPresensi;
+use App\Domains\Attendance\Services\PengenalPeminjamDariKartu;
 use App\Domains\Attendance\Services\PoinOtomatisAktif;
 use App\Domains\Attendance\Services\SkorsingPresensi;
 use App\Domains\Foundation\Models\DokumenResmi;
@@ -38,6 +39,7 @@ use App\Domains\People\Services\PelepasanKartu;
 use App\Domains\People\Services\PembinaKesiswaanDariPtk;
 use App\Domains\People\Services\PetugasPersuratanDariPtk;
 use App\Domains\Perpustakaan\Services\AksesPanelGuruPetugasPerpustakaan;
+use App\Domains\Perpustakaan\Services\PengenalPeminjam;
 use App\Domains\Persuratan\Services\AksesPanelGuruPetugasPersuratan;
 use App\Domains\Persuratan\Services\JenisDokumenSuratKeluar;
 use App\Filament\Support\GalatKonkurensi;
@@ -81,6 +83,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(AksesPanelGuru::class, fn (Application $app): AksesPanelGuruGabungan => new AksesPanelGuruGabungan($app->tagged('akses-panel-guru')));
         $this->app->bind(KecocokanHariSekolah::class, KecocokanHariPelajaranGerbang::class);
         $this->app->bind(PelepasanKartu::class, PelepasanKartuPresensi::class);
+        $this->app->bind(PengenalPeminjam::class, PengenalPeminjamDariKartu::class);
         $this->app->bind(PoinOtomatisAktif::class, PoinOtomatisAktifDariPoin::class);
         $this->app->bind(SkorsingPresensi::class, SkorsingPresensiDariKesiswaan::class);
     }
