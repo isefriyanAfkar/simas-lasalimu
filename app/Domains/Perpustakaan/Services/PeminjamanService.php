@@ -63,6 +63,8 @@ class PeminjamanService
 
     private const int BATAS_HASIL_CARI = 20;
 
+    private const string ALASAN_SISWA_TIDAK_AKTIF = 'Siswa tidak berstatus aktif.';
+
     public function __construct(
         private PetugasPerpustakaan $petugas,
         private PengenalPeminjam $pengenal,
@@ -86,7 +88,7 @@ class PeminjamanService
             $segar = Siswa::query()->with('user')->findOrFail($siswa->getKey());
 
             if ($segar->status !== StatusSiswa::Aktif || ! $segar->user->status_aktif) {
-                throw $this->galat('peminjam', 'Siswa tidak berstatus aktif.');
+                throw $this->galat('peminjam', self::ALASAN_SISWA_TIDAK_AKTIF);
             }
 
             $rombel = $this->rombelSiswa->rombelTahunAjaranAktif($segar);
@@ -148,7 +150,12 @@ class PeminjamanService
      * Pinjam massal (P-11): satu judul untuk siswa terpilih di satu rombel
      * tahun ajaran aktif, satu eksemplar per siswa. Membuat satu
      * KelompokPinjaman dan satu pinjaman SiswaMassal per siswa; siswa yang
-     * sudah memegang judul itu (P-6) dilewati dan disebut di hasil. Ditolak
+     * sudah memegang judul itu (P-6) dilewati dan disebut di hasil. Siswa
+     * yang berstatus bukan Aktif atau berakun nonaktif (P-3, sama dengan
+     * pinjam perorangan) juga dilewati, dengan nama dan alasannya di
+     * HasilPinjamMassal::$ditolak; bila semua terpilih ditolak, permintaan
+     * gagal di kolom siswa tanpa membuat kelompok kosong. Id yang bukan
+     * anggota rombel sama sekali tetap menggagalkan permintaan. Ditolak
      * bila rombel itu sudah punya kelompok untuk judul yang sama yang masih
      * punya pinjaman Dipinjam (klik ganda). Jatuh tempo bawaan hari ini;
      * bila diisi, paling lama akhir semester Genap tahun ajaran aktif.
@@ -178,12 +185,32 @@ class PeminjamanService
                 throw $this->galat('siswa', 'Pilih paling sedikit satu siswa.');
             }
 
-            $anggota = $this->rombelSiswa->anggotaAktifBerurut($rombelSegar)
+            $anggota = $this->rombelSiswa->anggota($rombelSegar)
                 ->keyBy(fn (Siswa $siswa): int => (int) $siswa->getKey());
 
             if (array_diff($idSiswa, $anggota->keys()->all()) !== []) {
-                throw $this->galat('siswa', 'Ada siswa terpilih yang bukan anggota aktif rombel ini.');
+                throw $this->galat('siswa', 'Ada siswa terpilih yang bukan anggota rombel ini.');
             }
+
+            // Aturan penolakan yang sama dengan pinjam perorangan (P-3): siswa
+            // yang statusnya bukan Aktif atau akunnya nonaktif dilewati dan
+            // disebut dengan alasannya, tanpa menggagalkan kelompok.
+            $ditolak = [];
+            $layak = [];
+
+            foreach ($idSiswa as $id) {
+                $siswaTerpilih = $anggota->get($id);
+
+                if ($siswaTerpilih === null || $siswaTerpilih->status !== StatusSiswa::Aktif || ! $siswaTerpilih->user->status_aktif) {
+                    $ditolak[] = ['nama' => (string) $siswaTerpilih?->user->name, 'alasan' => self::ALASAN_SISWA_TIDAK_AKTIF];
+
+                    continue;
+                }
+
+                $layak[] = $id;
+            }
+
+            $idSiswa = $layak;
 
             $kelompokBerjalan = KelompokPinjaman::query()
                 ->where('buku_id', $terkunci->getKey())
@@ -209,6 +236,12 @@ class PeminjamanService
             );
 
             if ($dipinjamkan === []) {
+                if ($ditolak !== []) {
+                    $daftar = implode(', ', array_map(fn (array $baris): string => "{$baris['nama']} ({$baris['alasan']})", $ditolak));
+
+                    throw $this->galat('siswa', "Tidak ada siswa yang bisa dipinjami. Ditolak: {$daftar}.");
+                }
+
                 throw $this->galat('siswa', 'Semua siswa terpilih sudah memegang judul ini.');
             }
 
@@ -267,7 +300,7 @@ class PeminjamanService
                 ? "Stok \"{$terkunci->judul}\" tidak mencukupi (tersedia {$tersedia}, dipinjam {$jumlah} siswa). Pinjaman tetap dicatat; hitung ulang total fisik bila perlu."
                 : null;
 
-            return new HasilPinjamMassal($kelompok, $jumlah, $dilewati, $peringatan);
+            return new HasilPinjamMassal($kelompok, $jumlah, $dilewati, $peringatan, $ditolak);
         }, self::ATTEMPTS);
     }
 

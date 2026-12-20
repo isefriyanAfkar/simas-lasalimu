@@ -150,6 +150,61 @@ class PinjamMassalTest extends TestCase
         $this->assertSame(3, Pinjaman::query()->count());
     }
 
+    public function test_siswa_dengan_akun_nonaktif_dilewati_dengan_nama_dan_alasan_yang_sama_dengan_perorangan(): void
+    {
+        $buku = Buku::factory()->create();
+        $nonaktif = $this->anggota->first();
+        $nonaktif->user->update(['status_aktif' => false]);
+        $alasanPerorangan = $this->alasanPerorangan($nonaktif, $buku);
+
+        $hasil = $this->pinjam()->pinjamMassal($this->petugas, $buku, $this->rombel, $this->idAnggota(3));
+
+        $this->assertSame(2, $hasil->jumlahDipinjam);
+        $this->assertSame([['nama' => $nonaktif->user->name, 'alasan' => $alasanPerorangan]], $hasil->ditolak);
+        $this->assertSame('Siswa tidak berstatus aktif.', $alasanPerorangan);
+        $this->assertSame(0, Pinjaman::query()->where('siswa_id', $nonaktif->getKey())->count());
+        $this->assertSame(1, KelompokPinjaman::query()->count());
+    }
+
+    public function test_siswa_yang_sudah_lulus_tetapi_masih_terpilih_dilewati_bukan_menggagalkan_kelompok(): void
+    {
+        $buku = Buku::factory()->create();
+        $lulus = $this->anggota->first();
+        $lulus->update(['status' => StatusSiswa::Lulus, 'tanggal_keluar' => '2026-12-20', 'keterangan_keluar' => 'Lulus']);
+
+        $hasil = $this->pinjam()->pinjamMassal($this->petugas, $buku, $this->rombel, $this->idAnggota(3));
+
+        $this->assertSame(2, $hasil->jumlahDipinjam);
+        $this->assertSame([['nama' => $lulus->user->name, 'alasan' => 'Siswa tidak berstatus aktif.']], $hasil->ditolak);
+        $this->assertSame(0, Pinjaman::query()->where('siswa_id', $lulus->getKey())->count());
+    }
+
+    public function test_semua_terpilih_ditolak_menyebut_nama_dan_alasan_tanpa_kelompok_kosong(): void
+    {
+        $buku = Buku::factory()->create();
+        $nonaktif = $this->anggota->first();
+        $nonaktif->user->update(['status_aktif' => false]);
+
+        try {
+            $this->pinjam()->pinjamMassal($this->petugas, $buku, $this->rombel, [(int) $nonaktif->getKey()]);
+            $this->fail('Seharusnya ditolak.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString("{$nonaktif->user->name} (Siswa tidak berstatus aktif.)", $exception->errors()['siswa'][0] ?? '');
+        }
+
+        $this->assertSame(0, KelompokPinjaman::query()->count());
+    }
+
+    public function test_siswa_aktif_yang_bukan_anggota_rombel_tetap_menggagalkan_permintaan(): void
+    {
+        $buku = Buku::factory()->create();
+        $lain = Rombel::factory()->create(['tahun_ajaran_id' => $this->tahunAjaran->getKey(), 'penanda' => 'B']);
+        $orangLain = $this->isiRombel($lain, 1)->first();
+
+        $this->assertGalat('siswa', fn () => $this->pinjam()->pinjamMassal($this->petugas, $buku, $this->rombel, [(int) $this->anggota->first()->getKey(), (int) $orangLain->getKey()]));
+        $this->assertSame(0, KelompokPinjaman::query()->count());
+    }
+
     public function test_semua_terpilih_sudah_memegang_ditolak_tanpa_kelompok_kosong(): void
     {
         $buku = Buku::factory()->create();
@@ -354,6 +409,16 @@ class PinjamMassalTest extends TestCase
         }
 
         return $siswa;
+    }
+
+    private function alasanPerorangan(Siswa $siswa, Buku $buku): string
+    {
+        try {
+            $this->pinjam()->pinjamSiswa($this->petugas, $siswa, $buku);
+            $this->fail('Pinjam perorangan seharusnya menolak siswa ini.');
+        } catch (ValidationException $exception) {
+            return (string) ($exception->errors()['peminjam'][0] ?? '');
+        }
     }
 
     private function assertGalat(string $kolom, callable $aksi): void

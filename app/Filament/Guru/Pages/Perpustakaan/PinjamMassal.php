@@ -46,7 +46,9 @@ use Illuminate\Validation\ValidationException;
  * anggota aktif rombel muncul tercentang semua dan boleh dikurangi. Satu
  * eksemplar per siswa; jatuh tempo dikosongkan untuk hari ini atau diisi
  * paling lama akhir semester Genap. Siswa yang sudah memegang judul itu
- * dilewati dan disebut di pemberitahuan; stok tidak cukup hanya peringatan.
+ * dilewati dan disebut di pemberitahuan; siswa berstatus tidak aktif atau
+ * berakun nonaktif juga dilewati, lengkap dengan nama dan alasannya (aturan
+ * sama dengan pinjam perorangan); stok tidak cukup hanya peringatan.
  *
  * Tabel memuat kelompok pinjam massal terbaru dengan jumlah yang belum
  * kembali. Aksi Kembalikan (PengembalianService::kembalikanKelompok)
@@ -260,16 +262,23 @@ class PinjamMassal extends Page implements HasTable, TerbukaBagiPetugasPerpustak
 
     private function beritahu(HasilPinjamMassal $hasil): void
     {
-        $badan = null;
+        $baris = [];
 
         if ($hasil->dilewati !== []) {
-            $badan = 'Dilewati karena sudah memegang judul ini: '.implode(', ', $hasil->dilewati).'.';
+            $baris[] = 'Dilewati karena sudah memegang judul ini: '.implode(', ', $hasil->dilewati).'.';
+        }
+
+        if ($hasil->ditolak !== []) {
+            $baris[] = 'Tidak dipinjami: '.implode(', ', array_map(
+                fn (array $ditolak): string => "{$ditolak['nama']} ({$ditolak['alasan']})",
+                $hasil->ditolak,
+            )).'.';
         }
 
         Notification::make()
             ->success()
             ->title("{$hasil->jumlahDipinjam} siswa dicatat meminjam")
-            ->body($badan)
+            ->body($baris === [] ? null : implode(' ', $baris))
             ->send();
 
         if ($hasil->peringatan !== null) {

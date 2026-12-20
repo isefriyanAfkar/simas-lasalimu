@@ -21,6 +21,7 @@ use App\Filament\Support\TerbukaBagiPetugasPersuratan;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Collection;
 use Livewire\Features\SupportTesting\Testable;
@@ -136,6 +137,30 @@ class PinjamMassalPageTest extends TestCase
         $kelompok = KelompokPinjaman::query()->firstOrFail();
         $this->assertSame('IPA jam 3', $kelompok->keterangan);
         $this->assertSame(2, Pinjaman::query()->where('kelompok_pinjaman_id', $kelompok->getKey())->count());
+    }
+
+    public function test_siswa_nonaktif_dilewati_dan_nama_serta_alasannya_tampil_di_pemberitahuan(): void
+    {
+        $buku = Buku::factory()->paketSiswa()->create();
+        $nonaktif = $this->anggota->get(2);
+        $nonaktif->user->update(['status_aktif' => false]);
+
+        $this->halaman()
+            ->callAction('pinjamMassal', [
+                'buku_id' => $buku->getKey(),
+                'rombel_id' => $this->rombel->getKey(),
+                'siswa' => $this->idAnggota(3),
+                'jatuh_tempo' => null,
+            ])
+            ->assertHasNoFormErrors()
+            ->assertNotified(
+                Notification::make()
+                    ->success()
+                    ->title('2 siswa dicatat meminjam')
+                    ->body("Tidak dipinjami: {$nonaktif->user->name} (Siswa tidak berstatus aktif.).")
+            );
+
+        $this->assertSame(2, Pinjaman::query()->count());
     }
 
     public function test_tanpa_siswa_tercentang_ditolak_di_kolom_siswa(): void
