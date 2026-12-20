@@ -38,8 +38,10 @@ use App\Domains\People\Services\KepalaSekolahDariPtk;
 use App\Domains\People\Services\PelepasanKartu;
 use App\Domains\People\Services\PembinaKesiswaanDariPtk;
 use App\Domains\People\Services\PetugasPersuratanDariPtk;
+use App\Domains\People\Services\TanggunganSebelumKeluar;
 use App\Domains\Perpustakaan\Services\AksesPanelGuruPetugasPerpustakaan;
 use App\Domains\Perpustakaan\Services\PengenalPeminjam;
+use App\Domains\Perpustakaan\Services\TanggunganPerpustakaan;
 use App\Domains\Persuratan\Services\AksesPanelGuruPetugasPersuratan;
 use App\Domains\Persuratan\Services\JenisDokumenSuratKeluar;
 use App\Filament\Support\GalatKonkurensi;
@@ -86,6 +88,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(PengenalPeminjam::class, PengenalPeminjamDariKartu::class);
         $this->app->bind(PoinOtomatisAktif::class, PoinOtomatisAktifDariPoin::class);
         $this->app->bind(SkorsingPresensi::class, SkorsingPresensiDariKesiswaan::class);
+        $this->app->bind(TanggunganSebelumKeluar::class, TanggunganPerpustakaan::class);
     }
 
     /**

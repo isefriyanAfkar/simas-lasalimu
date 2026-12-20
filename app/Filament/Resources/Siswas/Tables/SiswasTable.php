@@ -14,8 +14,10 @@ use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Siswa;
 use App\Domains\People\Services\PelanggaranAturanKesiswaan;
 use App\Domains\People\Services\SiswaService;
+use App\Domains\People\Services\TanggunganSebelumKeluar;
 use App\Filament\Resources\Siswas\Actions\AksiPenempatanRombel;
 use App\Filament\Support\GalatValidasi;
+use App\Filament\Support\PeringatanTanggungan;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -115,7 +117,10 @@ class SiswasTable
                     ->icon(Heroicon::OutlinedArrowRightStartOnRectangle)
                     ->color('warning')
                     ->modalHeading('Ubah status siswa')
-                    ->modalDescription('Akun siswa ikut dinonaktifkan. Data tidak dihapus dan bisa diaktifkan kembali.')
+                    ->modalDescription(fn (Siswa $record): string => PeringatanTanggungan::deskripsi(
+                        'Akun siswa ikut dinonaktifkan. Data tidak dihapus dan bisa diaktifkan kembali.',
+                        app(TanggunganSebelumKeluar::class)->untukSiswa($record),
+                    ))
                     ->schema([
                         Select::make('status')
                             ->label('Status')

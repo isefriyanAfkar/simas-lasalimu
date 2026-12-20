@@ -10,7 +10,9 @@ use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Services\PelanggaranAturanKepegawaian;
 use App\Domains\People\Services\PtkService;
+use App\Domains\People\Services\TanggunganSebelumKeluar;
 use App\Filament\Support\GalatValidasi;
+use App\Filament\Support\PeringatanTanggungan;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -87,7 +89,10 @@ class PtksTable
                     ->icon(Heroicon::OutlinedArrowRightStartOnRectangle)
                     ->color('warning')
                     ->modalHeading('Ubah status guru/staf')
-                    ->modalDescription('Akun pengguna ikut dinonaktifkan, kecuali akun itu super admin atau operator. Data tidak dihapus dan bisa diaktifkan kembali.')
+                    ->modalDescription(fn (Ptk $record): string => PeringatanTanggungan::deskripsi(
+                        'Akun pengguna ikut dinonaktifkan, kecuali akun itu super admin atau operator. Data tidak dihapus dan bisa diaktifkan kembali.',
+                        app(TanggunganSebelumKeluar::class)->untukPtk($record),
+                    ))
                     ->schema([
                         Select::make('status')
                             ->label('Status')
