@@ -181,6 +181,19 @@ class BukuServiceTest extends TestCase
         $this->assertSame('2026-12-21 12:00:00', $hasil->total_dicatat_pada->format('Y-m-d H:i:s'));
     }
 
+    public function test_batas_tahun_terbit_mengikuti_tahun_di_zona_waktu_sekolah(): void
+    {
+        config(['app.timezone' => 'Asia/Jayapura']);
+        // 31 Des 2026 23.30 di zona proses (WITA), tetapi sudah 1 Jan 2027 00.30 WIT di sekolah.
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-31 15:30:00', 'UTC'));
+
+        $diterima = $this->service()->tambah($this->petugas(), ['judul' => 'Terbitan Baru', 'jenis' => JenisBuku::Umum->value, 'jumlah_total' => 1, 'tahun_terbit' => 2028]);
+        $this->assertSame(2028, $diterima->tahun_terbit);
+
+        $this->expectException(ValidationException::class);
+        $this->service()->tambah($this->petugas(), ['judul' => 'Terlalu Baru', 'jenis' => JenisBuku::Umum->value, 'jumlah_total' => 1, 'tahun_terbit' => 2029]);
+    }
+
     public function test_catat_ulang_dengan_angka_sama_tetap_menaikkan_revisi(): void
     {
         $buku = Buku::factory()->total(10)->create();

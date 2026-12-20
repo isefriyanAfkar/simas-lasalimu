@@ -272,7 +272,7 @@ class BukuService
             'judul' => ['required', 'string', 'max:255'],
             'pengarang' => ['nullable', 'string', 'max:150'],
             'penerbit' => ['nullable', 'string', 'max:150'],
-            'tahun_terbit' => ['nullable', 'integer', 'min:1000', 'max:'.((int) now()->format('Y') + 1)],
+            'tahun_terbit' => ['nullable', 'integer', 'min:1000', 'max:'.((int) $this->waktu->sekarang()->format('Y') + 1)],
             'jenis' => ['required', Rule::in(array_column(JenisBuku::cases(), 'value'))],
             'mata_pelajaran_id' => ['nullable', 'integer', $this->mapelHarusAktif($sekarang)],
             'tingkat' => ['nullable', 'integer', Rule::in(array_column(Tingkat::cases(), 'value'))],
