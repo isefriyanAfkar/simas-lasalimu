@@ -66,6 +66,17 @@ class PetugasPerpustakaanTest extends TestCase
         $petugas->user->update(['status_aktif' => false]);
 
         $this->assertFalse($this->service()->akunAdalahPetugas($petugas->user->refresh()));
+        $this->assertFalse($this->service()->adaPetugas());
+    }
+
+    public function test_ada_petugas_benar_bila_masih_ada_petugas_dengan_akun_aktif(): void
+    {
+        $nonaktif = Ptk::factory()->tendik()->create();
+        $aktif = Ptk::factory()->tendik()->create();
+        $this->aturPetugas([$nonaktif, $aktif]);
+        $nonaktif->user->update(['status_aktif' => false]);
+
+        $this->assertTrue($this->service()->adaPetugas());
     }
 
     public function test_akun_tanpa_ptk_bukan_petugas(): void
