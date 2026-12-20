@@ -11,6 +11,7 @@ use App\Domains\Perpustakaan\Models\Buku;
 use App\Domains\Perpustakaan\Models\KelompokPinjaman;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -196,6 +197,8 @@ class PengembalianService
                 throw ValidationException::withMessages(['pinjaman' => 'Pengembalian hanya bisa dibatalkan pada hari yang sama dengan pengembaliannya.']);
             }
 
+            $this->pastikanTidakMemegangJudulYangSama($terkunci, $buku);
+
             $kondisi = $terkunci->kondisi_kembali;
             $terkunci->update([
                 'status' => StatusPinjaman::Dipinjam,
@@ -251,6 +254,39 @@ class PengembalianService
         }, self::ATTEMPTS);
 
         return $pinjaman->refresh();
+    }
+
+    /**
+     * Satu judul satu pinjaman aktif per peminjam (P-6): membuka kembali
+     * pinjaman ditolak bila peminjam yang sama sudah memegang pinjaman lain
+     * berstatus Dipinjam untuk buku itu (perorangan maupun massal). Dipanggil
+     * di bawah kunci buku, yang juga dipegang setiap pencatatan pinjaman
+     * baru, sehingga keduanya tidak bisa berpapasan.
+     *
+     * @throws ValidationException
+     */
+    private function pastikanTidakMemegangJudulYangSama(Pinjaman $pinjaman, Buku $buku): void
+    {
+        $memegang = Pinjaman::query()
+            ->where('buku_id', $buku->getKey())
+            ->where('status', StatusPinjaman::Dipinjam->value)
+            ->whereKeyNot($pinjaman->getKey())
+            ->when(
+                $pinjaman->siswa_id !== null,
+                fn (Builder $query): Builder => $query->where('siswa_id', $pinjaman->siswa_id),
+                fn (Builder $query): Builder => $query->where('ptk_id', $pinjaman->ptk_id),
+            )
+            ->exists();
+
+        if (! $memegang) {
+            return;
+        }
+
+        $nama = $pinjaman->siswa_id !== null
+            ? (string) $pinjaman->loadMissing('siswa.user')->siswa?->user->name
+            : (string) $pinjaman->loadMissing('ptk.user')->ptk?->nama_lengkap;
+
+        throw ValidationException::withMessages(['pinjaman' => "{$nama} masih memegang pinjaman \"{$buku->judul}\" yang belum dikembalikan; pengembalian ini tidak bisa dibatalkan. Kembalikan pinjaman yang baru lebih dulu bila perlu."]);
     }
 
     /**

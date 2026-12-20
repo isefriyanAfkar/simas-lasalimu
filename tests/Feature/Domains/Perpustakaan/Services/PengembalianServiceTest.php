@@ -7,10 +7,13 @@ use App\Domains\Academic\Services\TahunAjaranService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPerpustakaan;
 use App\Domains\People\Models\Ptk;
+use App\Domains\People\Models\Siswa;
 use App\Domains\Perpustakaan\Enums\AksiPerpustakaan;
+use App\Domains\Perpustakaan\Enums\JenisPinjaman;
 use App\Domains\Perpustakaan\Enums\KondisiKembali;
 use App\Domains\Perpustakaan\Enums\StatusPinjaman;
 use App\Domains\Perpustakaan\Models\Buku;
+use App\Domains\Perpustakaan\Models\KelompokPinjaman;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use App\Domains\Perpustakaan\Services\BukuService;
 use App\Domains\Perpustakaan\Services\PengembalianService;
@@ -165,6 +168,57 @@ class PengembalianServiceTest extends TestCase
         $this->assertSame(1, Activity::query()->where('event', AksiPerpustakaan::PengembalianDibatalkan->value)->count());
     }
 
+    public function test_batal_kembali_ditolak_bila_siswa_sudah_meminjam_judul_yang_sama_lagi_perorangan(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $buku = Buku::factory()->total(10)->create();
+        $pagi = Pinjaman::factory()->for($siswa)->for($buku)->kembali('2026-12-21')->create();
+        Pinjaman::factory()->for($siswa)->for($buku)->create();
+
+        $this->assertGalatPesan('pinjaman', 'masih memegang', fn () => $this->service()->batalkanPengembalian($this->petugas, $pagi));
+
+        $this->assertSame(StatusPinjaman::Kembali, $pagi->refresh()->status);
+        $this->assertSame(0, Activity::query()->where('event', AksiPerpustakaan::PengembalianDibatalkan->value)->count());
+    }
+
+    public function test_batal_kembali_ditolak_bila_siswa_sudah_dipinjami_judul_yang_sama_lewat_pinjam_massal_baru(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $buku = Buku::factory()->total(10)->create();
+        $kelompokLama = KelompokPinjaman::factory()->for($buku)->create();
+        $kelompokBaru = KelompokPinjaman::factory()->for($buku)->create(['rombel_id' => $kelompokLama->rombel_id, 'tahun_ajaran_id' => $kelompokLama->tahun_ajaran_id]);
+        $lama = Pinjaman::factory()->for($siswa)->for($buku)->kembali('2026-12-21')->create(['kelompok_pinjaman_id' => $kelompokLama->getKey(), 'jenis' => JenisPinjaman::SiswaMassal]);
+        Pinjaman::factory()->for($siswa)->for($buku)->create(['kelompok_pinjaman_id' => $kelompokBaru->getKey(), 'jenis' => JenisPinjaman::SiswaMassal]);
+
+        $this->assertGalatPesan('pinjaman', 'masih memegang', fn () => $this->service()->batalkanPengembalian($this->petugas, $lama));
+
+        $this->assertSame(StatusPinjaman::Kembali, $lama->refresh()->status);
+    }
+
+    public function test_batal_kembali_ditolak_bila_ptk_sudah_meminjam_judul_yang_sama_lagi(): void
+    {
+        $ptk = Ptk::factory()->create();
+        $buku = Buku::factory()->total(10)->create();
+        $pagi = Pinjaman::factory()->untukPtk()->for($buku)->kembali('2026-12-21')->create(['ptk_id' => $ptk->getKey()]);
+        Pinjaman::factory()->untukPtk()->for($buku)->create(['ptk_id' => $ptk->getKey()]);
+
+        $this->assertGalatPesan('pinjaman', 'masih memegang', fn () => $this->service()->batalkanPengembalian($this->petugas, $pagi));
+    }
+
+    public function test_batal_kembali_tidak_terhalang_pinjaman_judul_lain_atau_orang_lain(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $buku = Buku::factory()->total(10)->create();
+        $pagi = Pinjaman::factory()->for($siswa)->for($buku)->kembali('2026-12-21')->create();
+        Pinjaman::factory()->for($siswa)->create();
+        Pinjaman::factory()->for($buku)->create();
+        Pinjaman::factory()->for($siswa)->for($buku)->hilang()->create();
+
+        $hasil = $this->service()->batalkanPengembalian($this->petugas, $pagi);
+
+        $this->assertSame(StatusPinjaman::Dipinjam, $hasil->status);
+    }
+
     public function test_batal_kembali_pinjaman_yang_masih_dipinjam_ditolak(): void
     {
         $this->assertGalat('pinjaman', fn () => $this->service()->batalkanPengembalian($this->petugas, Pinjaman::factory()->create()));
@@ -210,6 +264,16 @@ class PengembalianServiceTest extends TestCase
     private function service(): PengembalianService
     {
         return app(PengembalianService::class);
+    }
+
+    private function assertGalatPesan(string $kolom, string $potongan, callable $aksi): void
+    {
+        try {
+            $aksi();
+            $this->fail("Seharusnya ditolak di kolom {$kolom}.");
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString($potongan, (string) ($exception->errors()[$kolom][0] ?? ''));
+        }
     }
 
     private function assertGalat(string $kolom, callable $aksi): void
