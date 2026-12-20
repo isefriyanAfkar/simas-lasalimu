@@ -164,14 +164,16 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   (persetujuan kepala sekolah dan verifikasi QR, intinya di Foundation),
   dan Persuratan (surat menyurat: surat keluar umum sebagai dokumen resmi
   bernomor dengan register, daftar kode surat, dan register surat masuk
-  dengan pindaian).
+  dengan pindaian), serta Perpustakaan (buku, e-book berupa tautan,
+  pinjam perorangan dan massal, kembali, belum kembali, dan cek
+  tanggungan, dengan Petugas Perpustakaan dari pengaturan di panel /guru).
   Jangan membuat tabel atau kode
   untuk presensi kegiatan, notifikasi (termasuk pengiriman
   ke orang tua atau WA Gateway; E-POIN hanya menyediakan titik sambung),
   halaman jurnal publik, disposisi surat, templat surat keterangan, surat
   tugas, templat surat yang bisa diubah sekolah, klasifikasi arsip lengkap,
   atau ekspor register.
-- Struktur: app/Domains/{Foundation,Academic,People,Attendance,Kesiswaan,Persuratan}/{Models,Services,Enums}.
+- Struktur: app/Domains/{Foundation,Academic,People,Attendance,Kesiswaan,Persuratan,Perpustakaan}/{Models,Services,Enums}.
   Kelas pengaturan (spatie/laravel-settings) di app/Domains/Foundation/Settings;
   settings migration di database/settings.
   Tampilan Filament di app/Filament. Policy di app/Domains/{Domain}/Policies.
@@ -423,7 +425,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   Pemeriksaan yang sama (TahunAjaranService dan RombelService) boleh
   menghitung catatan_poin, ringkasan_poin, tindak_lanjut_poin, dan
   skorsing_siswa dengan sharedLock, hanya untuk pesan "sudah dipakai oleh
-  N ...".
+  N ...". Pemeriksaan yang sama juga boleh menghitung pinjaman dan
+  kelompok_pinjaman (Perpustakaan) lewat DB::table dengan sharedLock, tanpa
+  mengimpor model Perpustakaan, hanya untuk pesan "sudah dipakai oleh N ...".
 - Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
   disimpan atau dirakit sendiri. Selalu
   baca lewat $rombel->nama, atau App\Domains\Academic\Models\Rombel::namaDari()
