@@ -9,11 +9,23 @@ namespace App\Domains\Perpustakaan\Enums;
 enum AksiPerpustakaan: string
 {
     case PengaturanDiubah = 'pengaturan_perpustakaan_diubah';
+    case BukuDitambah = 'buku_ditambah';
+    case BukuDiubah = 'buku_diubah';
+    case BukuTotalDicatatUlang = 'buku_total_dicatat_ulang';
+    case BukuDiaktifkan = 'buku_diaktifkan';
+    case BukuDinonaktifkan = 'buku_dinonaktifkan';
+    case BukuDihapus = 'buku_dihapus';
 
     public function label(): string
     {
         return match ($this) {
             self::PengaturanDiubah => 'Pengaturan perpustakaan diubah',
+            self::BukuDitambah => 'Buku ditambah',
+            self::BukuDiubah => 'Buku diubah',
+            self::BukuTotalDicatatUlang => 'Total buku dicatat ulang',
+            self::BukuDiaktifkan => 'Buku diaktifkan',
+            self::BukuDinonaktifkan => 'Buku dinonaktifkan',
+            self::BukuDihapus => 'Buku dihapus',
         };
     }
 }

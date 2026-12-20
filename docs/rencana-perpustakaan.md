@@ -109,9 +109,13 @@ induk). Tidak ada SoftDeletes.
 - `status` string(20) → enum `StatusPinjaman`: Dipinjam, Kembali, Hilang
 - `tanggal_kembali` date null, `kondisi_kembali` string(10) null → enum
   `KondisiKembali`: Baik, Rusak
-- `dinyatakan_hilang_pada` datetime(6) null (waktu, bukan tanggal, supaya
-  dapat dibandingkan dengan `total_dicatat_pada` pada hari yang sama; rumus
-  P-23). `total_dicatat_pada` pada tabel `buku` juga datetime(6).
+- `dinyatakan_hilang_pada` datetime null (waktu pencatatan, untuk riwayat)
+  dan `revisi_total_saat_hilang` int null (salinan `buku.revisi_total` saat
+  dinyatakan hilang; dasar rumus P-23). Penyimpangan dari rencana awal:
+  rumus P-23 memakai penghitung revisi, bukan perbandingan waktu dengan
+  `total_dicatat_pada`, supaya tidak bergantung pada jam dan hasilnya
+  deterministik; artinya sama. `buku.revisi_total` naik satu setiap "Catat
+  ulang total".
 - `dicatat_oleh` FK `users`, `ditutup_oleh` FK `users` null (yang mencatat
   kembali atau hilang)
 - `catatan` string(500) null, timestamps
@@ -385,8 +389,10 @@ kelas yang belum ada), test terkait, `pint --test`, `phpstan`.
 Aturan tambahan yang dikunci di L0:
 - P-23 (rumus tersedia, eksplisit): `tersedia = jumlah_total − pinjaman
   berstatus Dipinjam − pinjaman berstatus Hilang yang dinyatakan hilang
-  SESUDAH total_dicatat_pada`. Hilang yang dicatat sebelum total terakhir
-  diperbarui tidak dipotong lagi karena sudah terserap hitung ulang rak.
+  SESUDAH total terakhir diperbarui`. Hilang yang dicatat sebelum total
+  terakhir diperbarui tidak dipotong lagi karena sudah terserap hitung ulang
+  rak. Diwujudkan sebagai `revisi_total_saat_hilang = buku.revisi_total`
+  (lihat penyimpangan di bagian tabel `pinjaman`).
 - P-8 (jatuh tempo pinjaman perorangan siswa): bawaan tanggal pinjam +
   `batas_pinjam_siswa_hari` (awal 7); petugas boleh memperpendek; DITOLAK
   di server bila melebihi batas, dengan pesan berbahasa Indonesia. Tidak
