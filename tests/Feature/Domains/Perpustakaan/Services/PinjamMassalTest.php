@@ -223,6 +223,24 @@ class PinjamMassalTest extends TestCase
         $this->assertSame(1, KelompokPinjaman::query()->count());
     }
 
+    public function test_judul_berbeda_untuk_rombel_yang_sama_diterima_selagi_judul_pertama_belum_kembali(): void
+    {
+        $judulA = Buku::factory()->create();
+        $judulB = Buku::factory()->create();
+        $idSiswa = $this->idAnggota(2);
+
+        $this->pinjam()->pinjamMassal($this->petugas, $judulA, $this->rombel, $idSiswa);
+        $this->pinjam()->pinjamMassal($this->petugas, $judulB, $this->rombel, $idSiswa);
+
+        $this->assertSame(2, KelompokPinjaman::query()->count());
+
+        foreach ($idSiswa as $id) {
+            $this->assertSame(2, Pinjaman::query()->where('siswa_id', $id)->where('status', StatusPinjaman::Dipinjam->value)->count());
+            $this->assertTrue(Pinjaman::query()->where('siswa_id', $id)->where('buku_id', $judulA->getKey())->exists());
+            $this->assertTrue(Pinjaman::query()->where('siswa_id', $id)->where('buku_id', $judulB->getKey())->exists());
+        }
+    }
+
     public function test_setelah_kelompok_dikembalikan_semua_rombel_boleh_meminjam_judul_itu_lagi(): void
     {
         $buku = Buku::factory()->create();
