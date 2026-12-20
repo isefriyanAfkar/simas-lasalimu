@@ -2,6 +2,7 @@
 
 namespace App\Domains\Academic\Services;
 
+use App\Domains\Academic\Enums\JenisSemester;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Foundation\Services\WaktuSekolah;
@@ -77,6 +78,25 @@ class PeriodeAkademik
         $adaSesudahnya = Semester::query()->whereDate('tanggal_mulai', '>', $selesai)->exists();
 
         return $adaSesudahnya ? null : $semester;
+    }
+
+    /**
+     * Tanggal terakhir (Y-m-d) semester Genap tahun ajaran aktif, atau null
+     * kalau tidak ada tahun ajaran aktif atau semester Genap-nya.
+     */
+    public function akhirSemesterGenapTahunAjaranAktif(): ?string
+    {
+        $tahunAjaran = $this->tahunAjaranAktif();
+
+        if ($tahunAjaran === null) {
+            return null;
+        }
+
+        return Semester::query()
+            ->where('tahun_ajaran_id', $tahunAjaran->getKey())
+            ->where('jenis', JenisSemester::Genap->value)
+            ->first()
+            ?->tanggal_selesai->toDateString();
     }
 
     /**

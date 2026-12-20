@@ -49,6 +49,23 @@ class PeriodeAkademikTest extends TestCase
         $this->assertSame('2026/2027', $periode->tahunAjaranPada('2026-07-13')?->nama);
     }
 
+    public function test_akhir_semester_genap_tahun_ajaran_aktif_dibaca_dari_tahun_ajaran_aktif_saja(): void
+    {
+        $this->seed(PeranDanIzinSeeder::class);
+        $periode = app(PeriodeAkademik::class);
+        $this->assertNull($periode->akhirSemesterGenapTahunAjaranAktif());
+
+        $lama = app(TahunAjaranService::class)->create(['nama' => '2025/2026', 'tanggal_mulai' => '2025-07-14', 'tanggal_selesai' => '2026-06-27']);
+        $baru = app(TahunAjaranService::class)->create(['nama' => '2026/2027', 'tanggal_mulai' => '2026-07-13', 'tanggal_selesai' => '2027-06-26']);
+        $this->assertNull($periode->akhirSemesterGenapTahunAjaranAktif());
+
+        app(TahunAjaranService::class)->activate(User::factory()->superAdmin()->create(), $lama);
+        $this->assertSame('2026-06-27', $periode->akhirSemesterGenapTahunAjaranAktif());
+
+        app(TahunAjaranService::class)->activate(User::factory()->superAdmin()->create(), $baru);
+        $this->assertSame('2027-06-26', $periode->akhirSemesterGenapTahunAjaranAktif());
+    }
+
     public function test_or_fail_variants_throw_a_clear_error_when_nothing_is_active(): void
     {
         try {
