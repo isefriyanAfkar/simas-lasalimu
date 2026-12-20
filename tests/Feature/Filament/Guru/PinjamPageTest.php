@@ -102,6 +102,32 @@ class PinjamPageTest extends TestCase
         $this->get(Pinjam::getUrl(panel: 'guru'))->assertForbidden();
     }
 
+    public function test_halaman_memuat_skrip_kamera_bersama_dan_skrip_pinjam(): void
+    {
+        $this->actingAs($this->petugas->user);
+
+        $this->get(Pinjam::getUrl(panel: 'guru'))
+            ->assertOk()
+            ->assertSee('window.kameraQr = function', false)
+            ->assertSee('window.pinjamKamera = function', false);
+    }
+
+    public function test_modal_pinjam_memuat_kamera_berdampingan_dengan_kolom_kartu(): void
+    {
+        $this->halaman()
+            ->mountAction('pinjam')
+            ->assertSchemaComponentExists('kamera', 'mountedActionSchema0')
+            ->assertSchemaComponentExists('kartu', 'mountedActionSchema0');
+    }
+
+    public function test_kamera_mengisi_kolom_kartu_di_jalur_state_dialog(): void
+    {
+        $halaman = $this->halaman()->mountAction('pinjam');
+        $komponen = $halaman->instance()->getSchema('mountedActionSchema0')->getComponent('kamera');
+
+        $this->assertSame('mountedActions.0.data.kartu', $komponen->getViewData()['jalurKartu']);
+    }
+
     public function test_daftar_memuat_pinjaman_hari_ini_saja(): void
     {
         $hariIni = Pinjaman::factory()->create(['tanggal_pinjam' => '2026-12-21', 'jatuh_tempo' => '2026-12-28']);

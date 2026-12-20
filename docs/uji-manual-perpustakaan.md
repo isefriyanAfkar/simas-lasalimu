@@ -137,6 +137,27 @@ Masuk sebagai petugas perpustakaan.
 8. Tidak ada kolom untuk memindai barcode buku (judul dipilih lewat
    pencarian).
 
+### D2. Kamera QR di dialog Pinjam
+
+Logika browsernya (scripts/uji-kamera-pinjam.ps1) sudah diuji otomatis di
+Edge headless dengan kamera palsu; langkah ini menguji sambungan ke
+Livewire yang asli, yang tidak tercakup skrip itu. Butuh alamat **https**
+atau localhost (izin kamera), jadi di staging atau Herd dengan https.
+
+1. Buka **Pinjam**, tekan **Pinjam**. Di bawah kolom Kartu ada tombol
+   **Nyalakan kamera**; kolom Kartu tetap ada dan bisa diketik.
+2. Nyalakan kamera, izinkan kamera. Hasil: gambar kamera tampil.
+3. Arahkan ke **QR kartu siswa**. Hasil: kolom Kartu **terisi kode itu**
+   (terlihat di kolom), fokus kembali ke kolom Kartu, **belum tercatat**
+   apa pun sampai Catat ditekan.
+4. Pilih judul, tekan **Catat**. Hasil: sama dengan langkah 1 bagian D
+   (satu jalur validasi, termasuk penolakan kartu nonaktif).
+5. Arahkan ke QR **lain**: isi kolom Kartu berganti.
+6. Tekan **Matikan kamera**: gambar hilang, lampu kamera padam. Tutup
+   dialog saat kamera menyala: lampu kamera padam.
+7. Tolak izin kamera: muncul pesan, kolom Kartu tetap bisa diketik.
+8. Pembaca RFID USB tetap bekerja di kolom Kartu, dengan atau tanpa kamera.
+
 ## E. Pinjam massal dan kembali massal
 
 1. **Pinjam Massal**: pilih judul paket dan rombel. Hasil: semua siswa aktif

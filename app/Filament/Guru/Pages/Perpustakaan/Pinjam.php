@@ -21,6 +21,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -37,7 +38,9 @@ use Illuminate\Validation\ValidationException;
  *
  * Aksi Pinjam (hanya memanggil PeminjamanService::pinjamDariKartu): petugas
  * memindai kartu presensi siswa atau PTK (pembaca RFID mengetik kodenya,
- * kode QR ditempel) dan memilih judul lewat pencarian
+ * kode QR ditempel, atau kamera QR di dialog: hasil pindai kamera mengisi
+ * kolom kartu yang sama, jadi validasinya tetap satu jalur; logika browser
+ * di pinjam-skrip) dan memilih judul lewat pencarian
  * (PeminjamanService::cariBukuAktif), tanpa barcode buku. Jatuh tempo
  * dikosongkan untuk bawaan (siswa: batas hari pengaturan; PTK: akhir
  * semester Genap) atau diisi lebih pendek. Penolakan Service tampil di
@@ -90,6 +93,11 @@ class Pinjam extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
                         ->autofocus()
                         ->autocomplete(false)
                         ->maxLength(100),
+                    View::make('filament.guru.pages.perpustakaan.pinjam-kamera')
+                        ->key('kamera')
+                        ->viewData(fn (View $component): array => [
+                            'jalurKartu' => $component->getContainer()->getStatePath().'.kartu',
+                        ]),
                     Select::make('buku_id')
                         ->label('Judul buku')
                         ->required()
@@ -111,6 +119,7 @@ class Pinjam extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
     public function content(Schema $schema): Schema
     {
         return $schema->components([
+            View::make('filament.guru.pages.perpustakaan.pinjam-skrip'),
             EmbeddedTable::make(),
         ]);
     }
