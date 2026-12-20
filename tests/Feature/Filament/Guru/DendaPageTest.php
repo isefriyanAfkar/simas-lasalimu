@@ -20,6 +20,7 @@ use App\Filament\Support\TerbukaBagiPetugasPersuratan;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -208,7 +209,7 @@ class DendaPageTest extends TestCase
             ->assertActionHidden(TestAction::make('bebaskan')->table($lunas));
     }
 
-    public function test_pengguna_bukan_petugas_tidak_bisa_menjalankan_aksi_lewat_livewire(): void
+    public function test_pengguna_bukan_petugas_tidak_bisa_membuka_halaman_lewat_livewire(): void
     {
         $denda = DendaPerpustakaan::factory()->create();
         Filament::setCurrentPanel('guru');
@@ -217,6 +218,33 @@ class DendaPageTest extends TestCase
         Livewire::test(Denda::class)->assertForbidden();
 
         $this->assertSame(StatusDenda::BelumDibayar, $denda->refresh()->status);
+    }
+
+    public function test_aksi_lunas_dan_bebaskan_ditolak_bila_status_petugas_dicabut_sesudah_halaman_dibuka(): void
+    {
+        $lunas = DendaPerpustakaan::factory()->create();
+        $bebas = DendaPerpustakaan::factory()->create(['pinjaman_id' => Pinjaman::factory()]);
+
+        $halaman = $this->halaman();
+
+        $pengaturan = app(PengaturanPerpustakaan::class);
+        $pengaturan->petugas_ptk_ids = [];
+        $pengaturan->save();
+        app()->forgetInstance(PengaturanPerpustakaan::class);
+
+        foreach ([['lunasi', $lunas, []], ['bebaskan', $bebas, ['alasan' => 'Keluarga tidak mampu']]] as [$aksi, $tagihan, $data]) {
+            try {
+                $halaman->callAction(TestAction::make($aksi)->table($tagihan), data: $data);
+                $this->fail('Aksi '.$aksi.' seharusnya ditolak sesudah status petugas dicabut.');
+            } catch (AuthorizationException $exception) {
+                $this->assertStringStartsWith('Hanya Petugas Perpustakaan yang boleh', $exception->getMessage());
+            }
+        }
+
+        $this->assertSame(StatusDenda::BelumDibayar, $lunas->refresh()->status);
+        $this->assertNull($lunas->diselesaikan_oleh);
+        $this->assertSame(StatusDenda::BelumDibayar, $bebas->refresh()->status);
+        $this->assertNull($bebas->alasan_dibebaskan);
     }
 
     /**
