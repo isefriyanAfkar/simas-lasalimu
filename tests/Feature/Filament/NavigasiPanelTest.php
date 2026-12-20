@@ -19,7 +19,7 @@ class NavigasiPanelTest extends TestCase
     /**
      * @var list<string>
      */
-    private const array GRUP = ['Kurikulum', 'Jadwal', 'Data Induk', 'Presensi', 'Kesiswaan', 'Persuratan', 'Pengaturan'];
+    private const array GRUP = ['Kurikulum', 'Jadwal', 'Data Induk', 'Presensi', 'Kesiswaan', 'Persuratan', 'Perpustakaan', 'Pengaturan'];
 
     protected function setUp(): void
     {
@@ -69,6 +69,7 @@ class NavigasiPanelTest extends TestCase
             'Presensi' => ['Kios Presensi', 'Presensi Harian', 'Guru Pengganti', 'Jurnal Mengajar', 'Laporan Harian', 'Rekap Presensi', 'Kartu Presensi', 'Daftar UID', 'Periksa Kartu', 'Hari Libur', 'Pengecualian Jam', 'Hari Wajib PTK', 'Pengaturan Presensi'],
             'Kesiswaan' => ['Aturan Poin', 'Catatan Prestasi'],
             'Persuratan' => ['Daftar Kode Surat', 'Register Surat Keluar', 'Register Surat Masuk'],
+            'Perpustakaan' => ['Pengaturan Perpustakaan'],
             'Pengaturan' => ['Pengaturan Sekolah', 'Kelola Pengguna', 'Peran', 'Log Aktivitas', 'Kesehatan Server'],
         ], array_merge(array_fill_keys(self::GRUP, []), $menu));
     }

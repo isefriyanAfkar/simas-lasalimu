@@ -13,6 +13,7 @@ use App\Filament\Pages\CatatanPrestasi;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\KelolaHariWajibPtk;
 use App\Filament\Pages\KelolaJadwalJamPelajaran;
+use App\Filament\Pages\KelolaPengaturanPerpustakaan;
 use App\Filament\Pages\KelolaPengaturanPresensi;
 use App\Filament\Pages\KelolaPengaturanSekolah;
 use App\Filament\Pages\KelolaRosterPelajaran;
@@ -280,6 +281,7 @@ return [
             KelolaPengaturanSekolah::class,
             RekapBebanMengajar::class,
             KelolaPengaturanPresensi::class,
+            KelolaPengaturanPerpustakaan::class,
             KelolaHariWajibPtk::class,
             KelolaJadwalJamPelajaran::class,
             KelolaRosterPelajaran::class,

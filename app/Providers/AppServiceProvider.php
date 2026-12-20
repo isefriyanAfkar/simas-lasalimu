@@ -37,6 +37,7 @@ use App\Domains\People\Services\KepalaSekolahDariPtk;
 use App\Domains\People\Services\PelepasanKartu;
 use App\Domains\People\Services\PembinaKesiswaanDariPtk;
 use App\Domains\People\Services\PetugasPersuratanDariPtk;
+use App\Domains\Perpustakaan\Services\AksesPanelGuruPetugasPerpustakaan;
 use App\Domains\Persuratan\Services\AksesPanelGuruPetugasPersuratan;
 use App\Domains\Persuratan\Services\JenisDokumenSuratKeluar;
 use App\Filament\Support\GalatKonkurensi;
@@ -76,7 +77,7 @@ class AppServiceProvider extends ServiceProvider
         });
         $this->app->bind(CalonPembinaKesiswaan::class, PembinaKesiswaanDariPtk::class);
         $this->app->bind(CalonPetugasPersuratan::class, PetugasPersuratanDariPtk::class);
-        $this->app->tag([AksesPanelGuruPetugasPersuratan::class], 'akses-panel-guru');
+        $this->app->tag([AksesPanelGuruPetugasPersuratan::class, AksesPanelGuruPetugasPerpustakaan::class], 'akses-panel-guru');
         $this->app->bind(AksesPanelGuru::class, fn (Application $app): AksesPanelGuruGabungan => new AksesPanelGuruGabungan($app->tagged('akses-panel-guru')));
         $this->app->bind(KecocokanHariSekolah::class, KecocokanHariPelajaranGerbang::class);
         $this->app->bind(PelepasanKartu::class, PelepasanKartuPresensi::class);
