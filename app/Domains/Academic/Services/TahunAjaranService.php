@@ -127,8 +127,8 @@ class TahunAjaranService
 
     /**
      * Menghapus tahun ajaran yang tidak aktif dan belum punya rombel,
-     * kelompok mapel pilihan, versi roster, maupun poin kesiswaan (catatan,
-     * ringkasan, tindak lanjut), beserta semesternya dan
+     * kelompok mapel pilihan, versi roster, poin kesiswaan (catatan,
+     * ringkasan, tindak lanjut), maupun pinjaman perpustakaan, beserta semesternya dan
      * import siswa yang batal atau gagal (dicatat atas nama $pelaku dengan
      * jumlahnya).
      *
@@ -187,6 +187,17 @@ class TahunAjaranService
 
             if ($jumlahCatatanPoin + $jumlahRingkasanPoin + $jumlahTindakLanjutPoin + $jumlahSkorsing > 0) {
                 throw PelanggaranAturanAkademik::tahunAjaranDipakaiPoin($tahunAjaran->nama, $jumlahCatatanPoin, $jumlahRingkasanPoin, $jumlahTindakLanjutPoin, $jumlahSkorsing);
+            }
+
+            // Pinjaman perpustakaan merujuk tahun ajaran dengan
+            // restrictOnDelete (pinjaman PTK tidak punya rombel, jadi hitungan
+            // rombel di atas tidak mencakupnya); dihitung langsung dari
+            // tabelnya, hanya untuk pesan pemakaian.
+            $jumlahPinjaman = DB::table('pinjaman')->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
+            $jumlahKelompokPinjam = DB::table('kelompok_pinjaman')->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
+
+            if ($jumlahPinjaman + $jumlahKelompokPinjam > 0) {
+                throw PelanggaranAturanAkademik::tahunAjaranDipakaiPerpustakaan($tahunAjaran->nama, $jumlahPinjaman, $jumlahKelompokPinjam);
             }
 
             // A saved import, or one not over yet, keeps its school year

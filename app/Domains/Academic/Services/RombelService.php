@@ -180,6 +180,15 @@ class RombelService
                 throw PelanggaranAturanAkademik::rombelDipakaiSkorsing($terkunci->nama, $jumlahSkorsing);
             }
 
+            // Pinjaman perpustakaan merujuk rombel dengan restrictOnDelete;
+            // dihitung langsung dari tabelnya, hanya untuk pesan pemakaian.
+            $jumlahPinjaman = DB::table('pinjaman')->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
+            $jumlahKelompokPinjam = DB::table('kelompok_pinjaman')->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahPinjaman + $jumlahKelompokPinjam > 0) {
+                throw PelanggaranAturanAkademik::rombelDipakaiPerpustakaan($terkunci->nama, $jumlahPinjaman, $jumlahKelompokPinjam);
+            }
+
             $terkunci->delete();
         });
     }
