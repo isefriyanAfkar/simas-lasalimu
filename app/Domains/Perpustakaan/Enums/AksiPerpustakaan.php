@@ -15,6 +15,11 @@ enum AksiPerpustakaan: string
     case BukuDiaktifkan = 'buku_diaktifkan';
     case BukuDinonaktifkan = 'buku_dinonaktifkan';
     case BukuDihapus = 'buku_dihapus';
+    case EbookDitambah = 'ebook_ditambah';
+    case EbookDiubah = 'ebook_diubah';
+    case EbookDiaktifkan = 'ebook_diaktifkan';
+    case EbookDinonaktifkan = 'ebook_dinonaktifkan';
+    case EbookDihapus = 'ebook_dihapus';
 
     public function label(): string
     {
@@ -26,6 +31,11 @@ enum AksiPerpustakaan: string
             self::BukuDiaktifkan => 'Buku diaktifkan',
             self::BukuDinonaktifkan => 'Buku dinonaktifkan',
             self::BukuDihapus => 'Buku dihapus',
+            self::EbookDitambah => 'E-book ditambah',
+            self::EbookDiubah => 'E-book diubah',
+            self::EbookDiaktifkan => 'E-book diaktifkan',
+            self::EbookDinonaktifkan => 'E-book dinonaktifkan',
+            self::EbookDihapus => 'E-book dihapus',
         };
     }
 }
