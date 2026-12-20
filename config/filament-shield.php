@@ -21,6 +21,7 @@ use App\Filament\Pages\KiosPresensi;
 use App\Filament\Pages\LaporanPresensiHarian;
 use App\Filament\Pages\LihatJadwal;
 use App\Filament\Pages\LihatKesehatanServer;
+use App\Filament\Pages\LihatRekapPerpustakaan;
 use App\Filament\Pages\RekapBebanMengajar;
 use App\Filament\Pages\RekapPresensi;
 use App\Filament\Pages\SusunRoster;
@@ -282,6 +283,7 @@ return [
             RekapBebanMengajar::class,
             KelolaPengaturanPresensi::class,
             KelolaPengaturanPerpustakaan::class,
+            LihatRekapPerpustakaan::class,
             KelolaHariWajibPtk::class,
             KelolaJadwalJamPelajaran::class,
             KelolaRosterPelajaran::class,
