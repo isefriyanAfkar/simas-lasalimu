@@ -2,6 +2,7 @@
 
 namespace App\Domains\Perpustakaan\Services;
 
+use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Services\PeriodeAkademik;
 use App\Domains\Academic\Services\RombelSiswa;
@@ -16,6 +17,7 @@ use App\Domains\Perpustakaan\Enums\AksiPerpustakaan;
 use App\Domains\Perpustakaan\Enums\JenisPinjaman;
 use App\Domains\Perpustakaan\Enums\StatusPinjaman;
 use App\Domains\Perpustakaan\Models\Buku;
+use App\Domains\Perpustakaan\Models\KelompokPinjaman;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -129,15 +131,7 @@ class PeminjamanService
             $this->pastikanBelumMemegang($terkunci, 'ptk_id', (int) $segar->getKey());
 
             $hari = $this->waktuSekolah->hariIni();
-            $maks = $this->periodeAkademik->akhirSemesterGenapTahunAjaranAktif();
-
-            if ($maks === null) {
-                throw $this->galat('jatuh_tempo', 'Semester Genap tahun ajaran aktif belum ada. Minta operator melengkapi semester Genap di menu Tahun Ajaran.');
-            }
-
-            if ($maks < $hari) {
-                throw $this->galat('jatuh_tempo', 'Semester Genap tahun ajaran aktif sudah berakhir ('.$this->tanggalIndonesia($maks).'). Minta operator mengaktifkan tahun ajaran berikutnya.');
-            }
+            $maks = $this->akhirSemesterGenap($hari);
 
             $tempo = $this->tentukanJatuhTempo($jatuhTempo, $hari, $maks, 'Jatuh tempo paling lama akhir semester Genap ('.$this->tanggalIndonesia($maks).').');
 
@@ -148,6 +142,155 @@ class PeminjamanService
                 'tahun_ajaran_id' => $tahunAjaran->getKey(),
             ], $hari, $tempo);
         }, self::ATTEMPTS);
+    }
+
+    /**
+     * Pinjam massal (P-11): satu judul untuk siswa terpilih di satu rombel
+     * tahun ajaran aktif, satu eksemplar per siswa. Membuat satu
+     * KelompokPinjaman dan satu pinjaman SiswaMassal per siswa; siswa yang
+     * sudah memegang judul itu (P-6) dilewati dan disebut di hasil. Ditolak
+     * bila rombel itu sudah punya kelompok untuk judul yang sama yang masih
+     * punya pinjaman Dipinjam (klik ganda). Jatuh tempo bawaan hari ini;
+     * bila diisi, paling lama akhir semester Genap tahun ajaran aktif.
+     * Stok tidak cukup hanya peringatan (P-7).
+     *
+     * @param  list<int>  $idSiswa
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function pinjamMassal(User $pelaku, Buku $buku, Rombel $rombel, array $idSiswa, ?string $jatuhTempo = null, ?string $keterangan = null): HasilPinjamMassal
+    {
+        $this->pastikanPetugas($pelaku);
+
+        return DB::transaction(function () use ($pelaku, $buku, $rombel, $idSiswa, $jatuhTempo, $keterangan): HasilPinjamMassal {
+            $terkunci = $this->kunciBukuAktif($buku);
+            $tahunAjaran = $this->tahunAjaranAktif();
+            $rombelSegar = Rombel::query()->findOrFail($rombel->getKey());
+
+            if ((int) $rombelSegar->tahun_ajaran_id !== (int) $tahunAjaran->getKey()) {
+                throw $this->galat('rombel_id', 'Rombel ini bukan rombel tahun ajaran aktif.');
+            }
+
+            $idSiswa = array_values(array_unique(array_map('intval', $idSiswa)));
+
+            if ($idSiswa === []) {
+                throw $this->galat('siswa', 'Pilih paling sedikit satu siswa.');
+            }
+
+            $anggota = $this->rombelSiswa->anggotaAktifBerurut($rombelSegar)
+                ->keyBy(fn (Siswa $siswa): int => (int) $siswa->getKey());
+
+            if (array_diff($idSiswa, $anggota->keys()->all()) !== []) {
+                throw $this->galat('siswa', 'Ada siswa terpilih yang bukan anggota aktif rombel ini.');
+            }
+
+            $kelompokBerjalan = KelompokPinjaman::query()
+                ->where('buku_id', $terkunci->getKey())
+                ->where('rombel_id', $rombelSegar->getKey())
+                ->whereHas('pinjaman', fn (Builder $pinjaman): Builder => $pinjaman->where('status', StatusPinjaman::Dipinjam->value))
+                ->exists();
+
+            if ($kelompokBerjalan) {
+                throw $this->galat('rombel_id', "Rombel {$rombelSegar->nama} masih punya pinjam massal \"{$terkunci->judul}\" yang belum dikembalikan semua. Kembalikan dulu atau tandai pengecualiannya.");
+            }
+
+            $pemegang = Pinjaman::query()
+                ->where('buku_id', $terkunci->getKey())
+                ->whereIn('siswa_id', $idSiswa)
+                ->where('status', StatusPinjaman::Dipinjam->value)
+                ->pluck('siswa_id')
+                ->map(fn (mixed $id): int => (int) $id)
+                ->all();
+            $dipinjamkan = array_values(array_diff($idSiswa, $pemegang));
+            $dilewati = array_map(
+                fn (int $id): string => $anggota->get($id)?->user->name ?? '',
+                array_values(array_intersect($idSiswa, $pemegang)),
+            );
+
+            if ($dipinjamkan === []) {
+                throw $this->galat('siswa', 'Semua siswa terpilih sudah memegang judul ini.');
+            }
+
+            $hari = $this->waktuSekolah->hariIni();
+            $tempo = $this->jatuhTempoMassal($jatuhTempo, $hari);
+            $catatan = $keterangan === null ? '' : trim($keterangan);
+
+            if (mb_strlen($catatan) > 500) {
+                throw $this->galat('keterangan', 'Keterangan paling banyak 500 karakter.');
+            }
+
+            $tersedia = $this->stok->tersedia($terkunci);
+            $kelompok = KelompokPinjaman::create([
+                'buku_id' => $terkunci->getKey(),
+                'rombel_id' => $rombelSegar->getKey(),
+                'tahun_ajaran_id' => $tahunAjaran->getKey(),
+                'tanggal_pinjam' => $hari,
+                'jatuh_tempo' => $tempo,
+                'dicatat_oleh' => $pelaku->getKey(),
+                'keterangan' => $catatan === '' ? null : $catatan,
+            ]);
+
+            foreach ($dipinjamkan as $siswaId) {
+                Pinjaman::create([
+                    'buku_id' => $terkunci->getKey(),
+                    'jenis' => JenisPinjaman::SiswaMassal,
+                    'siswa_id' => $siswaId,
+                    'ptk_id' => null,
+                    'rombel_id' => $rombelSegar->getKey(),
+                    'tahun_ajaran_id' => $tahunAjaran->getKey(),
+                    'kelompok_pinjaman_id' => $kelompok->getKey(),
+                    'tanggal_pinjam' => $hari,
+                    'jatuh_tempo' => $tempo,
+                    'status' => StatusPinjaman::Dipinjam,
+                    'dicatat_oleh' => $pelaku->getKey(),
+                ]);
+            }
+
+            $jumlah = count($dipinjamkan);
+
+            activity(self::LOG_NAME)
+                ->causedBy($pelaku)
+                ->performedOn($kelompok)
+                ->event(AksiPerpustakaan::PinjamanMassalDicatat->value)
+                ->withChanges(['attributes' => [
+                    'buku_id' => $terkunci->getKey(),
+                    'rombel_id' => $rombelSegar->getKey(),
+                    'jumlah_dipinjam' => $jumlah,
+                    'jumlah_dilewati' => count($dilewati),
+                    'tanggal_pinjam' => $hari,
+                    'jatuh_tempo' => $tempo,
+                ]])
+                ->log(AksiPerpustakaan::PinjamanMassalDicatat->label());
+
+            $peringatan = $tersedia < $jumlah
+                ? "Stok \"{$terkunci->judul}\" tidak mencukupi (tersedia {$tersedia}, dipinjam {$jumlah} siswa). Pinjaman tetap dicatat; hitung ulang total fisik bila perlu."
+                : null;
+
+            return new HasilPinjamMassal($kelompok, $jumlah, $dilewati, $peringatan);
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * Rombel tahun ajaran aktif untuk layar pinjam massal.
+     *
+     * @return array<int, string> id => nama rombel
+     */
+    public function pilihanRombel(): array
+    {
+        return $this->rombelSiswa->opsiRombelTahunAjaranAktif();
+    }
+
+    /**
+     * Siswa aktif anggota rombel, urut seperti daftar kelas.
+     *
+     * @return array<int, string> id siswa => nama
+     */
+    public function pilihanSiswaRombel(Rombel $rombel): array
+    {
+        return $this->rombelSiswa->anggotaAktifBerurut($rombel)
+            ->mapWithKeys(fn (Siswa $siswa): array => [(int) $siswa->getKey() => $siswa->user->name])
+            ->all();
     }
 
     /**
@@ -237,6 +380,41 @@ class PeminjamanService
             : null;
 
         return new HasilPinjam($pinjaman, $peringatan);
+    }
+
+    /**
+     * Akhir semester Genap tahun ajaran aktif, dan harus belum lewat.
+     *
+     * @throws ValidationException
+     */
+    private function akhirSemesterGenap(string $hari): string
+    {
+        $maks = $this->periodeAkademik->akhirSemesterGenapTahunAjaranAktif();
+
+        if ($maks === null) {
+            throw $this->galat('jatuh_tempo', 'Semester Genap tahun ajaran aktif belum ada. Minta operator melengkapi semester Genap di menu Tahun Ajaran.');
+        }
+
+        if ($maks < $hari) {
+            throw $this->galat('jatuh_tempo', 'Semester Genap tahun ajaran aktif sudah berakhir ('.$this->tanggalIndonesia($maks).'). Minta operator mengaktifkan tahun ajaran berikutnya.');
+        }
+
+        return $maks;
+    }
+
+    /**
+     * Jatuh tempo pinjam massal: kosong berarti hari ini; bila diisi,
+     * paling lama akhir semester Genap.
+     */
+    private function jatuhTempoMassal(?string $diminta, string $hari): string
+    {
+        if ($diminta === null || trim($diminta) === '') {
+            return $hari;
+        }
+
+        $maks = $this->akhirSemesterGenap($hari);
+
+        return $this->tentukanJatuhTempo($diminta, $hari, $maks, 'Jatuh tempo paling lama akhir semester Genap ('.$this->tanggalIndonesia($maks).').');
     }
 
     private function tentukanJatuhTempo(?string $diminta, string $hari, string $maks, string $pesanLewatBatas): string
