@@ -128,6 +128,33 @@ class CekTanggunganPageTest extends TestCase
             ->assertSee('Tidak ada tanggungan perpustakaan.');
     }
 
+    /**
+     * Halaman ber-tabel tidak merender wadah dialog sendiri (page/index.blade.php:
+     * "! ($this instanceof HasTable)"); wadah itu keluar dari render tabel.
+     * Tanpa wadah di DOM, jawaban mountAction tidak punya tempat dan tombol
+     * tidak membuka dialog. callAction tidak membutuhkan DOM, jadi hanya
+     * pemeriksaan HTML ini yang menangkapnya.
+     */
+    public function test_halaman_sebelum_cek_memuat_wadah_dialog_di_html(): void
+    {
+        $this->halaman()
+            ->assertSeeHtml('wire:partial="action-modals"')
+            ->assertSee('Pindai kartu atau cari nama peminjam untuk melihat tanggungan perpustakaannya.');
+    }
+
+    public function test_halaman_sesudah_cek_tetap_memuat_wadah_dialog_dan_hasil(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $kartu = KartuPresensi::factory()->create(['siswa_id' => $siswa->getKey()]);
+        Pinjaman::factory()->for($siswa)->for(Buku::factory()->state(['judul' => 'Fisika XI']), 'buku')->create(['jatuh_tempo' => '2027-01-03']);
+
+        $this->halaman()
+            ->callAction('cek', data: ['kartu' => $kartu->kode])
+            ->assertSeeHtml('wire:partial="action-modals"')
+            ->assertSee('Fisika XI')
+            ->assertDontSee('Pindai kartu atau cari nama peminjam untuk melihat tanggungan perpustakaannya.');
+    }
+
     public function test_kartu_nonaktif_dan_isian_kosong_ditolak_di_kolom_kartu(): void
     {
         $nonaktif = KartuPresensi::factory()->nonaktif()->create();

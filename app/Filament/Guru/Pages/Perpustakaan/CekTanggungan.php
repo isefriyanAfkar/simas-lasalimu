@@ -17,7 +17,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
-use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -40,6 +39,10 @@ use Illuminate\Validation\ValidationException;
  * kembali milik orang itu dari semua tahun ajaran, dengan ringkasan
  * tanggungan (TanggunganPerpustakaan, P-19). Layar ini hanya membaca;
  * mengembalikan buku dilakukan di halaman Belum Kembali.
+ *
+ * Tabel SELALU dirender (tidak boleh disembunyikan dengan visible): halaman
+ * ber-HasTable tidak merender wadah dialog aksi sendiri, wadahnya keluar
+ * dari render tabel. Tanpa tabel, tombol Cek tidak membuka dialog.
  */
 class CekTanggungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
 {
@@ -105,10 +108,7 @@ class CekTanggungan extends Page implements HasTable, TerbukaBagiPetugasPerpusta
     public function content(Schema $schema): Schema
     {
         return $schema->components([
-            Text::make('Pindai kartu atau cari nama peminjam untuk melihat tanggungan perpustakaannya.')
-                ->visible(fn (): bool => $this->peminjam === null),
-            EmbeddedTable::make()
-                ->visible(fn (): bool => $this->peminjam !== null),
+            EmbeddedTable::make(),
         ]);
     }
 
@@ -118,8 +118,8 @@ class CekTanggungan extends Page implements HasTable, TerbukaBagiPetugasPerpusta
 
         return $table
             ->query(fn () => app(TanggunganPerpustakaan::class)->queryPinjamanTerbuka(self::pelaku(), $this->peminjam))
-            ->heading(fn (): string => 'Tanggungan '.$this->labelPeminjam($this->peminjam))
-            ->description(fn (): string => $this->ringkasan())
+            ->heading(fn (): ?string => $this->peminjam === null ? null : 'Tanggungan '.$this->labelPeminjam($this->peminjam))
+            ->description(fn (): ?string => $this->peminjam === null ? null : $this->ringkasan())
             ->columns([
                 TextColumn::make('buku.judul')->label('Judul')->wrap(),
                 TextColumn::make('rombel')
@@ -135,7 +135,9 @@ class CekTanggungan extends Page implements HasTable, TerbukaBagiPetugasPerpusta
                     ->color(fn (Pinjaman $record): ?string => $terbuka->lewatJatuhTempo($record) ? 'danger' : null),
             ])
             ->paginated(false)
-            ->emptyStateHeading('Tidak ada pinjaman yang belum kembali');
+            ->emptyStateHeading(fn (): string => $this->peminjam === null
+                ? 'Pindai kartu atau cari nama peminjam untuk melihat tanggungan perpustakaannya.'
+                : 'Tidak ada pinjaman yang belum kembali');
     }
 
     /**
