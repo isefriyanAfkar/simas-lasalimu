@@ -8,6 +8,7 @@ use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Ptk;
+use App\Filament\Support\TerbukaBagiPetugasPerpustakaan;
 use App\Filament\Support\TerbukaBagiPetugasPersuratan;
 use BackedEnum;
 use Carbon\CarbonImmutable;
@@ -28,9 +29,10 @@ use Filament\Support\Icons\Heroicon;
  * lalu yang kuncinya dibuka operator (PertemuanGuru::jurnalDibuka), dengan
  * batasnya dan tautan ke Isi jurnal untuk tanggal itu. Hanya membaca.
  * Halaman awal ini juga dibuka Petugas Persuratan yang bukan guru
- * (TerbukaBagiPetugasPersuratan); bagi mereka jam mengajarnya kosong.
+ * (TerbukaBagiPetugasPersuratan) dan Petugas Perpustakaan yang bukan guru
+ * (TerbukaBagiPetugasPerpustakaan); bagi mereka jam mengajarnya kosong.
  */
-class HariIni extends Page implements TerbukaBagiPetugasPersuratan
+class HariIni extends Page implements TerbukaBagiPetugasPerpustakaan, TerbukaBagiPetugasPersuratan
 {
     protected string $view = 'filament.guru.pages.hari-ini';
 

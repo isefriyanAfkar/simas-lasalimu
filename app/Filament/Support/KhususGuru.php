@@ -7,11 +7,12 @@ use Filament\Facades\Filament;
 
 /**
  * Penjaga bawaan halaman panel guru (/guru): hanya guru aktif. Panel guru
- * juga terbuka bagi Petugas Persuratan yang bukan guru (kontrak
- * App\Domains\Foundation\Services\AksesPanelGuru), padahal halaman lama
- * menganggap penggunanya guru, jadi setiap halaman di App\Filament\Guru
- * wajib memakai trait ini (canAccess bawaannya khusus guru aktif) atau
- * bertanda TerbukaBagiPetugasPersuratan.
+ * juga terbuka bagi Petugas Persuratan dan Petugas Perpustakaan yang bukan
+ * guru (kontrak App\Domains\Foundation\Services\AksesPanelGuru), padahal
+ * halaman lama menganggap penggunanya guru, jadi setiap halaman di
+ * App\Filament\Guru wajib memakai trait ini (canAccess bawaannya khusus
+ * guru aktif) atau bertanda TerbukaBagiPetugasPersuratan atau
+ * TerbukaBagiPetugasPerpustakaan (satu penanda per modul).
  *
  * Halaman yang punya syarat sendiri mendefinisikan canAccess sendiri
  * (yang menang atas trait ini) dan WAJIB memulainya dengan

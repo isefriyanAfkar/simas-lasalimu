@@ -6,6 +6,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\PelanggaranAturanPengguna;
 use App\Domains\Foundation\Services\UserService;
 use App\Filament\Support\GalatValidasi;
+use App\Filament\Support\TerbukaBagiPetugasPerpustakaan;
 use App\Filament\Support\TerbukaBagiPetugasPersuratan;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -34,7 +35,7 @@ use Illuminate\Validation\ValidationException;
  *
  * @property-read Schema $form
  */
-class BuatKataSandi extends Page implements TerbukaBagiPetugasPersuratan
+class BuatKataSandi extends Page implements TerbukaBagiPetugasPerpustakaan, TerbukaBagiPetugasPersuratan
 {
     protected static ?string $slug = 'buat-kata-sandi';
 
