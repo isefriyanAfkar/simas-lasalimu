@@ -23,6 +23,9 @@ enum AksiPerpustakaan: string
     case PinjamanDicatat = 'pinjaman_dicatat';
     case PinjamanMassalDicatat = 'pinjaman_massal_dicatat';
     case PinjamanMassalDikembalikan = 'pinjaman_massal_dikembalikan';
+    case PinjamanDikembalikan = 'pinjaman_dikembalikan';
+    case PinjamanHilang = 'pinjaman_hilang';
+    case PengembalianDibatalkan = 'pengembalian_dibatalkan';
 
     public function label(): string
     {
@@ -42,6 +45,9 @@ enum AksiPerpustakaan: string
             self::PinjamanDicatat => 'Pinjaman dicatat',
             self::PinjamanMassalDicatat => 'Pinjaman massal dicatat',
             self::PinjamanMassalDikembalikan => 'Pinjaman massal dikembalikan',
+            self::PinjamanDikembalikan => 'Pinjaman dikembalikan',
+            self::PinjamanHilang => 'Buku dinyatakan hilang',
+            self::PengembalianDibatalkan => 'Pengembalian dibatalkan',
         };
     }
 }
