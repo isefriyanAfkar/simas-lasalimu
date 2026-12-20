@@ -317,32 +317,8 @@ samaran sendiri (petugas perpustakaan, operator).
 
 ### I2. Hapus tahun ajaran yang dirujuk pinjaman PTK (K2)
 
-Mengubah tahun ajaran aktif di dev; lakukan paling akhir dan kembalikan di
-langkah 6. Satu-satunya cara memakai tahun ajaran tanpa rombel adalah
-pinjaman **PTK** (siswa butuh rombel). Hasil kasus ini juga dijaga test
-PHPUnit `PemakaianPerpustakaanTest`.
-
-1. **Operator**: menu **Tahun Ajaran**, buat tahun ajaran "2027/2028"
-   (mis. 2027-07-12 sampai 2028-06-24; tanggal tidak boleh bertumpang
-   tindih dengan tahun ajaran lain) tanpa rombel apa pun. Hasil: tahun
-   ajaran tersimpan.
-2. Aksi **Aktifkan** pada 2027/2028, konfirmasi. Hasil: pemberitahuan
-   `Tahun ajaran 2027/2028 diaktifkan`.
-3. **Petugas perpustakaan**: **Pinjam**, pindai kartu **PTK guru**, judul
-   "Contoh: Buku Pegangan Guru Matematika", Catat. Hasil: pemberitahuan
-   `Pinjaman dicatat`. Bila yang tampil `Semester Genap tahun ajaran aktif
-   belum ada...` atau `...sudah berakhir (...)`, kasus ini tidak bisa
-   dibuat di tanggal ini: tulis "dilewati", jangan dicentang, dan lanjut
-   ke langkah 6.
-4. **Operator**: aktifkan kembali tahun ajaran **2026/2027** (aksi
-   **Aktifkan**).
-5. **Operator**: baris 2027/2028, aksi **Hapus**, konfirmasi. Hasil:
-   pemberitahuan merah `Tahun ajaran 2027/2028 sudah dipakai oleh 1
-   pinjaman perpustakaan dan tidak bisa dihapus.` (bukan galat database).
-   Tahun ajaran masih ada.
-6. Pembersihan: pastikan **2026/2027 aktif**; petugas mengembalikan
-   pinjaman PTK itu di **Belum Kembali**. Tahun ajaran 2027/2028 tetap ada
-   (tidak bisa dihapus lagi).
+Dilewati di uji manual; kasus TA tanpa rombel dijaga
+PemakaianPerpustakaanTest.
 
 ### I3. Batal kembali ditolak bila judul yang sama dipegang lagi (K4)
 
@@ -392,10 +368,11 @@ dibuat untuk yang lain, dan nama beserta alasannya disebut. Daftar
 centang hanya memuat siswa berstatus Aktif, jadi kasus yang bisa dicoba
 dari layar adalah siswa **berstatus Aktif tetapi akunnya nonaktif**.
 
-1. **Operator**: menu **Kelola Pengguna**, ganti saringan ke **Siswa**,
-   baris **Siswa C**, aksi **Nonaktifkan**, konfirmasi. Hasil:
-   pemberitahuan `Pengguna dinonaktifkan`. (Bila ditolak, catat pesannya;
-   langkah 2 sampai 4 tidak bisa dijalankan.)
+1. **Operator** (boleh: operator punya izin `Update:User` dan hanya akun
+   super admin dan operator yang tidak boleh dikelolanya, jadi akun siswa
+   boleh dinonaktifkan): menu **Kelola Pengguna**, ganti saringan ke
+   **Siswa**, baris **Siswa C**, aksi **Nonaktifkan**, konfirmasi. Hasil:
+   pemberitahuan `Pengguna dinonaktifkan`.
 2. **Petugas perpustakaan**: **Pinjam Massal**, judul "Contoh: Fisika
    Paket Kelas XI", Rombel contoh. Hasil: Siswa A, B, dan C tampil
    **tercentang semua** (Siswa C masih berstatus Aktif). Simpan. Hasil:
