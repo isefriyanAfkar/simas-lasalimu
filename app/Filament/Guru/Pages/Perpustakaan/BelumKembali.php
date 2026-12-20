@@ -6,6 +6,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Perpustakaan\Enums\JenisPinjaman;
 use App\Domains\Perpustakaan\Enums\KondisiKembali;
 use App\Domains\Perpustakaan\Models\Pinjaman;
+use App\Domains\Perpustakaan\Services\DendaService;
 use App\Domains\Perpustakaan\Services\PengembalianService;
 use App\Domains\Perpustakaan\Services\PetugasPerpustakaan;
 use App\Domains\Perpustakaan\Services\PinjamanTerbuka;
@@ -127,6 +128,14 @@ class BelumKembali extends Page implements HasTable, TerbukaBagiPetugasPerpustak
                     ->label('Jatuh tempo')
                     ->date('j M Y')
                     ->color(fn (Pinjaman $record): ?string => $terbuka->lewatJatuhTempo($record) ? 'danger' : null),
+                TextColumn::make('perkiraan_denda')
+                    ->label('Perkiraan denda')
+                    ->state(function (Pinjaman $record): string {
+                        $nominal = app(DendaService::class)->terlambatBerjalan($record)['nominal'];
+
+                        return $nominal > 0 ? 'Rp'.number_format($nominal, 0, ',', '.').' (belum ditagih)' : '-';
+                    })
+                    ->visible(fn (): bool => $this->tampilan === self::TAMPILAN_BELUM),
                 TextColumn::make('tanggal_kembali')
                     ->label('Kembali')
                     ->date('j M Y')

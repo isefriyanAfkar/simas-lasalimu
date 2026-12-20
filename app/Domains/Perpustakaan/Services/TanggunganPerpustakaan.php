@@ -7,7 +7,9 @@ use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Domains\People\Services\TanggunganSebelumKeluar;
+use App\Domains\Perpustakaan\Enums\StatusDenda;
 use App\Domains\Perpustakaan\Enums\StatusPinjaman;
+use App\Domains\Perpustakaan\Models\DendaPerpustakaan;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,8 +21,14 @@ use Illuminate\Validation\ValidationException;
  * "2 buku belum dikembalikan: Matematika X (jatuh tempo 3 Januari 2027), ...".
  * Daftar kosong berarti tidak ada tanggungan. Diikat sebagai pengisi kontrak
  * TanggunganSebelumKeluar (People) di AppServiceProvider; hanya membaca dan
- * tidak pernah menolak atau mengubah pinjaman. Denda belum dibayar (putaran
- * 2) kelak ditambahkan di sini.
+ * tidak pernah menolak atau mengubah pinjaman. Sesudah buku, kalimat
+ * berikutnya adalah "Denda belum dibayar Rp15.000." (jumlah tagihan
+ * BelumDibayar dari semua pinjaman dan tahun ajaran, titik ribuan), lalu
+ * bila ada denda terlambat yang masih berjalan (P-45, DendaService): "Perkiraan
+ * denda terlambat yang masih berjalan Rp3.000 (perkiraan, belum ditagih)."
+ * Keputusan L13: perkiraan ikut disebut supaya petugas tahu angka yang akan
+ * ditagih bila buku kembali hari ini; ia ditandai jelas sebagai perkiraan
+ * dan tidak pernah disimpan.
  *
  * Untuk halaman Cek tanggungan (khusus Petugas Perpustakaan): cariPeminjam
  * mencari siswa dan PTK menurut nama apa pun statusnya, karena siswa yang
@@ -35,16 +43,17 @@ class TanggunganPerpustakaan implements TanggunganSebelumKeluar
     public function __construct(
         private PengenalPeminjam $pengenal,
         private PetugasPerpustakaan $petugas,
+        private DendaService $denda,
     ) {}
 
     public function untukSiswa(Siswa $siswa): array
     {
-        return $this->kalimat($this->terbuka('siswa_id', (int) $siswa->getKey())->get());
+        return $this->tanggungan('siswa_id', (int) $siswa->getKey());
     }
 
     public function untukPtk(Ptk $ptk): array
     {
-        return $this->kalimat($this->terbuka('ptk_id', (int) $ptk->getKey())->get());
+        return $this->tanggungan('ptk_id', (int) $ptk->getKey());
     }
 
     /**
@@ -200,23 +209,53 @@ class TanggunganPerpustakaan implements TanggunganSebelumKeluar
     }
 
     /**
-     * @param  iterable<Pinjaman>  $pinjaman
+     * Kalimat tanggungan satu peminjam: buku belum kembali, denda
+     * BelumDibayar dari semua pinjaman dan tahun ajaran, dan (hanya bila ada)
+     * perkiraan denda terlambat yang masih berjalan.
+     *
      * @return list<string>
      */
-    private function kalimat(iterable $pinjaman): array
+    private function tanggungan(string $kolom, int $id): array
     {
+        $terbuka = $this->terbuka($kolom, $id)->get();
+        $kalimat = [];
+
         $bagian = [];
 
-        foreach ($pinjaman as $baris) {
+        foreach ($terbuka as $baris) {
             $tanggal = $baris->jatuh_tempo->locale('id')->translatedFormat('j F Y');
             $bagian[] = "{$baris->buku->judul} (jatuh tempo {$tanggal})";
         }
 
-        if ($bagian === []) {
-            return [];
+        if ($bagian !== []) {
+            $kalimat[] = count($bagian).' buku belum dikembalikan: '.implode(', ', $bagian).'.';
         }
 
-        return [count($bagian).' buku belum dikembalikan: '.implode(', ', $bagian).'.'];
+        $belumDibayar = (int) DendaPerpustakaan::query()
+            ->where('status', StatusDenda::BelumDibayar->value)
+            ->whereHas('pinjaman', fn (Builder $pinjaman): Builder => $pinjaman->where($kolom, $id))
+            ->sum('nominal');
+
+        if ($belumDibayar > 0) {
+            $kalimat[] = 'Denda belum dibayar '.$this->rupiah($belumDibayar).'.';
+        }
+
+        $berjalan = 0;
+
+        foreach ($terbuka as $baris) {
+            $berjalan += $this->denda->terlambatBerjalan($baris)['nominal'];
+        }
+
+        if ($berjalan > 0) {
+            $kalimat[] = 'Perkiraan denda terlambat yang masih berjalan '.$this->rupiah($berjalan).' (perkiraan, belum ditagih).';
+        }
+
+        return $kalimat;
+    }
+
+    private function rupiah(int $nominal): string
+    {
+        return 'Rp'.number_format($nominal, 0, ',', '.');
     }
 
     /**

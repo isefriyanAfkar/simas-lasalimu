@@ -14,8 +14,12 @@ use App\Domains\People\Models\Siswa;
 use App\Domains\People\Services\PtkService;
 use App\Domains\People\Services\SiswaService;
 use App\Domains\People\Services\TanggunganSebelumKeluar;
+use App\Domains\Perpustakaan\Enums\JenisDenda;
+use App\Domains\Perpustakaan\Enums\KondisiKembali;
+use App\Domains\Perpustakaan\Enums\StatusDenda;
 use App\Domains\Perpustakaan\Enums\StatusPinjaman;
 use App\Domains\Perpustakaan\Models\Buku;
+use App\Domains\Perpustakaan\Models\DendaPerpustakaan;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use App\Domains\Perpustakaan\Services\TanggunganPerpustakaan;
 use Database\Seeders\PeranDanIzinSeeder;
@@ -96,6 +100,79 @@ class TanggunganPerpustakaanTest extends TestCase
         Pinjaman::factory()->create();
 
         $this->assertSame([], $this->service()->untukSiswa($siswa));
+    }
+
+    public function test_denda_belum_dibayar_menjadi_kalimat_dengan_titik_ribuan(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $pinjaman = Pinjaman::factory()->for($siswa)->kembali('2026-12-10', KondisiKembali::Rusak)->create();
+        DendaPerpustakaan::factory()->for($pinjaman)->create(['jenis' => JenisDenda::Rusak, 'nominal' => 15000]);
+
+        $this->assertSame(['Denda belum dibayar Rp15.000.'], $this->service()->untukSiswa($siswa));
+    }
+
+    public function test_denda_dari_semua_pinjaman_dan_tahun_ajaran_dijumlahkan_bersama_buku_belum_kembali(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $lama = Pinjaman::factory()->for($siswa)->kembali('2025-12-10', KondisiKembali::Rusak)->create(['tahun_ajaran_id' => Rombel::factory()->create()->tahun_ajaran_id]);
+        $baru = Pinjaman::factory()->for($siswa)->hilang()->create();
+        DendaPerpustakaan::factory()->for($lama)->create(['jenis' => JenisDenda::Rusak, 'nominal' => 15000]);
+        DendaPerpustakaan::factory()->for($baru)->create(['jenis' => JenisDenda::Hilang, 'nominal' => 50000]);
+        Pinjaman::factory()->for($siswa)->for(Buku::factory()->state(['judul' => 'Matematika X']), 'buku')->create(['jatuh_tempo' => '2027-01-03']);
+
+        $this->assertSame([
+            '1 buku belum dikembalikan: Matematika X (jatuh tempo 3 Januari 2027).',
+            'Denda belum dibayar Rp65.000.',
+        ], $this->service()->untukSiswa($siswa));
+    }
+
+    public function test_denda_lunas_dan_dibebaskan_bukan_tanggungan(): void
+    {
+        $siswa = Siswa::factory()->create();
+        $a = Pinjaman::factory()->for($siswa)->kembali('2026-12-10', KondisiKembali::Rusak)->create();
+        $b = Pinjaman::factory()->for($siswa)->hilang()->create();
+        DendaPerpustakaan::factory()->for($a)->create(['status' => StatusDenda::Lunas]);
+        DendaPerpustakaan::factory()->for($b)->create(['jenis' => JenisDenda::Hilang, 'status' => StatusDenda::Dibebaskan]);
+        DendaPerpustakaan::factory()->create();
+
+        $this->assertSame([], $this->service()->untukSiswa($siswa));
+    }
+
+    public function test_denda_ptk_masuk_tanggungan_ptk_itu_saja(): void
+    {
+        $ptk = Ptk::factory()->create();
+        $pinjamanPtk = Pinjaman::factory()->untukPtk()->hilang()->create(['ptk_id' => $ptk->getKey()]);
+        DendaPerpustakaan::factory()->for($pinjamanPtk)->create(['jenis' => JenisDenda::Hilang, 'nominal' => 50000]);
+
+        $this->assertSame(['Denda belum dibayar Rp50.000.'], $this->service()->untukPtk($ptk));
+        $this->assertSame([], $this->service()->untukPtk(Ptk::factory()->create()));
+    }
+
+    public function test_denda_terlambat_berjalan_disebut_sebagai_perkiraan_yang_belum_ditagih(): void
+    {
+        $pengaturan = app(PengaturanPerpustakaan::class);
+        $pengaturan->denda_mulai_berlaku = '2026-01-01';
+        $pengaturan->save();
+        app()->forgetInstance(PengaturanPerpustakaan::class);
+        $siswa = Siswa::factory()->create();
+        Pinjaman::factory()->for($siswa)->for(Buku::factory()->state(['judul' => 'Matematika X']), 'buku')->create(['jatuh_tempo' => '2026-12-18']);
+
+        $this->assertSame([
+            '1 buku belum dikembalikan: Matematika X (jatuh tempo 18 Desember 2026).',
+            'Perkiraan denda terlambat yang masih berjalan Rp3.000 (perkiraan, belum ditagih).',
+        ], $this->service()->untukSiswa($siswa));
+        $this->assertSame(0, DendaPerpustakaan::query()->count());
+    }
+
+    public function test_tanpa_tanggal_mulai_berlaku_tidak_ada_perkiraan_denda(): void
+    {
+        $siswa = Siswa::factory()->create();
+        Pinjaman::factory()->for($siswa)->for(Buku::factory()->state(['judul' => 'Matematika X']), 'buku')->create(['jatuh_tempo' => '2026-12-18']);
+
+        $this->assertSame(
+            ['1 buku belum dikembalikan: Matematika X (jatuh tempo 18 Desember 2026).'],
+            $this->service()->untukSiswa($siswa),
+        );
     }
 
     public function test_pinjaman_tahun_ajaran_lama_tetap_dihitung(): void

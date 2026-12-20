@@ -28,7 +28,8 @@ use Illuminate\Validation\ValidationException;
  *   stok P-23); Hilang final;
  * - P-16: batal kembali mengubah Kembali menjadi Dipinjam lagi hanya pada
  *   hari yang sama dengan tanggal_kembali, tercatat di log; Hilang tidak
- *   bisa dibatalkan;
+ *   bisa dibatalkan; ditolak bila pinjaman itu sudah punya tagihan denda
+ *   berstatus apa pun (agar tidak ada tagihan yatim);
  * - P-14: kembali massal mengubah semua pinjaman Dipinjam dalam satu
  *   kelompok menjadi Kembali dengan kondisi Baik pada hari ini, kecuali
  *   siswa yang ditandai pengecualian (tetap Dipinjam). Pinjaman yang sudah
@@ -200,6 +201,10 @@ class PengembalianService
 
             if ($tanggalKembali !== $hari) {
                 throw ValidationException::withMessages(['pinjaman' => 'Pengembalian hanya bisa dibatalkan pada hari yang sama dengan pengembaliannya.']);
+            }
+
+            if ($this->denda->punyaTagihan($terkunci)) {
+                throw ValidationException::withMessages(['pinjaman' => 'Pengembalian ini sudah punya tagihan denda dan tidak bisa dibatalkan.']);
             }
 
             $this->pastikanTidakMemegangJudulYangSama($terkunci, $buku);

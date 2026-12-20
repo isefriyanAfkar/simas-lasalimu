@@ -11,8 +11,10 @@ use App\Domains\People\Models\Siswa;
 use App\Domains\Perpustakaan\Enums\AksiPerpustakaan;
 use App\Domains\Perpustakaan\Enums\JenisPinjaman;
 use App\Domains\Perpustakaan\Enums\KondisiKembali;
+use App\Domains\Perpustakaan\Enums\StatusDenda;
 use App\Domains\Perpustakaan\Enums\StatusPinjaman;
 use App\Domains\Perpustakaan\Models\Buku;
+use App\Domains\Perpustakaan\Models\DendaPerpustakaan;
 use App\Domains\Perpustakaan\Models\KelompokPinjaman;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use App\Domains\Perpustakaan\Services\BukuService;
@@ -166,6 +168,48 @@ class PengembalianServiceTest extends TestCase
         $this->assertNull($hasil->kondisi_kembali);
         $this->assertNull($hasil->ditutup_oleh);
         $this->assertSame(1, Activity::query()->where('event', AksiPerpustakaan::PengembalianDibatalkan->value)->count());
+    }
+
+    public function test_batal_kembali_ditolak_bila_pinjaman_sudah_punya_tagihan_apa_pun_statusnya(): void
+    {
+        foreach ([StatusDenda::BelumDibayar, StatusDenda::Lunas, StatusDenda::Dibebaskan] as $status) {
+            $pinjaman = Pinjaman::factory()->kembali('2026-12-21', KondisiKembali::Rusak)->create(['ditutup_oleh' => $this->petugas->getKey()]);
+            DendaPerpustakaan::factory()->for($pinjaman)->create(['status' => $status]);
+
+            $this->assertGalatPesan('pinjaman', 'Pengembalian ini sudah punya tagihan denda dan tidak bisa dibatalkan.', fn () => $this->service()->batalkanPengembalian($this->petugas, $pinjaman));
+
+            $this->assertSame(StatusPinjaman::Kembali, $pinjaman->refresh()->status);
+            $this->assertSame(1, DendaPerpustakaan::query()->where('pinjaman_id', $pinjaman->getKey())->count());
+        }
+
+        $this->assertSame(0, Activity::query()->where('event', AksiPerpustakaan::PengembalianDibatalkan->value)->count());
+    }
+
+    public function test_batal_kembali_tetap_boleh_bila_pinjaman_tanpa_tagihan(): void
+    {
+        $pinjaman = Pinjaman::factory()->kembali('2026-12-21')->create(['ditutup_oleh' => $this->petugas->getKey()]);
+        DendaPerpustakaan::factory()->create();
+
+        $hasil = $this->service()->batalkanPengembalian($this->petugas, $pinjaman);
+
+        $this->assertSame(StatusPinjaman::Dipinjam, $hasil->status);
+    }
+
+    public function test_batal_kembali_sesudah_kembali_terlambat_yang_menagih_ditolak_dan_tagihan_utuh(): void
+    {
+        $pengaturan = app(PengaturanPerpustakaan::class);
+        $pengaturan->denda_mulai_berlaku = '2026-01-01';
+        $pengaturan->save();
+        app()->forgetInstance(PengaturanPerpustakaan::class);
+        $pinjaman = Pinjaman::factory()->create(['jatuh_tempo' => '2026-12-18']);
+
+        $this->service()->kembalikan($this->petugas, $pinjaman);
+        $this->assertSame(3000, DendaPerpustakaan::query()->sole()->nominal);
+
+        $this->assertGalat('pinjaman', fn () => $this->service()->batalkanPengembalian($this->petugas, $pinjaman));
+
+        $this->assertSame(StatusPinjaman::Kembali, $pinjaman->refresh()->status);
+        $this->assertSame(1, DendaPerpustakaan::query()->count());
     }
 
     public function test_batal_kembali_ditolak_bila_siswa_sudah_meminjam_judul_yang_sama_lagi_perorangan(): void

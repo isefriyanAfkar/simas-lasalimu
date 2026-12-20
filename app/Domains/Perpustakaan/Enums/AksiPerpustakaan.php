@@ -27,6 +27,8 @@ enum AksiPerpustakaan: string
     case PinjamanHilang = 'pinjaman_hilang';
     case PengembalianDibatalkan = 'pengembalian_dibatalkan';
     case DendaDibuat = 'denda_dibuat';
+    case DendaDilunasi = 'denda_dilunasi';
+    case DendaDibebaskan = 'denda_dibebaskan';
 
     public function label(): string
     {
@@ -50,6 +52,8 @@ enum AksiPerpustakaan: string
             self::PinjamanHilang => 'Buku dinyatakan hilang',
             self::PengembalianDibatalkan => 'Pengembalian dibatalkan',
             self::DendaDibuat => 'Denda dibuat',
+            self::DendaDilunasi => 'Denda dilunasi',
+            self::DendaDibebaskan => 'Denda dibebaskan',
         };
     }
 }
