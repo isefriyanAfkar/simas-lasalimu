@@ -171,6 +171,145 @@ class PengaturanPerpustakaanServiceTest extends TestCase
         $this->assertSame([$guru->nama_lengkap], $this->service()->namaPetugasTersimpan());
     }
 
+    public function test_nilai_awal_denda(): void
+    {
+        $pengaturan = app(PengaturanPerpustakaan::class);
+
+        $this->assertSame(1000, $pengaturan->denda_terlambat_per_hari);
+        $this->assertSame(50000, $pengaturan->denda_hilang);
+        $this->assertSame(15000, $pengaturan->denda_rusak);
+        $this->assertNull($pengaturan->denda_mulai_berlaku);
+    }
+
+    public function test_operator_menyimpan_nominal_dan_tanggal_mulai_denda(): void
+    {
+        $this->travelTo('2026-12-21 08:00:00');
+
+        $hasil = $this->service()->simpan($this->operator(), $this->dasar() + [
+            'denda_terlambat_per_hari' => 2500,
+            'denda_hilang' => 75000,
+            'denda_rusak' => 20000,
+            'denda_mulai_berlaku' => '2026-12-28',
+        ]);
+
+        $this->assertSame(2500, $hasil->denda_terlambat_per_hari);
+        $this->assertSame(75000, $hasil->denda_hilang);
+        $this->assertSame(20000, $hasil->denda_rusak);
+        $this->assertSame('2026-12-28', $hasil->denda_mulai_berlaku);
+        $this->assertSame(75000, app(PengaturanPerpustakaan::class)->denda_hilang);
+    }
+
+    public function test_nominal_nol_dan_sepuluh_juta_diterima_tetapi_di_luar_batas_ditolak(): void
+    {
+        foreach (['denda_terlambat_per_hari', 'denda_hilang', 'denda_rusak'] as $kunci) {
+            $hasil = $this->service()->simpan($this->operator(), $this->dasar() + [$kunci => 0]);
+            $this->assertSame(0, $hasil->{$kunci});
+
+            $hasil = $this->service()->simpan($this->operator(), $this->dasar() + [$kunci => 10_000_000]);
+            $this->assertSame(10_000_000, $hasil->{$kunci});
+
+            foreach ([-1, 10_000_001, 'abc', 1.5] as $buruk) {
+                try {
+                    $this->service()->simpan($this->operator(), $this->dasar() + [$kunci => $buruk]);
+                    $this->fail("Nominal {$kunci}={$buruk} seharusnya ditolak.");
+                } catch (ValidationException $e) {
+                    $this->assertArrayHasKey($kunci, $e->errors());
+                }
+            }
+
+            $this->assertSame(10_000_000, app(PengaturanPerpustakaan::class)->{$kunci});
+        }
+    }
+
+    public function test_denda_mulai_berlaku_tanggal_lampau_ditolak_hari_ini_dan_masa_depan_diterima(): void
+    {
+        $this->travelTo('2026-12-21 08:00:00');
+
+        try {
+            $this->service()->simpan($this->operator(), $this->dasar() + ['denda_mulai_berlaku' => '2026-12-20']);
+            $this->fail('Tanggal lampau seharusnya ditolak.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('denda_mulai_berlaku', $e->errors());
+        }
+
+        $this->assertNull(app(PengaturanPerpustakaan::class)->denda_mulai_berlaku);
+
+        $hasil = $this->service()->simpan($this->operator(), $this->dasar() + ['denda_mulai_berlaku' => '2026-12-21']);
+        $this->assertSame('2026-12-21', $hasil->denda_mulai_berlaku);
+
+        $hasil = $this->service()->simpan($this->operator(), $this->dasar() + ['denda_mulai_berlaku' => '2027-01-04']);
+        $this->assertSame('2027-01-04', $hasil->denda_mulai_berlaku);
+    }
+
+    public function test_denda_mulai_berlaku_format_salah_ditolak_dan_kosong_menghapus(): void
+    {
+        $this->travelTo('2026-12-21 08:00:00');
+
+        try {
+            $this->service()->simpan($this->operator(), $this->dasar() + ['denda_mulai_berlaku' => '21-12-2026']);
+            $this->fail('Format salah seharusnya ditolak.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('denda_mulai_berlaku', $e->errors());
+        }
+
+        $this->service()->simpan($this->operator(), $this->dasar() + ['denda_mulai_berlaku' => '2026-12-28']);
+        $hasil = $this->service()->simpan($this->operator(), $this->dasar() + ['denda_mulai_berlaku' => null]);
+
+        $this->assertNull($hasil->denda_mulai_berlaku);
+    }
+
+    public function test_tanggal_mulai_denda_yang_sudah_lewat_dipertahankan_saat_simpan_ulang(): void
+    {
+        $this->travelTo('2026-12-21 08:00:00');
+        $this->service()->simpan($this->operator(), $this->dasar() + ['denda_mulai_berlaku' => '2026-12-21']);
+        $this->travelTo('2026-12-30 08:00:00');
+
+        $hasil = $this->service()->simpan($this->operator(), $this->dasar() + ['denda_mulai_berlaku' => '2026-12-21', 'denda_rusak' => 16000]);
+
+        $this->assertSame('2026-12-21', $hasil->denda_mulai_berlaku);
+        $this->assertSame(16000, $hasil->denda_rusak);
+    }
+
+    public function test_kunci_denda_yang_tidak_dikirim_tidak_mengubah_nilai_tersimpan(): void
+    {
+        $this->travelTo('2026-12-21 08:00:00');
+        $this->service()->simpan($this->operator(), $this->dasar() + ['denda_hilang' => 80000, 'denda_mulai_berlaku' => '2026-12-28']);
+
+        $hasil = $this->service()->simpan($this->operator(), $this->dasar());
+
+        $this->assertSame(80000, $hasil->denda_hilang);
+        $this->assertSame('2026-12-28', $hasil->denda_mulai_berlaku);
+    }
+
+    public function test_perubahan_denda_dicatat_di_log_dengan_nilai_lama_dan_baru(): void
+    {
+        $this->service()->simpan($this->operator(), $this->dasar() + ['denda_rusak' => 18000]);
+
+        $log = Activity::query()->where('event', AksiPerpustakaan::PengaturanDiubah->value)->sole();
+        $this->assertSame(18000, $log->attribute_changes['attributes']['denda_rusak']);
+        $this->assertSame(15000, $log->attribute_changes['old']['denda_rusak']);
+    }
+
+    public function test_pengguna_tanpa_izin_tidak_bisa_mengubah_denda(): void
+    {
+        $guru = Ptk::factory()->create();
+
+        try {
+            $this->service()->simpan($guru->user, $this->dasar() + ['denda_hilang' => 1]);
+            $this->fail('Seharusnya ditolak.');
+        } catch (AuthorizationException) {
+            $this->assertSame(50000, app(PengaturanPerpustakaan::class)->denda_hilang);
+        }
+    }
+
+    /**
+     * @return array{petugas_ptk_ids: list<int>, batas_pinjam_siswa_hari: int}
+     */
+    private function dasar(): array
+    {
+        return ['petugas_ptk_ids' => [], 'batas_pinjam_siswa_hari' => 7];
+    }
+
     private function operator(): User
     {
         return User::factory()->operator()->create();

@@ -48,6 +48,7 @@ class PengembalianService
     public function __construct(
         private PetugasPerpustakaan $petugas,
         private WaktuSekolah $waktuSekolah,
+        private DendaService $denda,
     ) {}
 
     /**
@@ -141,6 +142,8 @@ class PengembalianService
                 'tanggal_kembali' => $hari,
                 'kondisi_kembali' => $kondisi->value,
             ]);
+
+            $this->denda->tagihSaatKembali($pelaku, $terkunci);
         });
     }
 
@@ -172,6 +175,8 @@ class PengembalianService
                 'dinyatakan_hilang_pada' => $sekarang->toDateTimeString(),
                 'revisi_total_saat_hilang' => $buku->revisi_total,
             ]);
+
+            $this->denda->tagihSaatHilang($pelaku, $terkunci);
         });
     }
 

@@ -9,6 +9,7 @@ use App\Filament\Support\GalatValidasi;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -21,7 +22,8 @@ use UnitEnum;
 
 /**
  * Pengaturan Perpustakaan: Petugas Perpustakaan (satu atau lebih PTK aktif,
- * guru maupun tendik) dan batas hari pinjam perorangan siswa, lewat
+ * guru maupun tendik), batas hari pinjam perorangan siswa, dan nominal serta
+ * tanggal mulai denda, lewat
  * PengaturanPerpustakaanService. Terbuka bagi yang punya
  * Update:PengaturanPerpustakaan (operator, super_admin); dikecualikan dari
  * izin halaman Shield.
@@ -53,7 +55,10 @@ class KelolaPengaturanPerpustakaan extends Page
         $daftar = $petugas === [] ? 'belum dipilih' : implode(', ', $petugas);
         $batas = app(PengaturanPerpustakaan::class)->batas_pinjam_siswa_hari;
 
-        return "Petugas Perpustakaan: {$daftar}. Batas pinjam perorangan siswa: {$batas} hari.";
+        $pengaturan = app(PengaturanPerpustakaan::class);
+        $mulai = $pengaturan->denda_mulai_berlaku ?? 'belum berlaku';
+
+        return "Petugas Perpustakaan: {$daftar}. Batas pinjam perorangan siswa: {$batas} hari. Denda terlambat per hari: Rp{$this->rupiah($pengaturan->denda_terlambat_per_hari)} (mulai: {$mulai}), hilang: Rp{$this->rupiah($pengaturan->denda_hilang)}, rusak: Rp{$this->rupiah($pengaturan->denda_rusak)}.";
     }
 
     public function content(Schema $schema): Schema
@@ -73,6 +78,10 @@ class KelolaPengaturanPerpustakaan extends Page
                 ->fillForm(fn (): array => [
                     'petugas_ptk_ids' => app(PengaturanPerpustakaan::class)->petugas_ptk_ids,
                     'batas_pinjam_siswa_hari' => app(PengaturanPerpustakaan::class)->batas_pinjam_siswa_hari,
+                    'denda_terlambat_per_hari' => app(PengaturanPerpustakaan::class)->denda_terlambat_per_hari,
+                    'denda_hilang' => app(PengaturanPerpustakaan::class)->denda_hilang,
+                    'denda_rusak' => app(PengaturanPerpustakaan::class)->denda_rusak,
+                    'denda_mulai_berlaku' => app(PengaturanPerpustakaan::class)->denda_mulai_berlaku,
                 ])
                 ->schema([
                     Select::make('petugas_ptk_ids')
@@ -89,6 +98,35 @@ class KelolaPengaturanPerpustakaan extends Page
                         ->minValue(1)
                         ->maxValue(30)
                         ->helperText('Jatuh tempo pinjaman perorangan siswa terisi otomatis sebanyak ini dari tanggal pinjam; petugas boleh memperpendek, tidak boleh melebihi.'),
+                    TextInput::make('denda_terlambat_per_hari')
+                        ->label('Denda terlambat per hari (Rp)')
+                        ->numeric()
+                        ->integer()
+                        ->required()
+                        ->minValue(PengaturanPerpustakaanService::NOMINAL_MINIMUM)
+                        ->maxValue(PengaturanPerpustakaanService::NOMINAL_MAKSIMUM)
+                        ->helperText('Hanya pinjaman perorangan siswa, per hari kalender, paling besar sebanyak denda hilang. 0 berarti tidak ditagih.'),
+                    TextInput::make('denda_hilang')
+                        ->label('Denda buku hilang (Rp)')
+                        ->numeric()
+                        ->integer()
+                        ->required()
+                        ->minValue(PengaturanPerpustakaanService::NOMINAL_MINIMUM)
+                        ->maxValue(PengaturanPerpustakaanService::NOMINAL_MAKSIMUM)
+                        ->helperText('Berlaku untuk semua jenis pinjaman. 0 berarti tidak ditagih.'),
+                    TextInput::make('denda_rusak')
+                        ->label('Denda buku rusak (Rp)')
+                        ->numeric()
+                        ->integer()
+                        ->required()
+                        ->minValue(PengaturanPerpustakaanService::NOMINAL_MINIMUM)
+                        ->maxValue(PengaturanPerpustakaanService::NOMINAL_MAKSIMUM)
+                        ->helperText('Berlaku untuk semua jenis pinjaman. 0 berarti tidak ditagih.'),
+                    DatePicker::make('denda_mulai_berlaku')
+                        ->label('Denda terlambat berlaku mulai')
+                        ->native(false)
+                        ->displayFormat('d/m/Y')
+                        ->helperText('Kosong berarti denda terlambat belum berlaku sama sekali. Tidak boleh tanggal yang sudah lewat. Perubahan nominal tidak mengubah tagihan yang sudah dibuat.'),
                 ])
                 ->action(function (array $data, Action $action): void {
                     try {
@@ -101,6 +139,11 @@ class KelolaPengaturanPerpustakaan extends Page
                     Notification::make()->success()->title('Pengaturan perpustakaan disimpan')->send();
                 }),
         ];
+    }
+
+    private function rupiah(int $nominal): string
+    {
+        return number_format($nominal, 0, ',', '.');
     }
 
     private function pelaku(): User
