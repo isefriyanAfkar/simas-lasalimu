@@ -105,7 +105,7 @@ class KelolaPengaturanPerpustakaan extends Page
                         ->required()
                         ->minValue(PengaturanPerpustakaanService::NOMINAL_MINIMUM)
                         ->maxValue(PengaturanPerpustakaanService::NOMINAL_MAKSIMUM)
-                        ->helperText('Hanya pinjaman perorangan siswa, per hari kalender, paling besar sebanyak denda hilang. 0 berarti tidak ditagih.'),
+                        ->helperText('Hanya pinjaman perorangan siswa, per hari kalender, paling besar sebanyak denda hilang. 0 berarti tidak ditagih; bila lebih dari 0, denda hilang wajib lebih dari 0.'),
                     TextInput::make('denda_hilang')
                         ->label('Denda buku hilang (Rp)')
                         ->numeric()
@@ -113,7 +113,7 @@ class KelolaPengaturanPerpustakaan extends Page
                         ->required()
                         ->minValue(PengaturanPerpustakaanService::NOMINAL_MINIMUM)
                         ->maxValue(PengaturanPerpustakaanService::NOMINAL_MAKSIMUM)
-                        ->helperText('Berlaku untuk semua jenis pinjaman. 0 berarti tidak ditagih.'),
+                        ->helperText('Berlaku untuk semua jenis pinjaman. Harus lebih dari 0 selama denda terlambat lebih dari 0, karena menjadi batas atas denda terlambat.'),
                     TextInput::make('denda_rusak')
                         ->label('Denda buku rusak (Rp)')
                         ->numeric()

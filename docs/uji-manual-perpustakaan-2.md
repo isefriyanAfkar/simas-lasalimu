@@ -125,11 +125,17 @@ Masuk sebagai **operator**, **Perpustakaan, Pengaturan Perpustakaan**.
    Rp10.000.000. Ubah kembali ke **15000** dan simpan.
 6. Isi "Denda buku rusak (Rp)" **0**, simpan. Hasil: tersimpan (0 berarti
    tidak ditagih). Ubah kembali ke **15000**.
-7. **Catatan K1 (perilaku saat ini, menunggu keputusan Riyan):** denda hilang
-   0 ikut membuat denda terlambat 0, karena batas atas denda terlambat adalah
-   nominal hilang yang berlaku. Ini diperlihatkan di bagian C langkah 12
-   (butuh pinjaman yang sudah terlambat). Jangan dianggap galat sebelum ada
-   keputusan.
+7. **Aturan K1 (denda hilang wajib lebih dari 0 selama denda terlambat
+   berlaku):** isi "Denda buku hilang (Rp)" **0** dengan "Denda terlambat per
+   hari (Rp)" tetap **1000**, simpan. Hasil: ditolak di kolom "Denda buku
+   hilang (Rp)" dengan pesan "Denda hilang harus lebih dari 0 selama denda
+   terlambat berlaku, karena denda hilang menjadi batas atas denda terlambat.";
+   pengaturan tidak berubah (keterangan masih "hilang: Rp50.000"). Lalu isi
+   "Denda terlambat per hari (Rp)" **0** **dan** "Denda buku hilang (Rp)"
+   **0**, simpan. Hasil: tersimpan (kedua jenis tidak ditagih). Kembalikan:
+   "Denda buku hilang (Rp)" **50000** dan "Denda terlambat per hari (Rp)"
+   **1000**, simpan. Hasil: tersimpan. Rumus batas atas denda terlambat tidak
+   berubah; pemakaiannya diperlihatkan di bagian C langkah 12.
 8. Batas hari pinjam siswa tidak berubah: "Batas pinjam perorangan siswa
    (hari)" tetap 7. Hasil: keterangan masih menyebut "Batas pinjam
    perorangan siswa: 7 hari."
@@ -218,13 +224,14 @@ Masuk sebagai **petugas perpustakaan** pada hari D+1.
     Saringan "Hanya yang lewat jatuh tempo" menampilkan keenam baris itu.
     Perkiraan itu tidak tersimpan: **Denda** belum menampilkan tagihan
     Terlambat.
-12. **Catatan K1 diperlihatkan:** sebagai **operator** ubah "Denda buku
-    hilang (Rp)" menjadi **0**, simpan (tarif terlambat tetap 1000). Hasil
-    sebagai petugas: kolom **Perkiraan denda** P3 menjadi "-" (denda hilang
-    0 memotong batas atas denda terlambat menjadi 0). **Kembali** pada P3.
-    Hasil: **tidak ada** tagihan Terlambat untuk P3. Ini perilaku saat ini
-    (K1), menunggu keputusan Riyan. Pulihkan: operator mengubah "Denda
-    buku hilang (Rp)" kembali ke **50000**, simpan.
+12. **P3 dikembalikan tanpa denda terlambat (tarif 0):** sebagai
+    **operator** ubah "Denda terlambat per hari (Rp)" menjadi **0** **dan**
+    "Denda buku hilang (Rp)" menjadi **0**, simpan (aturan K1 mengizinkan
+    hilang 0 hanya bila tarif terlambat 0; lihat B.7). Hasil sebagai
+    petugas: kolom **Perkiraan denda** P3 menjadi "-". **Kembali** pada P3.
+    Hasil: **tidak ada** tagihan Terlambat untuk P3. Pulihkan: operator
+    mengubah "Denda buku hilang (Rp)" kembali ke **50000** dan "Denda
+    terlambat per hari (Rp)" kembali ke **1000**, simpan.
 13. **Kembali** pada P1 (Siswa A, "Contoh: Matematika Paket Kelas X"),
     jatuh tempo kemarin. Hasil: "Pinjaman dikembalikan"; di **Denda**
     muncul **1 tagihan Terlambat** untuk Siswa A: kolom Hari **1**, Nominal
@@ -286,7 +293,7 @@ Masuk sebagai **petugas perpustakaan** (guru), **Denda**
    Rp15.000 untuk rusak massal plus Rp1.000 terlambat bila belum selesai).
    Siswa yang masih memegang buku yang terlambat: kalimat "Perkiraan denda
    terlambat yang masih berjalan Rp1.000 (perkiraan, belum ditagih)."
-   (hanya selama bukunya belum kembali, mis. P3 sebelum langkah C3.12).
+   (hanya selama bukunya belum kembali, mis. P3 sebelum dikembalikan di langkah C3.12).
    Siswa tanpa buku dan tanpa denda: "Tidak ada tanggungan perpustakaan."
    Tagihan Lunas dan Dibebaskan **tidak** dihitung.
 9. **Ubah status** (operator, menu **Siswa**): pada siswa yang punya denda

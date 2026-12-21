@@ -13,6 +13,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Validation\Validator as PenguijiValidasi;
 
 /**
  * Satu-satunya penulis App\Domains\Foundation\Settings\PengaturanPerpustakaan.
@@ -30,7 +31,10 @@ use Illuminate\Validation\ValidationException;
  *   (dari WaktuSekolah), kecuali sama dengan yang sudah tersimpan. Kunci
  *   denda yang tidak dikirim tidak mengubah nilai tersimpan; denda_mulai_berlaku
  *   dikosongkan dengan mengirim null. Perubahan tidak menyentuh tagihan yang
- *   sudah dibuat (nominalnya sudah disalin);
+ *   sudah dibuat (nominalnya sudah disalin). Selama denda_terlambat_per_hari
+ *   lebih dari 0 (nilai yang dikirim, atau yang tersimpan bila tidak dikirim),
+ *   denda_hilang wajib lebih dari 0, karena denda hilang menjadi batas atas
+ *   denda terlambat; rumus batas atas tidak berubah;
  * - perubahan dicatat (log "perpustakaan", event
  *   pengaturan_perpustakaan_diubah) dengan nilai lama dan baru, dalam
  *   transaksi yang sama; simpan tanpa perubahan tidak mencatat apa pun.
@@ -44,6 +48,8 @@ class PengaturanPerpustakaanService
     public const int NOMINAL_MINIMUM = 0;
 
     public const int NOMINAL_MAKSIMUM = 10_000_000;
+
+    public const string PESAN_HILANG_WAJIB_POSITIF = 'Denda hilang harus lebih dari 0 selama denda terlambat berlaku, karena denda hilang menjadi batas atas denda terlambat.';
 
     /**
      * PTK aktif (guru atau tendik) yang boleh dipilih sebagai petugas,
@@ -118,7 +124,19 @@ class PengaturanPerpustakaanService
             ...$this->pesanNominal('denda_terlambat_per_hari', 'Denda terlambat per hari'),
             ...$this->pesanNominal('denda_hilang', 'Denda buku hilang'),
             ...$this->pesanNominal('denda_rusak', 'Denda buku rusak'),
-        ])->validate();
+        ])->after(function (PenguijiValidasi $validator) use ($pengaturanSaatIni): void {
+            if ($validator->errors()->hasAny(['denda_terlambat_per_hari', 'denda_hilang'])) {
+                return;
+            }
+
+            $data = $validator->getData();
+            $tarif = (int) ($data['denda_terlambat_per_hari'] ?? $pengaturanSaatIni->denda_terlambat_per_hari);
+            $hilang = (int) ($data['denda_hilang'] ?? $pengaturanSaatIni->denda_hilang);
+
+            if ($tarif > 0 && $hilang <= 0) {
+                $validator->errors()->add('denda_hilang', self::PESAN_HILANG_WAJIB_POSITIF);
+            }
+        })->validate();
 
         return DB::transaction(function () use ($pelaku, $valid): PengaturanPerpustakaan {
             $pengaturan = app(PengaturanPerpustakaan::class);

@@ -202,15 +202,17 @@ class PengaturanPerpustakaanServiceTest extends TestCase
     public function test_nominal_nol_dan_sepuluh_juta_diterima_tetapi_di_luar_batas_ditolak(): void
     {
         foreach (['denda_terlambat_per_hari', 'denda_hilang', 'denda_rusak'] as $kunci) {
-            $hasil = $this->service()->simpan($this->operator(), $this->dasar() + [$kunci => 0]);
+            $tarifNol = $kunci === 'denda_hilang' ? ['denda_terlambat_per_hari' => 0] : [];
+
+            $hasil = $this->service()->simpan($this->operator(), $this->dasar() + $tarifNol + [$kunci => 0]);
             $this->assertSame(0, $hasil->{$kunci});
 
-            $hasil = $this->service()->simpan($this->operator(), $this->dasar() + [$kunci => 10_000_000]);
+            $hasil = $this->service()->simpan($this->operator(), $this->dasar() + $tarifNol + [$kunci => 10_000_000]);
             $this->assertSame(10_000_000, $hasil->{$kunci});
 
             foreach ([-1, 10_000_001, 'abc', 1.5] as $buruk) {
                 try {
-                    $this->service()->simpan($this->operator(), $this->dasar() + [$kunci => $buruk]);
+                    $this->service()->simpan($this->operator(), $this->dasar() + $tarifNol + [$kunci => $buruk]);
                     $this->fail("Nominal {$kunci}={$buruk} seharusnya ditolak.");
                 } catch (ValidationException $e) {
                     $this->assertArrayHasKey($kunci, $e->errors());
@@ -300,6 +302,57 @@ class PengaturanPerpustakaanServiceTest extends TestCase
         } catch (AuthorizationException) {
             $this->assertSame(50000, app(PengaturanPerpustakaan::class)->denda_hilang);
         }
+    }
+
+    public function test_denda_hilang_nol_ditolak_selama_denda_terlambat_lebih_dari_nol(): void
+    {
+        try {
+            $this->service()->simpan($this->operator(), $this->dasar() + ['denda_terlambat_per_hari' => 1000, 'denda_hilang' => 0]);
+            $this->fail('Denda hilang 0 seharusnya ditolak selama denda terlambat berlaku.');
+        } catch (ValidationException $e) {
+            $this->assertSame(
+                ['Denda hilang harus lebih dari 0 selama denda terlambat berlaku, karena denda hilang menjadi batas atas denda terlambat.'],
+                $e->errors()['denda_hilang'],
+            );
+        }
+
+        $pengaturan = app(PengaturanPerpustakaan::class);
+        $this->assertSame(50000, $pengaturan->denda_hilang);
+        $this->assertSame(1000, $pengaturan->denda_terlambat_per_hari);
+    }
+
+    public function test_denda_hilang_nol_ditolak_walau_hanya_denda_hilang_yang_dikirim(): void
+    {
+        try {
+            $this->service()->simpan($this->operator(), $this->dasar() + ['denda_hilang' => 0]);
+            $this->fail('Denda hilang 0 dengan tarif tersimpan 1.000 seharusnya ditolak.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('denda_hilang', $e->errors());
+        }
+
+        $this->assertSame(50000, app(PengaturanPerpustakaan::class)->denda_hilang);
+    }
+
+    public function test_denda_hilang_nol_diterima_bila_denda_terlambat_nol(): void
+    {
+        $hasil = $this->service()->simpan($this->operator(), $this->dasar() + ['denda_terlambat_per_hari' => 0, 'denda_hilang' => 0]);
+
+        $this->assertSame(0, $hasil->denda_terlambat_per_hari);
+        $this->assertSame(0, $hasil->denda_hilang);
+    }
+
+    public function test_menaikkan_denda_terlambat_ditolak_bila_denda_hilang_tersimpan_nol(): void
+    {
+        $this->service()->simpan($this->operator(), $this->dasar() + ['denda_terlambat_per_hari' => 0, 'denda_hilang' => 0]);
+
+        try {
+            $this->service()->simpan($this->operator(), $this->dasar() + ['denda_terlambat_per_hari' => 500]);
+            $this->fail('Tarif terlambat > 0 dengan denda hilang tersimpan 0 seharusnya ditolak.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('denda_hilang', $e->errors());
+        }
+
+        $this->assertSame(0, app(PengaturanPerpustakaan::class)->denda_terlambat_per_hari);
     }
 
     /**
