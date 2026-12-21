@@ -503,6 +503,20 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   berizin, tidak pernah lewat URL publik. Kop surat (surat tindak lanjut
   dan surat keluar) berasal dari satu partial di resources/views/cetak/bagian;
   templat roster punya kop sendiri.
+- Perpustakaan, denda dan rekap. Denda (tabel denda_perpustakaan) hanya
+  ditulis lewat App\Domains\Perpustakaan\Services\DendaService (tagihan saat
+  kembali, kembali rusak, dan hilang; lunas dan bebaskan dengan alasan
+  wajib), dan dibaca lewat TagihanDenda; rekap bulanan (layar /guru, /admin,
+  dan PDF) hanya dibaca lewat RekapPerpustakaan, tanpa nama siswa dan tanpa
+  kolom "tersedia". Layar tidak meng-query tabelnya sendiri. Denda terlambat
+  hanya untuk pinjaman perorangan siswa, per hari kalender, paling besar
+  sebanyak denda hilang, dan hanya berlaku mulai
+  PengaturanPerpustakaan::denda_mulai_berlaku: selama kosong tidak ada denda
+  terlambat sama sekali (wajib diisi sebelum dipakai). Denda hilang dan rusak
+  berlaku untuk semua jenis pinjaman. Selama tarif terlambat lebih dari 0,
+  denda hilang wajib lebih dari 0. Nominal disalin dan dibekukan saat
+  tagihan dibuat; mengubah pengaturan tidak mengubah tagihan lama. Batal
+  kembali ditolak bila pinjaman sudah punya tagihan. Tanpa pembukuan kas.
 - Penghapusan:
   - Data yang punya riwayat dan dirujuk data lain tidak dihapus, tetapi
     diganti statusnya (nonaktifkan dan aktifkan), seperti mata pelajaran dan
@@ -538,6 +552,10 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
     polling.
   - Subagen harus selesai tanpa pekerjaan latar belakang yang masih
     berjalan sebelum melapor.
+  - Kalau sebuah perintah test pindah ke latar belakang, HENTIKAN atau
+    TUNGGU sampai selesai sebelum menjalankan test lain di database test
+    yang sama. Test bersamaan di satu database dilarang (hasilnya gagal
+    palsu karena tabrakan).
 - Skema hanya diubah lewat migration baru. Dilarang tanpa persetujuan:
   migrate:fresh, migrate:reset, db:wipe, menghapus kolom atau tabel, mengubah .env.
 - Satu tugas, satu commit. Berhenti dan laporkan setelah setiap tugas.
