@@ -23,7 +23,7 @@ use InvalidArgumentException;
  *
  * - Angka hanya dari RekapPerpustakaan::bulan (yang juga memeriksa hak
  *   lihat dan keabsahan bulan), jadi isi cetakan sama dengan layar dan
- *   tanpa nama siswa. Label "tersedia" ikut label jujur dari pembaca itu.
+ *   tanpa nama siswa. Tanpa kolom "tersedia", sama seperti pembaca itu.
  * - Blok tanda tangan basah dua kolom. Kolom kiri "Mengetahui, Kepala
  *   Sekolah": nama dan NIP kepala sekolah yang menjabat (PTK di
  *   PengaturanSekolah::kepala_sekolah_ptk_id yang masih aktif); bila belum

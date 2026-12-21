@@ -76,8 +76,8 @@ class CetakRekapPerpustakaanTest extends TestCase
         $this->assertStringContainsString('Siswa peminjam (perorangan dan massal, tiap siswa sekali) 6', $teks);
         $this->assertStringContainsString('PTK peminjam (tiap PTK sekali) 1', $teks);
         $this->assertStringContainsString('Buku Beta 4 Buku Delta 2 Buku Alfa 1 Buku Epsilon 1 Buku Gamma 1', $teks);
-        $this->assertStringContainsString('Umum 3 20 14', $teks);
-        $this->assertStringContainsString('Jumlah 5 54 45', $teks);
+        $this->assertStringContainsString('Umum 3 20 Fiksi', $teks);
+        $this->assertStringContainsString('Jumlah 5 54 Judul aktif dan eksemplar adalah keadaan saat ini', $teks);
         $this->assertStringContainsString('Eksemplar belum kembali 9', $teks);
         $this->assertStringContainsString('Di antaranya lewat jatuh tempo 0', $teks);
         $this->assertStringContainsString('Ditagih bulan ini: '.JenisDenda::Terlambat->label().' 1 Rp3.000', $teks);
@@ -89,17 +89,16 @@ class CetakRekapPerpustakaanTest extends TestCase
         $this->assertStringContainsString('Rekap Perpustakaan Bulan November 2026', $teks);
     }
 
-    public function test_label_tersedia_jujur_untuk_bulan_lampau_dan_bulan_berjalan(): void
+    public function test_koleksi_tanpa_kolom_dan_label_tersedia_di_bulan_lampau_maupun_berjalan(): void
     {
-        $this->assertStringContainsString(
-            'Tersedia saat ini (bukan akhir bulan; riwayat stok tidak disimpan)',
-            $this->teks($this->html($this->operator, 2026, 11)),
-        );
-        $this->assertStringNotContainsString('Tersedia hari ini', $this->teks($this->html($this->operator, 2026, 11)));
+        foreach ([[2026, 11], [2026, 12]] as [$tahun, $bulan]) {
+            $teks = $this->teks($this->html($this->operator, $tahun, $bulan));
 
-        $desember = $this->teks($this->html($this->operator, 2026, 12));
-        $this->assertStringContainsString('Tersedia hari ini', $desember);
-        $this->assertStringNotContainsString('bukan akhir bulan', $desember);
+            $this->assertStringContainsString('Koleksi', $teks);
+            $this->assertStringContainsString('Judul aktif', $teks);
+            $this->assertStringNotContainsString('Tersedia', $teks);
+            $this->assertStringNotContainsString('bukan akhir bulan', $teks);
+        }
     }
 
     public function test_html_tanpa_nama_siswa_dan_tanpa_qr_atau_gambar(): void

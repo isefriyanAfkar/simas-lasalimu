@@ -36,14 +36,13 @@
         <p class="keterangan">Hanya angka, tanpa nama siswa. Keadaan akhir bulan dihitung pada {{ $acuan }}{{ $rekap['bulan_berjalan'] ? ' (hari ini, bulan masih berjalan)' : '' }}.</p>
 
         <h2>Koleksi</h2>
-        <p class="keterangan">{{ $koleksi['label_tersedia'] }}. Judul aktif dan eksemplar adalah keadaan saat ini.</p>
+        <p class="keterangan">Judul aktif dan eksemplar adalah keadaan saat ini.</p>
         <table>
             <thead>
                 <tr>
                     <th>Jenis buku</th>
                     <th class="angka">Judul aktif</th>
                     <th class="angka">Eksemplar</th>
-                    <th class="angka">{{ $koleksi['label_tersedia'] }}</th>
                 </tr>
             </thead>
             <tbody>
@@ -52,14 +51,12 @@
                         <td>{{ $baris['label'] }}</td>
                         <td class="angka">{{ $angka($baris['judul']) }}</td>
                         <td class="angka">{{ $angka($baris['eksemplar']) }}</td>
-                        <td class="angka">{{ $angka($baris['tersedia']) }}</td>
                     </tr>
                 @endforeach
                 <tr>
                     <th>Jumlah</th>
                     <th class="angka">{{ $angka($koleksi['total_judul']) }}</th>
                     <th class="angka">{{ $angka($koleksi['total_eksemplar']) }}</th>
-                    <th class="angka">{{ $angka($koleksi['total_tersedia']) }}</th>
                 </tr>
             </tbody>
         </table>

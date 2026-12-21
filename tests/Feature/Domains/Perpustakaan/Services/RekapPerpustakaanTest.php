@@ -57,29 +57,33 @@ class RekapPerpustakaanTest extends TestCase
         $this->susunData();
     }
 
-    public function test_koleksi_menghitung_judul_aktif_eksemplar_dan_tersedia_per_jenis(): void
+    public function test_koleksi_menghitung_judul_aktif_dan_eksemplar_per_jenis_tanpa_kolom_tersedia(): void
     {
         $koleksi = $this->rekap(2026, 11)['koleksi'];
 
         $this->assertSame(
             [
-                'paket_siswa' => [1, 30, 28],
-                'buku_guru' => [1, 4, 2],
-                'umum' => [1, 10, 7],
-                'fiksi' => [0, 0, 0],
-                'referensi' => [0, 0, 0],
+                'paket_siswa' => [1, 30],
+                'buku_guru' => [1, 4],
+                'umum' => [1, 10],
+                'fiksi' => [0, 0],
+                'referensi' => [0, 0],
             ],
-            collect($koleksi['per_jenis'])->mapWithKeys(fn (array $baris): array => [$baris['jenis'] => [$baris['judul'], $baris['eksemplar'], $baris['tersedia']]])->all(),
+            collect($koleksi['per_jenis'])->mapWithKeys(fn (array $baris): array => [$baris['jenis'] => [$baris['judul'], $baris['eksemplar']]])->all(),
         );
         $this->assertSame(3, $koleksi['total_judul']);
         $this->assertSame(44, $koleksi['total_eksemplar']);
-        $this->assertSame(37, $koleksi['total_tersedia']);
+
+        foreach ($koleksi['per_jenis'] as $baris) {
+            $this->assertArrayNotHasKey('tersedia', $baris);
+        }
+
+        $this->assertArrayNotHasKey('total_tersedia', $koleksi);
+        $this->assertArrayNotHasKey('label_tersedia', $koleksi);
     }
 
-    public function test_label_tersedia_jujur_untuk_bulan_lampau_dan_bulan_berjalan(): void
+    public function test_bulan_berjalan_hanya_benar_untuk_bulan_ini(): void
     {
-        $this->assertSame('Tersedia saat ini (bukan akhir bulan; riwayat stok tidak disimpan)', $this->rekap(2026, 11)['koleksi']['label_tersedia']);
-        $this->assertSame('Tersedia hari ini', $this->rekap(2026, 12)['koleksi']['label_tersedia']);
         $this->assertFalse($this->rekap(2026, 11)['bulan_berjalan']);
         $this->assertTrue($this->rekap(2026, 12)['bulan_berjalan']);
     }

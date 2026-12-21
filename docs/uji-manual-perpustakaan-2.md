@@ -323,11 +323,12 @@ database dev bersih, angka di bawah berlaku apa adanya.
    "Sirkulasi bulan ini", "Judul paling sering dipinjam", "Belum kembali
    pada <tanggal>", dan "Denda" tampil. **Tidak ada nama siswa** di mana
    pun.
-2. Koleksi (bulan berjalan): kolom ketiga berjudul **"Tersedia hari ini"**.
-   Pilih **bulan lalu**: judulnya berganti menjadi **"Tersedia saat ini
-   (bukan akhir bulan; riwayat stok tidak disimpan)"**, dan keterangan
-   "Keadaan akhir bulan dihitung pada <tanggal terakhir bulan lalu>" tanpa
-   "(hari ini, ...)".
+2. Koleksi (bulan berjalan): tabel hanya berkolom **"Jenis buku", "Judul
+   aktif", dan "Eksemplar"** (tidak ada kolom "Tersedia"); keterangan di
+   bawah judul "Koleksi": "Judul aktif dan eksemplar adalah keadaan saat
+   ini." Pilih **bulan lalu**: kolom dan keterangan sama (tidak ada teks
+   "Tersedia" di mana pun), dan keterangan di atas "Keadaan akhir bulan
+   dihitung pada <tanggal terakhir bulan lalu>" tanpa "(hari ini, ...)".
 3. Sirkulasi bulan berjalan, selisih dari baseline (pinjaman hari D, cocok
    bila semua data bagian C dan D dibuat di bulan ini): Perorangan siswa
    **+5** (P1, P2, P3, Novel, Cerpen), "Massal per rombel" **+2 kelompok**
@@ -374,8 +375,9 @@ database dev bersih, angka di bawah berlaku apa adanya.
     saringan, lalu Unduh PDF lagi: bulan di PDF ikut berganti); nama berkas
     `rekap-perpustakaan-<tahun>-<bulan>.pdf`. Isi: **satu halaman** A4
     tegak, kop sekolah, angka sama dengan layar, **tanpa kode QR**, **tanpa
-    nama siswa**, label "Tersedia saat ini ..." untuk bulan lampau (bulan
-    berjalan "Tersedia hari ini"), dan blok tanda tangan dua kolom:
+    nama siswa**, tabel Koleksi **tanpa kolom "Tersedia"** (hanya Jenis
+    buku, Judul aktif, Eksemplar; tidak ada teks "Tersedia" di PDF), dan blok
+    tanda tangan dua kolom:
     "Mengetahui, Kepala Sekolah" (nama dan "NIP." kepala sekolah yang
     menjabat; titik-titik bila belum diatur) dan "Petugas Perpustakaan"
     (nama dan NIP hanya bila yang mencetak adalah petugas; bila operator

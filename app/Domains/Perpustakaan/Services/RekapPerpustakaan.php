@@ -32,12 +32,11 @@ use InvalidArgumentException;
  * berjalan.
  *
  * Definisi setiap angka (tanggal acuan):
- * - Koleksi: judul aktif, eksemplar (jumlah_total), dan tersedia
- *   (StokBuku) per jenis buku, KEADAAN SAAT INI, bukan akhir bulan. Rumus
- *   tersedia memakai jumlah_total terkini dan riwayat hitungan fisik
- *   tidak disimpan, jadi stok akhir bulan lampau tidak bisa disusun ulang;
- *   labelnya jujur menyebut itu. Hilang bulan itu: eksemplar berstatus
- *   Hilang yang dinyatakan hilang (dinyatakan_hilang_pada) pada bulan itu.
+ * - Koleksi: judul aktif dan eksemplar (jumlah_total) per jenis buku,
+ *   KEADAAN SAAT INI, bukan akhir bulan (riwayat hitungan fisik tidak
+ *   disimpan). Tanpa kolom "tersedia" (keputusan Riyan: dihapus dari layar
+ *   dan PDF). Hilang bulan itu: eksemplar berstatus Hilang yang
+ *   dinyatakan hilang (dinyatakan_hilang_pada) pada bulan itu.
  * - Sirkulasi: pinjaman menurut tanggal_pinjam di bulan itu. Satu baris
  *   pinjaman = satu eksemplar, masing-masing masuk tepat satu golongan
  *   (perorangan, massal, atau PTK); massal juga dihitung jumlah
@@ -64,16 +63,11 @@ use InvalidArgumentException;
  */
 class RekapPerpustakaan
 {
-    public const string LABEL_TERSEDIA_HARI_INI = 'Tersedia hari ini';
-
-    public const string LABEL_TERSEDIA_SAAT_INI = 'Tersedia saat ini (bukan akhir bulan; riwayat stok tidak disimpan)';
-
     private const int JUMLAH_JUDUL_TERBANYAK = 5;
 
     public function __construct(
         private WaktuSekolah $waktuSekolah,
         private PetugasPerpustakaan $petugas,
-        private StokBuku $stokBuku,
     ) {}
 
     /**
@@ -83,7 +77,7 @@ class RekapPerpustakaan
      *     akhir: string,
      *     tanggal_acuan: string,
      *     bulan_berjalan: bool,
-     *     koleksi: array{label_tersedia: string, per_jenis: list<array{jenis: string, label: string, judul: int, eksemplar: int, tersedia: int}>, total_judul: int, total_eksemplar: int, total_tersedia: int, hilang_bulan_ini: int},
+     *     koleksi: array{per_jenis: list<array{jenis: string, label: string, judul: int, eksemplar: int}>, total_judul: int, total_eksemplar: int, hilang_bulan_ini: int},
      *     sirkulasi: array{perorangan: int, massal_kelompok: int, massal_eksemplar: int, ptk: int, total_eksemplar: int, kembali: int, peminjam_siswa: int, peminjam_ptk: int, judul_terbanyak: list<array{judul: string, jumlah: int}>},
      *     belum_kembali: array{jumlah: int, lewat_jatuh_tempo: int},
      *     denda: array{ditagih_per_jenis: array<string, array{jumlah: int, nominal: int}>, ditagih: array{jumlah: int, nominal: int}, lunas: array{jumlah: int, nominal: int}, dibebaskan: array{jumlah: int, nominal: int}, belum_dibayar: array{jumlah: int, nominal: int}}
@@ -120,7 +114,7 @@ class RekapPerpustakaan
             'akhir' => $akhir->toDateString(),
             'tanggal_acuan' => $acuan->toDateString(),
             'bulan_berjalan' => $bulanBerjalan,
-            'koleksi' => $this->koleksi($awal->toDateString(), $akhir->toDateString(), $bulanBerjalan),
+            'koleksi' => $this->koleksi($awal->toDateString(), $akhir->toDateString()),
             'sirkulasi' => $this->sirkulasi($awal->toDateString(), $akhir->toDateString()),
             'belum_kembali' => $this->belumKembali($acuan->toDateString()),
             'denda' => $this->denda($awal->toDateString(), $akhir->toDateString(), $acuan->toDateString()),
@@ -128,11 +122,11 @@ class RekapPerpustakaan
     }
 
     /**
-     * @return array{label_tersedia: string, per_jenis: list<array{jenis: string, label: string, judul: int, eksemplar: int, tersedia: int}>, total_judul: int, total_eksemplar: int, total_tersedia: int, hilang_bulan_ini: int}
+     * @return array{per_jenis: list<array{jenis: string, label: string, judul: int, eksemplar: int}>, total_judul: int, total_eksemplar: int, hilang_bulan_ini: int}
      */
-    private function koleksi(string $awal, string $akhir, bool $bulanBerjalan): array
+    private function koleksi(string $awal, string $akhir): array
     {
-        $bukuAktif = $this->stokBuku->denganHitungan(Buku::query()->where('aktif', true))->get();
+        $bukuAktif = Buku::query()->where('aktif', true)->get();
 
         $perJenis = [];
         foreach (JenisBuku::cases() as $jenis) {
@@ -142,7 +136,6 @@ class RekapPerpustakaan
                 'label' => $jenis->label(),
                 'judul' => $golongan->count(),
                 'eksemplar' => (int) $golongan->sum('jumlah_total'),
-                'tersedia' => (int) $golongan->sum(fn (Buku $buku): int => $this->stokBuku->tersediaDari($buku)),
             ];
         }
 
@@ -153,11 +146,9 @@ class RekapPerpustakaan
             ->count();
 
         return [
-            'label_tersedia' => $bulanBerjalan ? self::LABEL_TERSEDIA_HARI_INI : self::LABEL_TERSEDIA_SAAT_INI,
             'per_jenis' => $perJenis,
             'total_judul' => array_sum(array_column($perJenis, 'judul')),
             'total_eksemplar' => array_sum(array_column($perJenis, 'eksemplar')),
-            'total_tersedia' => array_sum(array_column($perJenis, 'tersedia')),
             'hilang_bulan_ini' => $hilang,
         ];
     }

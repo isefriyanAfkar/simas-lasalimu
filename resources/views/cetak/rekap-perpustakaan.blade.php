@@ -60,7 +60,6 @@
             <th>Jenis buku</th>
             <th class="angka">Judul aktif</th>
             <th class="angka">Eksemplar</th>
-            <th class="angka">Tersedia</th>
         </tr>
     </thead>
     <tbody>
@@ -69,18 +68,16 @@
                 <td>{{ $baris['label'] }}</td>
                 <td class="angka">{{ $angka($baris['judul']) }}</td>
                 <td class="angka">{{ $angka($baris['eksemplar']) }}</td>
-                <td class="angka">{{ $angka($baris['tersedia']) }}</td>
             </tr>
         @endforeach
         <tr>
             <th>Jumlah</th>
             <th class="angka">{{ $angka($koleksi['total_judul']) }}</th>
             <th class="angka">{{ $angka($koleksi['total_eksemplar']) }}</th>
-            <th class="angka">{{ $angka($koleksi['total_tersedia']) }}</th>
         </tr>
     </tbody>
 </table>
-<p class="keterangan">{{ $koleksi['label_tersedia'] }}. Judul aktif dan eksemplar adalah keadaan saat ini. Dinyatakan hilang bulan ini: {{ $angka($koleksi['hilang_bulan_ini']) }} eksemplar.</p>
+<p class="keterangan">Judul aktif dan eksemplar adalah keadaan saat ini. Dinyatakan hilang bulan ini: {{ $angka($koleksi['hilang_bulan_ini']) }} eksemplar.</p>
 
 <h2>Sirkulasi bulan ini</h2>
 <table class="data">

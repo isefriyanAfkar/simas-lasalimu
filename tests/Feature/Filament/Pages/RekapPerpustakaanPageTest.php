@@ -77,15 +77,18 @@ class RekapPerpustakaanPageTest extends TestCase
         }
     }
 
-    public function test_pilihan_bulan_lampau_menampilkan_label_stok_yang_jujur(): void
+    public function test_koleksi_tanpa_kolom_tersedia_di_bulan_berjalan_maupun_lampau(): void
     {
         $this->actingAs(User::factory()->operator()->create());
 
         Livewire::test(LihatRekapPerpustakaan::class)
             ->assertSet('bulan', '2026-12')
-            ->assertSeeText('Tersedia hari ini')
+            ->assertSeeText('Judul aktif')
+            ->assertDontSeeText('Tersedia')
             ->set('bulan', '2026-10')
             ->assertSeeText('Oktober 2026')
-            ->assertSeeText('bukan akhir bulan');
+            ->assertSeeText('Judul aktif')
+            ->assertDontSeeText('Tersedia')
+            ->assertDontSeeText('bukan akhir bulan');
     }
 }

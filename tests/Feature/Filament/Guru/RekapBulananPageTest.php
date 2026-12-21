@@ -141,11 +141,12 @@ class RekapBulananPageTest extends TestCase
             ->assertSeeText('Desember 2026')
             ->assertSeeText('Buku Uji Rekap')
             ->assertDontSeeText('Nama Siswa Rahasia')
-            ->assertSeeText('Tersedia hari ini')
+            ->assertDontSeeText('Tersedia')
             ->set('bulan', '2026-11')
             ->assertSeeText('Belum ada pinjaman pada bulan ini.')
             ->assertDontSeeText('Buku Uji Rekap')
-            ->assertSeeText('bukan akhir bulan');
+            ->assertDontSeeText('Tersedia')
+            ->assertDontSeeText('bukan akhir bulan');
     }
 
     public function test_bulan_tidak_sah_dari_klien_jatuh_ke_bulan_berjalan(): void
@@ -154,6 +155,6 @@ class RekapBulananPageTest extends TestCase
 
         Livewire::test(RekapBulanan::class)
             ->set('bulan', '2030-05')
-            ->assertSeeText('Tersedia hari ini');
+            ->assertSeeText('Desember 2026');
     }
 }
