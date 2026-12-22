@@ -165,8 +165,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   dan Persuratan (surat menyurat: surat keluar umum sebagai dokumen resmi
   bernomor dengan register, daftar kode surat, dan register surat masuk
   dengan pindaian), serta Perpustakaan (buku, e-book berupa tautan,
-  pinjam perorangan dan massal, kembali, belum kembali, dan cek
-  tanggungan, dengan Petugas Perpustakaan dari pengaturan di panel /guru).
+  pinjam perorangan dan massal, kembali, belum kembali, cek
+  tanggungan, denda, dan rekap bulanan, dengan Petugas Perpustakaan dari
+  pengaturan di panel /guru).
   Jangan membuat tabel atau kode
   untuk presensi kegiatan, notifikasi (termasuk pengiriman
   ke orang tua atau WA Gateway; E-POIN hanya menyediakan titik sambung),
