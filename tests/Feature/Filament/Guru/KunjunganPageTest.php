@@ -15,6 +15,7 @@ use App\Domains\Perpustakaan\Models\Kunjungan;
 use App\Filament\Guru\Pages\Perpustakaan\Kunjungan as HalamanKunjungan;
 use App\Filament\Support\TerbukaBagiPetugasPerpustakaan;
 use App\Filament\Support\TerbukaBagiPetugasPersuratan;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -190,6 +191,63 @@ class KunjunganPageTest extends TestCase
             ->assertSeeText('Tercatat pukul 08.00');
 
         $this->assertSame($siswa->getKey(), Kunjungan::query()->firstOrFail()->siswa_id);
+    }
+
+    public function test_kotak_hasil_milik_kunjungan_yang_dibatalkan_hilang(): void
+    {
+        [, $kartu] = $this->siswaDenganKartu('Budi Santoso');
+        $halaman = $this->halaman()->set('kartu', $kartu->kode)->call('catat')->assertSeeText('Tercatat pukul 08.00');
+        $kunjungan = Kunjungan::query()->firstOrFail();
+
+        $halaman
+            ->callAction(TestAction::make('batal')->table($kunjungan))
+            ->assertSet('hasil', null)
+            ->assertDontSeeText('Tercatat pukul 08.00');
+    }
+
+    public function test_kotak_sudah_tercatat_hilang_bila_kunjungan_yang_dirujuknya_dibatalkan(): void
+    {
+        [, $kartu] = $this->siswaDenganKartu('Budi Santoso');
+        $halaman = $this->halaman();
+        $halaman->set('kartu', $kartu->kode)->call('catat');
+        $this->travelTo('2026-12-21 08:10:00');
+        $halaman->set('kartu', $kartu->kode)->call('catat')->assertSeeText('Sudah tercatat pukul 08.00');
+
+        $halaman
+            ->callAction(TestAction::make('batal')->table(Kunjungan::query()->firstOrFail()))
+            ->assertSet('hasil', null)
+            ->assertDontSeeText('Sudah tercatat pukul 08.00');
+    }
+
+    public function test_kotak_hasil_orang_lain_dibiarkan_saat_kunjungan_lain_dibatalkan(): void
+    {
+        [, $kartuA] = $this->siswaDenganKartu('Siswa A');
+        [, $kartuB] = $this->siswaDenganKartu('Siswa B');
+        $halaman = $this->halaman();
+        $halaman->set('kartu', $kartuA->kode)->call('catat');
+        $halaman->set('kartu', $kartuB->kode)->call('catat');
+        $kunjunganA = Kunjungan::query()->whereHas('siswa.user', fn ($user) => $user->where('name', 'Siswa A'))->firstOrFail();
+
+        $halaman
+            ->callAction(TestAction::make('batal')->table($kunjunganA))
+            ->assertSeeText('Siswa B')
+            ->assertSeeText('Tercatat pukul 08.00');
+
+        $this->assertNotNull($kunjunganA->refresh()->dibatalkan_pada);
+    }
+
+    public function test_konfirmasi_pembatalan_menyebut_nama_dan_jam_kunjungan_di_zona_waktu_sekolah(): void
+    {
+        config(['app.timezone' => 'Asia/Makassar']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-21 01:05:00', 'UTC'));
+        [, $kartu] = $this->siswaDenganKartu('Budi Santoso');
+        $halaman = $this->halaman()->set('kartu', $kartu->kode)->call('catat');
+        $kunjungan = Kunjungan::query()->firstOrFail();
+
+        $halaman
+            ->mountAction(TestAction::make('batal')->table($kunjungan))
+            ->assertMountedActionModalSee('Batalkan kunjungan Budi Santoso?')
+            ->assertMountedActionModalSee('Kunjungan pukul 09.05 WITA.');
     }
 
     public function test_daftar_hari_ini_dan_pembatalan_oleh_petugas(): void

@@ -65,7 +65,7 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
      * Hasil tap terakhir: status (dicatat, sudah, atau tolak), nama,
      * keterangan, dan pesan.
      *
-     * @var array{status: string, nama: string, keterangan: string, pesan: string}|null
+     * @var array{kunjungan_id?: int, status: string, nama: string, keterangan: string, pesan: string}|null
      */
     public ?array $hasil = null;
 
@@ -102,7 +102,7 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
                 TextColumn::make('waktu')->label('Pukul')->dateTime('H.i'),
                 TextColumn::make('nama')
                     ->label('Nama')
-                    ->state(fn (KunjunganModel $record): string => $record->siswa !== null ? $record->siswa->user->name : (string) $record->ptk?->nama_lengkap)
+                    ->state(fn (KunjunganModel $record): string => $this->namaKunjungan($record))
                     ->wrap(),
                 TextColumn::make('keterangan')
                     ->label('Keterangan')
@@ -117,8 +117,8 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
                     ->icon(Heroicon::OutlinedXMark)
                     ->color('danger')
                     ->requiresConfirmation()
-                    ->modalHeading('Batalkan kunjungan ini?')
-                    ->modalDescription('Catatan tidak dihapus; hanya ditandai batal dan tidak dihitung di rekap.')
+                    ->modalHeading(fn (KunjunganModel $record): string => 'Batalkan kunjungan '.$this->namaKunjungan($record).'?')
+                    ->modalDescription(fn (KunjunganModel $record): string => 'Kunjungan pukul '.$record->waktu->format('H.i T').'. Catatan tidak dihapus; hanya ditandai batal dan tidak dihitung di rekap.')
                     ->action(fn (KunjunganModel $record) => $this->batal($record)),
             ])
             ->paginated([25, 50, 100])
@@ -166,7 +166,16 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
             return;
         }
 
+        if (($this->hasil['kunjungan_id'] ?? null) === $kunjungan->getKey()) {
+            $this->hasil = null;
+        }
+
         Notification::make()->success()->title('Kunjungan dibatalkan')->send();
+    }
+
+    private function namaKunjungan(KunjunganModel $kunjungan): string
+    {
+        return $kunjungan->siswa !== null ? $kunjungan->siswa->user->name : (string) $kunjungan->ptk?->nama_lengkap;
     }
 
     /**
@@ -178,6 +187,7 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
             $hasil = $catat();
 
             $this->hasil = [
+                'kunjungan_id' => $hasil->kunjungan->getKey(),
                 'status' => $hasil->dicatat ? 'dicatat' : 'sudah',
                 'nama' => $hasil->nama,
                 'keterangan' => $hasil->keterangan,
