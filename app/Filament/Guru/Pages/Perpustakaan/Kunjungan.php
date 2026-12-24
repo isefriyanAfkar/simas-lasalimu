@@ -57,8 +57,6 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
 
     public string $tujuan = 'membaca_buku';
 
-    public string $kartu = '';
-
     public string $cari = '';
 
     /**
@@ -87,6 +85,9 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
             View::make('filament.guru.pages.perpustakaan.kunjungan-panel')
                 ->viewData(fn (): array => [
                     'pilihanTujuan' => TujuanKunjungan::pilihan(),
+                    'tujuan' => $this->tujuan,
+                    'hasil' => $this->hasil,
+                    'cari' => $this->cari,
                     'hasilCari' => $this->hasilCari(),
                 ]),
             EmbeddedTable::make(),
@@ -126,12 +127,14 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
     }
 
     /**
-     * Mencatat dari kolom kartu (dikirim Enter oleh pembaca kartu).
+     * Mencatat dari kolom kartu (dikirim Enter oleh pembaca kartu). Tujuan
+     * ikut dikirim bersama kode, sehingga kartu yang ditempel tepat sesudah
+     * memilih tujuan memakai tujuan yang baru dipilih.
      */
-    public function catat(): void
+    public function catat(string $kode, string $tujuan): void
     {
-        $dibaca = trim($this->kartu);
-        $this->kartu = '';
+        $this->tujuan = $tujuan;
+        $dibaca = trim($kode);
 
         if ($dibaca === '') {
             $this->dispatch('fokus-kartu');
@@ -143,10 +146,15 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
     }
 
     /**
-     * Mencatat dari nama yang dipilih di hasil pencarian.
+     * Mencatat dari nama yang dipilih di hasil pencarian, dengan tujuan yang
+     * sedang terpilih di layar (bila dikirim).
      */
-    public function pilihNama(string $kunci): void
+    public function pilihNama(string $kunci, ?string $tujuan = null): void
     {
+        if ($tujuan !== null) {
+            $this->tujuan = $tujuan;
+        }
+
         $this->cari = '';
 
         $this->jalankan(fn (): HasilKunjungan => app(KunjunganService::class)->catatDariPilihan(self::pelaku(), $kunci, $this->tujuanTerpilih()));

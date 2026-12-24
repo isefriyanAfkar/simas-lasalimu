@@ -111,10 +111,7 @@ class KunjunganPageTest extends TestCase
         [$siswa, $kartu] = $this->siswaDenganKartu('Budi Santoso');
 
         $this->halaman()
-            ->set('tujuan', TujuanKunjungan::Belajar->value)
-            ->set('kartu', $kartu->kode)
-            ->call('catat')
-            ->assertSet('kartu', '')
+            ->call('catat', $kartu->kode, TujuanKunjungan::Belajar->value)
             ->assertSet('tujuan', TujuanKunjungan::Belajar->value)
             ->assertDispatched('fokus-kartu')
             ->assertSeeText('Budi Santoso')
@@ -132,9 +129,8 @@ class KunjunganPageTest extends TestCase
         [, $kartuB] = $this->siswaDenganKartu('Siswa B');
 
         $this->halaman()
-            ->set('tujuan', TujuanKunjungan::PinjamKembali->value)
-            ->set('kartu', $kartuA->kode)->call('catat')
-            ->set('kartu', $kartuB->kode)->call('catat');
+            ->call('catat', $kartuA->kode, TujuanKunjungan::PinjamKembali->value)
+            ->call('catat', $kartuB->kode, TujuanKunjungan::PinjamKembali->value);
 
         $this->assertSame(2, Kunjungan::query()->count());
         $this->assertSame(0, Kunjungan::query()->where('tujuan', '!=', TujuanKunjungan::PinjamKembali->value)->count());
@@ -144,12 +140,11 @@ class KunjunganPageTest extends TestCase
     {
         [, $kartu] = $this->siswaDenganKartu('Budi Santoso');
         $halaman = $this->halaman();
-        $halaman->set('kartu', $kartu->kode)->call('catat');
+        $halaman->call('catat', $kartu->kode, 'membaca_buku');
 
         $this->travelTo('2026-12-21 08:10:00');
-        $halaman->set('kartu', $kartu->kode)->call('catat')
-            ->assertSeeText('Sudah tercatat pukul 08.00')
-            ->assertSet('kartu', '');
+        $halaman->call('catat', $kartu->kode, 'membaca_buku')
+            ->assertSeeText('Sudah tercatat pukul 08.00');
 
         $this->assertSame(1, Kunjungan::query()->count());
     }
@@ -159,11 +154,10 @@ class KunjunganPageTest extends TestCase
         $nonaktif = KartuPresensi::factory()->nonaktif()->create();
 
         $this->halaman()
-            ->set('kartu', '0000000001')->call('catat')
+            ->call('catat', '0000000001', 'membaca_buku')
             ->assertSeeText('Kartu tidak dikenal.')
-            ->set('kartu', $nonaktif->kode)->call('catat')
-            ->assertSeeText('Kartu ini sudah dinonaktifkan.')
-            ->assertSet('kartu', '');
+            ->call('catat', $nonaktif->kode, 'membaca_buku')
+            ->assertSeeText('Kartu ini sudah dinonaktifkan.');
 
         $this->assertSame(0, Kunjungan::query()->count());
     }
@@ -174,7 +168,7 @@ class KunjunganPageTest extends TestCase
         $ptk->user->update(['name' => 'Bu Rahma']);
         $kartu = KartuPresensi::factory()->create(['siswa_id' => null, 'ptk_id' => $ptk->getKey()]);
 
-        $this->halaman()->set('kartu', $kartu->kode)->call('catat')->assertSeeText('Tercatat pukul 08.00');
+        $this->halaman()->call('catat', $kartu->kode, 'membaca_buku')->assertSeeText('Tercatat pukul 08.00');
 
         $this->assertSame($ptk->getKey(), Kunjungan::query()->firstOrFail()->ptk_id);
     }
@@ -186,17 +180,31 @@ class KunjunganPageTest extends TestCase
         $this->halaman()
             ->set('cari', 'Dewi')
             ->assertSeeText('Dewi Lestari')
-            ->call('pilihNama', 'siswa:'.$siswa->getKey())
+            ->call('pilihNama', 'siswa:'.$siswa->getKey(), TujuanKunjungan::Lainnya->value)
             ->assertSet('cari', '')
+            ->assertSet('tujuan', TujuanKunjungan::Lainnya->value)
             ->assertSeeText('Tercatat pukul 08.00');
 
-        $this->assertSame($siswa->getKey(), Kunjungan::query()->firstOrFail()->siswa_id);
+        $kunjungan = Kunjungan::query()->firstOrFail();
+        $this->assertSame($siswa->getKey(), $kunjungan->siswa_id);
+        $this->assertSame(TujuanKunjungan::Lainnya, $kunjungan->tujuan);
+    }
+
+    public function test_kartu_dan_tujuan_dikirim_bersama_sehingga_tujuan_baru_dipakai_kartu_yang_ditempel_segera(): void
+    {
+        [, $kartu] = $this->siswaDenganKartu('Budi Santoso');
+
+        $this->halaman()
+            ->assertSet('tujuan', TujuanKunjungan::MembacaBuku->value)
+            ->call('catat', $kartu->kode, TujuanKunjungan::Belajar->value);
+
+        $this->assertSame(TujuanKunjungan::Belajar, Kunjungan::query()->firstOrFail()->tujuan);
     }
 
     public function test_kotak_hasil_milik_kunjungan_yang_dibatalkan_hilang(): void
     {
         [, $kartu] = $this->siswaDenganKartu('Budi Santoso');
-        $halaman = $this->halaman()->set('kartu', $kartu->kode)->call('catat')->assertSeeText('Tercatat pukul 08.00');
+        $halaman = $this->halaman()->call('catat', $kartu->kode, 'membaca_buku')->assertSeeText('Tercatat pukul 08.00');
         $kunjungan = Kunjungan::query()->firstOrFail();
 
         $halaman
@@ -209,9 +217,9 @@ class KunjunganPageTest extends TestCase
     {
         [, $kartu] = $this->siswaDenganKartu('Budi Santoso');
         $halaman = $this->halaman();
-        $halaman->set('kartu', $kartu->kode)->call('catat');
+        $halaman->call('catat', $kartu->kode, 'membaca_buku');
         $this->travelTo('2026-12-21 08:10:00');
-        $halaman->set('kartu', $kartu->kode)->call('catat')->assertSeeText('Sudah tercatat pukul 08.00');
+        $halaman->call('catat', $kartu->kode, 'membaca_buku')->assertSeeText('Sudah tercatat pukul 08.00');
 
         $halaman
             ->callAction(TestAction::make('batal')->table(Kunjungan::query()->firstOrFail()))
@@ -224,8 +232,8 @@ class KunjunganPageTest extends TestCase
         [, $kartuA] = $this->siswaDenganKartu('Siswa A');
         [, $kartuB] = $this->siswaDenganKartu('Siswa B');
         $halaman = $this->halaman();
-        $halaman->set('kartu', $kartuA->kode)->call('catat');
-        $halaman->set('kartu', $kartuB->kode)->call('catat');
+        $halaman->call('catat', $kartuA->kode, 'membaca_buku');
+        $halaman->call('catat', $kartuB->kode, 'membaca_buku');
         $kunjunganA = Kunjungan::query()->whereHas('siswa.user', fn ($user) => $user->where('name', 'Siswa A'))->firstOrFail();
 
         $halaman
@@ -241,7 +249,7 @@ class KunjunganPageTest extends TestCase
         config(['app.timezone' => 'Asia/Makassar']);
         $this->travelTo(CarbonImmutable::parse('2026-12-21 01:05:00', 'UTC'));
         [, $kartu] = $this->siswaDenganKartu('Budi Santoso');
-        $halaman = $this->halaman()->set('kartu', $kartu->kode)->call('catat');
+        $halaman = $this->halaman()->call('catat', $kartu->kode, 'membaca_buku');
         $kunjungan = Kunjungan::query()->firstOrFail();
 
         $halaman

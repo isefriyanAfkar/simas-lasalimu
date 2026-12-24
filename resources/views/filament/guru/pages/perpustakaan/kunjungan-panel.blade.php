@@ -1,16 +1,67 @@
 {{--
     Panel Kunjungan di meja petugas: pilihan tujuan (tetap terpilih), kolom
-    kartu (selalu fokus kembali lewat peristiwa fokus-kartu), pencarian nama,
-    dan hasil tap terakhir dengan nama besar. Aturannya ada di
-    KunjunganService; berkas ini hanya tampilan. Data: $pilihanTujuan
-    (nilai => label), $hasilCari (kunci => label). Status hasil dari halaman:
-    dicatat, sudah, atau tolak.
+    kartu, pencarian nama, dan hasil tap terakhir dengan nama besar. Aturannya
+    ada di KunjunganService; berkas ini hanya tampilan.
+
+    Data (semua variabel, tanpa $this, supaya bisa dirender mandiri oleh
+    scripts/uji-fokus-kunjungan.ps1): $pilihanTujuan (nilai => label),
+    $tujuan (nilai terpilih), $hasil (status dicatat, sudah, atau tolak, atau
+    null), $cari, $hasilCari (kunci => label).
+
+    Perilaku fokus dan kiriman (Alpine, diuji di Edge):
+    - Tujuan dan isi kolom kartu dipegang Alpine dan dikirim bersama:
+      $wire.catat(kode, tujuan). Tidak ada kiriman terpisah untuk tujuan, jadi
+      kartu yang ditempel segera sesudah memilih tujuan memakai tujuan baru.
+    - Klik label tujuan memindahkan fokus ke kolom kartu sesudah klik selesai
+      diproses (setTimeout 0: browser lebih dulu memfokuskan radio lewat
+      label, dan fokus itu yang harus dikalahkan). Pengguna papan ketik
+      (detail klik 0) tidak dipindahkan, supaya panah di antara pilihan
+      tetap bisa dipakai.
+    - Form kartu ber-wire:ignore: render ulang Livewire tidak menimpa
+      ketikan yang sedang berjalan.
+    - Fokus kembali ke kolom kartu sesudah tiap tap (peristiwa fokus-kartu)
+      dan sesudah dialog ditutup (modal-closed), tetapi TIDAK direbut saat
+      petugas sedang mengetik di kolom cari atau saat dialog masih terbuka
+      (.fi-modal-open).
 --}}
 <div
     class="kunjungan-panel"
-    x-data
-    x-init="$nextTick(() => $refs.kartu && $refs.kartu.focus())"
-    x-on:fokus-kartu.window="$nextTick(() => $refs.kartu && $refs.kartu.focus())"
+    x-data="{
+        tujuan: @js($tujuan),
+        kartu: '',
+        pilihTujuan(nilai) {
+            this.tujuan = nilai;
+            setTimeout(() => this.fokusKartu(), 0);
+        },
+        fokusKartu() {
+            const aktif = document.activeElement;
+
+            if (aktif && aktif.matches && aktif.matches('.kunjungan-panel .cari input')) {
+                return;
+            }
+
+            if (document.querySelector('.fi-modal-open')) {
+                return;
+            }
+
+            this.$refs.kartu.focus();
+        },
+        kirim() {
+            const kode = this.kartu.trim();
+            this.kartu = '';
+
+            if (kode === '') {
+                this.fokusKartu();
+
+                return;
+            }
+
+            this.$wire.catat(kode, this.tujuan);
+        },
+    }"
+    x-init="$nextTick(() => $refs.kartu.focus())"
+    x-on:fokus-kartu.window="$nextTick(() => fokusKartu())"
+    x-on:modal-closed.window="setTimeout(() => fokusKartu(), 100)"
 >
     <style>
         .kunjungan-panel .tujuan { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
@@ -34,18 +85,18 @@
 
     <div class="tujuan" role="radiogroup" aria-label="Tujuan kunjungan">
         @foreach ($pilihanTujuan as $nilai => $label)
-            <label>
-                <input type="radio" name="tujuan" value="{{ $nilai }}" wire:model.live="tujuan">
+            <label x-on:click="if ($event.detail > 0) { pilihTujuan('{{ $nilai }}') }">
+                <input type="radio" name="tujuan" value="{{ $nilai }}" x-model="tujuan">
                 {{ $label }}
             </label>
         @endforeach
     </div>
 
-    <form class="kartu" wire:submit="catat">
+    <form class="kartu" wire:ignore x-on:submit.prevent="kirim()">
         <input
             type="text"
             x-ref="kartu"
-            wire:model="kartu"
+            x-model="kartu"
             placeholder="Tempel kartu di pembaca"
             autocomplete="off"
             autofocus
@@ -53,13 +104,13 @@
         >
     </form>
 
-    @if ($this->hasil !== null)
-        <div class="hasil {{ $this->hasil['status'] }}" role="status" aria-live="polite">
-            @if ($this->hasil['nama'] !== '')
-                <div class="nama">{{ $this->hasil['nama'] }}</div>
-                <div class="keterangan">{{ $this->hasil['keterangan'] }}</div>
+    @if ($hasil !== null)
+        <div class="hasil {{ $hasil['status'] }}" role="status" aria-live="polite">
+            @if ($hasil['nama'] !== '')
+                <div class="nama">{{ $hasil['nama'] }}</div>
+                <div class="keterangan">{{ $hasil['keterangan'] }}</div>
             @endif
-            <div class="pesan">{{ $this->hasil['pesan'] }}</div>
+            <div class="pesan">{{ $hasil['pesan'] }}</div>
         </div>
     @endif
 
@@ -75,11 +126,11 @@
             <ul>
                 @foreach ($hasilCari as $kunci => $label)
                     <li wire:key="cari-{{ $kunci }}">
-                        <button type="button" wire:click="pilihNama('{{ $kunci }}')">{{ $label }}</button>
+                        <button type="button" x-on:click="$wire.pilihNama('{{ $kunci }}', tujuan)">{{ $label }}</button>
                     </li>
                 @endforeach
             </ul>
-        @elseif (mb_strlen(trim($this->cari)) >= 2)
+        @elseif (mb_strlen(trim($cari)) >= 2)
             <p>Tidak ada siswa atau guru/staf aktif dengan nama atau NIS itu.</p>
         @endif
     </div>
