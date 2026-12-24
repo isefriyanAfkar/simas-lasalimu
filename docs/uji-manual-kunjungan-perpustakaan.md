@@ -13,8 +13,13 @@ sebagai temuan.
 
 ## Prasyarat
 
-- Backup database dev, lalu `php artisan migrate` (satu migration baru:
-  `create_kunjungan_perpustakaan_table`). Tidak ada seeder baru.
+- Backup database dev ke luar folder repo, lalu migrate (satu migration baru:
+  `create_kunjungan_perpustakaan_table`; tidak ada seeder baru):
+
+  ```
+  mariadb-dump -u root -p simas_lasalimu_dev > /d/backup/dev-sebelum-kunjungan.sql
+  php artisan migrate
+  ```
 - Tahun ajaran aktif. Siapkan **Siswa A** dan **Siswa B** (aktif, punya
   rombel di tahun ajaran aktif, kartu presensi aktif), **Guru G** (PTK aktif
   dengan kartu aktif), dan satu kartu yang sudah **dinonaktifkan**.
@@ -54,8 +59,10 @@ sebagai temuan.
 
 - [ ] 8. Lihat tabel "Kunjungan hari ini". **Hasil:** urut terbaru di atas,
   kolom Pukul, Nama, Keterangan, Tujuan sesuai langkah 3-7.
-- [ ] 9. Klik Batalkan pada satu baris, konfirmasi. **Hasil:** baris hilang
-  dari tabel; Siswa itu bisa tap lagi **sekarang juga** dan tercatat.
+- [ ] 9. Klik Batalkan pada baris Siswa A, konfirmasi, lalu **segera** tempel
+  kartu Siswa A lagi (belum 30 menit sejak tap pertama). **Hasil:** baris
+  hilang dari tabel sesudah batal; tap berikutnya tercatat sebagai kunjungan
+  baru (kotak hijau "Tercatat pukul ...", bukan kuning "Sudah tercatat").
   (Pembatalan tercatat di log aktivitas: cek di menu Log Aktivitas bila
   tersedia.)
 
