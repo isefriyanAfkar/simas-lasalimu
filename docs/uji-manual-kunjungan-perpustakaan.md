@@ -42,56 +42,70 @@ sebagai temuan.
   kartu **Siswa A**. **Hasil:** kotak hijau dengan nama Siswa A besar,
   keterangan "Siswa" + nama rombelnya, dan "Tercatat pukul HH.MM"; kolom
   kartu kosong dan fokus kembali sendiri; tujuan tetap "Belajar...".
-- [ ] 4. Tempel kartu **Siswa B** dan kartu **Guru G** berturut-turut tanpa
-  menyentuh tetikus. **Hasil:** keduanya tercatat dengan tujuan "Belajar..."
-  tanpa memilih ulang; keterangan Guru G "Guru/staf".
-- [ ] 5. Tempel kartu Siswa A lagi (belum 30 menit). **Hasil:** kotak kuning
+- [ ] 4. **Tanpa mengklik kolom kartu:** klik tujuan "Meminjam atau
+  mengembalikan buku", lalu langsung tempel kartu **Siswa B** (kartu fisik
+  atau tempel dari papan klip). **Hasil:** kolom kartu sudah menyala (terfokus)
+  tepat sesudah klik tujuan; kartu langsung tercatat dengan tujuan "Meminjam
+  atau mengembalikan buku" (cek kolom Tujuan di tabel), tanpa angka kartu yang
+  hilang. Lalu klik kolom "cari nama atau NIS" dan ketik beberapa huruf:
+  fokus **tidak** dirampas kembali ke kolom kartu selama mengetik.
+- [ ] 5. Pilih kembali tujuan "Belajar atau mengerjakan tugas", lalu tempel
+  kartu **Guru G** dan **Siswa B** berturut-turut tanpa menyentuh tetikus.
+  **Hasil:** keduanya tercatat dengan tujuan "Belajar..." tanpa memilih ulang;
+  keterangan Guru G "Guru/staf". (Siswa B yang tadi tercatat di langkah 4
+  belum 30 menit: kotak kuning "Sudah tercatat pukul ..." dan tidak ada baris
+  baru; itu benar.)
+- [ ] 6. Tempel kartu Siswa A lagi (belum 30 menit). **Hasil:** kotak kuning
   "Sudah tercatat pukul HH.MM" (pukul tap pertama); tabel di bawah **tidak**
   bertambah.
-- [ ] 6. Tempel kartu yang dinonaktifkan, lalu ketik `0000000001`.
+- [ ] 7. Tempel kartu yang dinonaktifkan, lalu ketik `0000000001`.
   **Hasil:** kotak merah "Kartu ini sudah dinonaktifkan." dan "Kartu tidak
   dikenal."; tidak ada baris baru.
-- [ ] 7. Tanpa kartu: ketik sebagian nama atau NIS siswa di kolom cari, klik
+- [ ] 8. Tanpa kartu: ketik sebagian nama atau NIS siswa di kolom cari, klik
   hasilnya. **Hasil:** tercatat dengan tujuan yang sedang terpilih; siswa
   nonaktif atau sudah keluar tidak muncul di hasil pencarian.
 
 ### C. Daftar dan pembatalan
 
-- [ ] 8. Lihat tabel "Kunjungan hari ini". **Hasil:** urut terbaru di atas,
-  kolom Pukul, Nama, Keterangan, Tujuan sesuai langkah 3-7.
-- [ ] 9. Klik Batalkan pada baris Siswa A, konfirmasi, lalu **segera** tempel
-  kartu Siswa A lagi (belum 30 menit sejak tap pertama). **Hasil:** baris
-  hilang dari tabel sesudah batal; tap berikutnya tercatat sebagai kunjungan
-  baru (kotak hijau "Tercatat pukul ...", bukan kuning "Sudah tercatat").
+- [ ] 9. Lihat tabel "Kunjungan hari ini". **Hasil:** urut terbaru di atas,
+  kolom Pukul, Nama, Keterangan, Tujuan sesuai langkah 3-8.
+- [ ] 10. Klik Batalkan pada baris Siswa A. **Hasil:** dialog menyebut nama
+  dan jam, "Batalkan kunjungan Siswa A?" dan "Kunjungan pukul HH.MM WITA";
+  kotak hasil milik Siswa A (hijau atau kuning) ikut hilang, kotak orang lain
+  tidak. Konfirmasi, lalu **segera** tempel kartu Siswa A lagi (belum 30 menit
+  sejak tap pertama). **Hasil:** baris hilang dari tabel sesudah batal; tap
+  berikutnya tercatat sebagai kunjungan baru (kotak hijau "Tercatat pukul
+  ...", bukan kuning "Sudah tercatat"); sesudah dialog ditutup, fokus kembali
+  ke kolom kartu tanpa klik.
   (Pembatalan tercatat di log aktivitas: cek di menu Log Aktivitas bila
   tersedia.)
 
 ### D. Pembaca RFID sungguhan
 
-- [ ] 10. Dengan pembaca kartu RFID USB yang dicolok ke laptop petugas dan
+- [ ] 11. Dengan pembaca kartu RFID USB yang dicolok ke laptop petugas dan
   **kartu FISIK** (bukan ketikan), klik di mana saja di halaman lain, kembali
   ke halaman Kunjungan, lalu tempelkan kartu. **Hasil:** kolom kartu terisi
   oleh pembaca, lalu tercatat sendiri karena pembaca mengirim Enter di akhir
   kode; nama pemilik kartu tampil besar. Bila kolom terisi tetapi baru
   tercatat setelah Enter ditekan di papan ketik, catat sebagai temuan
   (pembaca tidak mengirim Enter; layar ini bergantung padanya).
-- [ ] 11. Tempelkan kartu fisik lain tiga kali berturut-turut dengan cepat.
+- [ ] 12. Tempelkan kartu fisik lain tiga kali berturut-turut dengan cepat.
   **Hasil:** tiap kartu tercatat sekali, tanpa kartu yang "tertelan" atau
   terisi dua kali di kolom.
 
 ### E. Rekap dan PDF
 
-- [ ] 12. Buka Rekap Bulanan untuk **bulan ini** sebagai petugas. **Hasil:**
+- [ ] 13. Buka Rekap Bulanan untuk **bulan ini** sebagai petugas. **Hasil:**
   bagian "Kunjungan perpustakaan" menampilkan "Jumlah kunjungan" dan "Orang
   berbeda" sesuai tabel hari ini (Siswa A yang tap dua kali karena batal
   dihitung sekali sebagai orang, sekali sebagai kunjungan yang berlaku).
-- [ ] 13. Pilih **bulan sebelum** pemakaian pertama modul ini. **Hasil:** kedua
+- [ ] 14. Pilih **bulan sebelum** pemakaian pertama modul ini. **Hasil:** kedua
   baris tertulis "Belum dicatat", bukan 0.
-- [ ] 14. Unduh PDF rekap bulan ini. **Hasil:** tetap **satu halaman** dengan
+- [ ] 15. Unduh PDF rekap bulan ini. **Hasil:** tetap **satu halaman** dengan
   bagian Kunjungan perpustakaan di atas Denda; tidak ada nama siswa.
 
 ### F. Penghapusan data induk
 
-- [ ] 15. Sebagai operator, coba hapus rombel (atau tahun ajaran) yang sudah
+- [ ] 16. Sebagai operator, coba hapus rombel (atau tahun ajaran) yang sudah
   memiliki kunjungan. **Hasil:** ditolak dengan pesan "sudah dipakai oleh N
   kunjungan perpustakaan", bukan galat basis data.
