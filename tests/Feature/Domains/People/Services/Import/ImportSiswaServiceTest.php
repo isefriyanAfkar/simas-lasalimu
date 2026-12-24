@@ -530,6 +530,10 @@ class ImportSiswaServiceTest extends TestCase
         ]);
         $sebelum = $this->jejak();
 
+        $this->assertNotEmpty($sebelum['tabel'], 'Jejak harus memeriksa tabel database test.');
+        $this->assertArrayHasKey('siswa', $sebelum['tabel']);
+        $this->assertArrayHasKey('users', $sebelum['tabel']);
+
         $import = $this->service()->pratinjau($import);
 
         $this->assertSame(StatusImportSiswa::Bergalat, $import->status);
@@ -920,7 +924,7 @@ class ImportSiswaServiceTest extends TestCase
     {
         $tabel = [];
 
-        foreach (Schema::getTables() as $info) {
+        foreach (Schema::getTables(Schema::getCurrentSchemaName()) as $info) {
             if ($info['name'] !== 'import_siswa') {
                 $tabel[$info['name']] = DB::table($info['name'])->get()->map(fn (object $baris): array => (array) $baris)->all();
             }
