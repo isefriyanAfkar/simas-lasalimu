@@ -9,6 +9,7 @@ use App\Domains\Academic\Services\RombelService;
 use App\Domains\Academic\Services\TahunAjaranService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Perpustakaan\Models\KelompokPinjaman;
+use App\Domains\Perpustakaan\Models\Kunjungan;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -74,6 +75,28 @@ class PemakaianPerpustakaanTest extends TestCase
         KelompokPinjaman::factory()->create(['rombel_id' => $this->rombel->id, 'tahun_ajaran_id' => $this->lain->id]);
 
         $this->assertRombelDitolak("Rombel {$this->rombel->nama} sudah dipakai oleh 1 kelompok pinjam massal dan tidak bisa dihapus.");
+    }
+
+    public function test_rombel_yang_dipakai_kunjungan_ditolak_dengan_pesan(): void
+    {
+        Kunjungan::factory()->count(2)->create(['rombel_id' => $this->rombel->id]);
+
+        $this->assertRombelDitolak("Rombel {$this->rombel->nama} sudah dipakai oleh 2 kunjungan perpustakaan dan tidak bisa dihapus.");
+    }
+
+    public function test_rombel_menyebut_pinjaman_dan_kunjungan_sekaligus(): void
+    {
+        Pinjaman::factory()->create(['rombel_id' => $this->rombel->id, 'tahun_ajaran_id' => $this->lain->id]);
+        Kunjungan::factory()->create(['rombel_id' => $this->rombel->id]);
+
+        $this->assertRombelDitolak("Rombel {$this->rombel->nama} sudah dipakai oleh 1 pinjaman perpustakaan dan 1 kunjungan perpustakaan dan tidak bisa dihapus.");
+    }
+
+    public function test_tahun_ajaran_yang_hanya_dipakai_kunjungan_ptk_ditolak(): void
+    {
+        Kunjungan::factory()->untukPtk()->create(['tahun_ajaran_id' => $this->tahunAjaran->id]);
+
+        $this->assertTahunAjaranDitolak('Tahun ajaran 2026/2027 sudah dipakai oleh 1 kunjungan perpustakaan dan tidak bisa dihapus.');
     }
 
     public function test_yang_tidak_dipakai_tetap_terhapus_walau_lainnya_punya_pinjaman(): void

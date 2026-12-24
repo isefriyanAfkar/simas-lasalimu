@@ -310,28 +310,29 @@ class PelanggaranAturanAkademik extends RuntimeException
     }
 
     /**
-     * Rombel yang dirujuk pinjaman perpustakaan; hanya yang jumlahnya lebih
-     * dari nol yang disebut.
+     * Rombel yang dirujuk pinjaman atau kunjungan perpustakaan; hanya yang
+     * jumlahnya lebih dari nol yang disebut.
      */
-    public static function rombelDipakaiPerpustakaan(string $namaRombel, int $pinjaman, int $kelompok): self
+    public static function rombelDipakaiPerpustakaan(string $namaRombel, int $pinjaman, int $kelompok, int $kunjungan = 0): self
     {
-        return new self("Rombel {$namaRombel} sudah dipakai oleh ".self::daftarPemakaianPerpustakaan($pinjaman, $kelompok).' dan tidak bisa dihapus.');
+        return new self("Rombel {$namaRombel} sudah dipakai oleh ".self::daftarPemakaianPerpustakaan($pinjaman, $kelompok, $kunjungan).' dan tidak bisa dihapus.');
     }
 
     /**
-     * Tahun ajaran yang dirujuk pinjaman perpustakaan; hanya yang jumlahnya
-     * lebih dari nol yang disebut.
+     * Tahun ajaran yang dirujuk pinjaman atau kunjungan perpustakaan; hanya
+     * yang jumlahnya lebih dari nol yang disebut.
      */
-    public static function tahunAjaranDipakaiPerpustakaan(string $nama, int $pinjaman, int $kelompok): self
+    public static function tahunAjaranDipakaiPerpustakaan(string $nama, int $pinjaman, int $kelompok, int $kunjungan = 0): self
     {
-        return new self("Tahun ajaran {$nama} sudah dipakai oleh ".self::daftarPemakaianPerpustakaan($pinjaman, $kelompok).' dan tidak bisa dihapus.');
+        return new self("Tahun ajaran {$nama} sudah dipakai oleh ".self::daftarPemakaianPerpustakaan($pinjaman, $kelompok, $kunjungan).' dan tidak bisa dihapus.');
     }
 
-    private static function daftarPemakaianPerpustakaan(int $pinjaman, int $kelompok): string
+    private static function daftarPemakaianPerpustakaan(int $pinjaman, int $kelompok, int $kunjungan): string
     {
         $bagian = array_values(array_filter([
             $pinjaman > 0 ? "{$pinjaman} pinjaman perpustakaan" : null,
             $kelompok > 0 ? "{$kelompok} kelompok pinjam massal" : null,
+            $kunjungan > 0 ? "{$kunjungan} kunjungan perpustakaan" : null,
         ]));
 
         return implode(' dan ', $bagian);

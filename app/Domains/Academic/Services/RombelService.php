@@ -185,8 +185,10 @@ class RombelService
             $jumlahPinjaman = DB::table('pinjaman')->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
             $jumlahKelompokPinjam = DB::table('kelompok_pinjaman')->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
 
-            if ($jumlahPinjaman + $jumlahKelompokPinjam > 0) {
-                throw PelanggaranAturanAkademik::rombelDipakaiPerpustakaan($terkunci->nama, $jumlahPinjaman, $jumlahKelompokPinjam);
+            $jumlahKunjungan = DB::table('kunjungan_perpustakaan')->where('rombel_id', $terkunci->getKey())->sharedLock()->count();
+
+            if ($jumlahPinjaman + $jumlahKelompokPinjam + $jumlahKunjungan > 0) {
+                throw PelanggaranAturanAkademik::rombelDipakaiPerpustakaan($terkunci->nama, $jumlahPinjaman, $jumlahKelompokPinjam, $jumlahKunjungan);
             }
 
             $terkunci->delete();

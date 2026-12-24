@@ -196,8 +196,10 @@ class TahunAjaranService
             $jumlahPinjaman = DB::table('pinjaman')->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
             $jumlahKelompokPinjam = DB::table('kelompok_pinjaman')->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
 
-            if ($jumlahPinjaman + $jumlahKelompokPinjam > 0) {
-                throw PelanggaranAturanAkademik::tahunAjaranDipakaiPerpustakaan($tahunAjaran->nama, $jumlahPinjaman, $jumlahKelompokPinjam);
+            $jumlahKunjungan = DB::table('kunjungan_perpustakaan')->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
+
+            if ($jumlahPinjaman + $jumlahKelompokPinjam + $jumlahKunjungan > 0) {
+                throw PelanggaranAturanAkademik::tahunAjaranDipakaiPerpustakaan($tahunAjaran->nama, $jumlahPinjaman, $jumlahKelompokPinjam, $jumlahKunjungan);
             }
 
             // A saved import, or one not over yet, keeps its school year
