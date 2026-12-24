@@ -22,6 +22,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -199,6 +200,81 @@ class KunjunganPageTest extends TestCase
             ->call('catat', $kartu->kode, TujuanKunjungan::Belajar->value);
 
         $this->assertSame(TujuanKunjungan::Belajar, Kunjungan::query()->firstOrFail()->tujuan);
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function tujuanTidakSah(): array
+    {
+        return [
+            'kosong' => [''],
+            'tidak dikenal' => ['sembarang'],
+            'huruf besar' => ['BELAJAR'],
+            'dengan spasi' => [' belajar'],
+        ];
+    }
+
+    #[DataProvider('tujuanTidakSah')]
+    public function test_tap_dengan_tujuan_kosong_atau_tidak_dikenal_ditolak_dengan_pesan_dan_tidak_dicatat(string $tujuan): void
+    {
+        [, $kartu] = $this->siswaDenganKartu('Budi Santoso');
+
+        $this->halaman()
+            ->call('catat', $kartu->kode, $tujuan)
+            ->assertSet('tujuan', TujuanKunjungan::MembacaBuku->value)
+            ->assertSeeText('Tujuan kunjungan tidak dikenal. Pilih salah satu tujuan.')
+            ->assertDispatched('fokus-kartu');
+
+        $this->assertSame(0, Kunjungan::query()->count());
+    }
+
+    #[DataProvider('tujuanTidakSah')]
+    public function test_pilih_nama_dengan_tujuan_kosong_atau_tidak_dikenal_ditolak_dan_pencarian_dibiarkan(string $tujuan): void
+    {
+        [$siswa] = $this->siswaDenganKartu('Dewi Lestari');
+
+        $this->halaman()
+            ->set('cari', 'Dewi')
+            ->call('pilihNama', 'siswa:'.$siswa->getKey(), $tujuan)
+            ->assertSet('cari', 'Dewi')
+            ->assertSeeText('Tujuan kunjungan tidak dikenal. Pilih salah satu tujuan.');
+
+        $this->assertSame(0, Kunjungan::query()->count());
+    }
+
+    public function test_pilih_nama_tanpa_tujuan_memakai_tujuan_yang_sedang_terpilih_di_halaman(): void
+    {
+        [$siswa] = $this->siswaDenganKartu('Dewi Lestari');
+
+        $this->halaman()
+            ->set('tujuan', TujuanKunjungan::Belajar->value)
+            ->call('pilihNama', 'siswa:'.$siswa->getKey())
+            ->assertSeeText('Tercatat pukul 08.00');
+
+        $this->assertSame(TujuanKunjungan::Belajar, Kunjungan::query()->firstOrFail()->tujuan);
+    }
+
+    public function test_pilih_nama_tanpa_tujuan_ditolak_bila_tujuan_halaman_dirusak_dari_browser(): void
+    {
+        [$siswa] = $this->siswaDenganKartu('Dewi Lestari');
+
+        $this->halaman()
+            ->set('tujuan', 'sembarang')
+            ->call('pilihNama', 'siswa:'.$siswa->getKey())
+            ->assertSeeText('Tujuan kunjungan tidak dikenal. Pilih salah satu tujuan.');
+
+        $this->assertSame(0, Kunjungan::query()->count());
+    }
+
+    public function test_tap_dengan_kode_kosong_hanya_memulihkan_fokus_walau_tujuan_tidak_sah(): void
+    {
+        $this->halaman()
+            ->call('catat', '   ', 'sembarang')
+            ->assertDispatched('fokus-kartu')
+            ->assertDontSeeText('Tujuan kunjungan tidak dikenal');
+
+        $this->assertSame(0, Kunjungan::query()->count());
     }
 
     public function test_kotak_hasil_milik_kunjungan_yang_dibatalkan_hilang(): void

@@ -133,7 +133,6 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
      */
     public function catat(string $kode, string $tujuan): void
     {
-        $this->tujuan = $tujuan;
         $dibaca = trim($kode);
 
         if ($dibaca === '') {
@@ -142,22 +141,58 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
             return;
         }
 
-        $this->jalankan(fn (): HasilKunjungan => app(KunjunganService::class)->catatDariKartu(self::pelaku(), $dibaca, $this->tujuanTerpilih()));
+        $tujuanSah = TujuanKunjungan::tryFrom($tujuan);
+
+        if ($tujuanSah === null) {
+            $this->tolakTujuan();
+
+            return;
+        }
+
+        $this->tujuan = $tujuanSah->value;
+
+        $this->jalankan(fn (): HasilKunjungan => app(KunjunganService::class)->catatDariKartu(self::pelaku(), $dibaca, $tujuanSah));
     }
 
     /**
      * Mencatat dari nama yang dipilih di hasil pencarian, dengan tujuan yang
-     * sedang terpilih di layar (bila dikirim).
+     * dikirim layar atau, bila tidak dikirim, tujuan yang sedang terpilih.
+     * Tujuan kosong atau tidak dikenal ditolak dan pencarian dibiarkan.
      */
     public function pilihNama(string $kunci, ?string $tujuan = null): void
     {
-        if ($tujuan !== null) {
-            $this->tujuan = $tujuan;
+        $tujuanSah = TujuanKunjungan::tryFrom($tujuan ?? $this->tujuan);
+
+        if ($tujuanSah === null) {
+            $this->tolakTujuan();
+
+            return;
         }
 
+        $this->tujuan = $tujuanSah->value;
         $this->cari = '';
 
-        $this->jalankan(fn (): HasilKunjungan => app(KunjunganService::class)->catatDariPilihan(self::pelaku(), $kunci, $this->tujuanTerpilih()));
+        $this->jalankan(fn (): HasilKunjungan => app(KunjunganService::class)->catatDariPilihan(self::pelaku(), $kunci, $tujuanSah));
+    }
+
+    /**
+     * Tujuan yang datang dari browser tidak dikenal: tidak ada yang dicatat
+     * dan tujuan yang tersimpan di layar dikembalikan ke yang sah.
+     */
+    private function tolakTujuan(): void
+    {
+        if (TujuanKunjungan::tryFrom($this->tujuan) === null) {
+            $this->tujuan = TujuanKunjungan::bawaan()->value;
+        }
+
+        $this->hasil = [
+            'status' => 'tolak',
+            'nama' => '',
+            'keterangan' => '',
+            'pesan' => 'Tujuan kunjungan tidak dikenal. Pilih salah satu tujuan.',
+        ];
+
+        $this->dispatch('fokus-kartu');
     }
 
     private function batal(KunjunganModel $kunjungan): void
@@ -209,11 +244,6 @@ class Kunjungan extends Page implements HasTable, TerbukaBagiPetugasPerpustakaan
 
         $this->resetTable();
         $this->dispatch('fokus-kartu');
-    }
-
-    private function tujuanTerpilih(): TujuanKunjungan
-    {
-        return TujuanKunjungan::tryFrom($this->tujuan) ?? TujuanKunjungan::bawaan();
     }
 
     /**
