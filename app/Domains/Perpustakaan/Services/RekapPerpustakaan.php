@@ -12,6 +12,7 @@ use App\Domains\Perpustakaan\Enums\StatusPinjaman;
 use App\Domains\Perpustakaan\Models\Buku;
 use App\Domains\Perpustakaan\Models\DendaPerpustakaan;
 use App\Domains\Perpustakaan\Models\KelompokPinjaman;
+use App\Domains\Perpustakaan\Models\Kunjungan;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -53,6 +54,9 @@ use InvalidArgumentException;
  *   dari tanggal acuan (sama seperti PinjamanTerbuka). Catatan: batal
  *   kembali menghapus tanggal_kembali, jadi pinjaman yang pernah dibatalkan
  *   dihitung menurut keadaan terakhirnya.
+ * - Kunjungan: jumlah catatan (tidak dibatalkan) menurut tanggal kunjungan
+ *   di bulan itu, dan jumlah orang berbeda (siswa dan PTK). Bulan sebelum
+ *   kunjungan pertama tercatat berstatus "belum dicatat", bukan 0.
  * - Denda: ditagih menurut tanggal dibuat (created_at) di bulan itu,
  *   per jenis dan total. Lunas dan dibebaskan menurut diselesaikan_pada
  *   di bulan itu, sehingga denda yang dibuat Januari dan dilunasi Februari
@@ -80,6 +84,7 @@ class RekapPerpustakaan
      *     koleksi: array{per_jenis: list<array{jenis: string, label: string, judul: int, eksemplar: int}>, total_judul: int, total_eksemplar: int, hilang_bulan_ini: int},
      *     sirkulasi: array{perorangan: int, massal_kelompok: int, massal_eksemplar: int, ptk: int, total_eksemplar: int, kembali: int, peminjam_siswa: int, peminjam_ptk: int, judul_terbanyak: list<array{judul: string, jumlah: int}>},
      *     belum_kembali: array{jumlah: int, lewat_jatuh_tempo: int},
+     *     kunjungan: array{dicatat: bool, jumlah: int, orang: int},
      *     denda: array{ditagih_per_jenis: array<string, array{jumlah: int, nominal: int}>, ditagih: array{jumlah: int, nominal: int}, lunas: array{jumlah: int, nominal: int}, dibebaskan: array{jumlah: int, nominal: int}, belum_dibayar: array{jumlah: int, nominal: int}}
      * }
      *
@@ -117,6 +122,7 @@ class RekapPerpustakaan
             'koleksi' => $this->koleksi($awal->toDateString(), $akhir->toDateString()),
             'sirkulasi' => $this->sirkulasi($awal->toDateString(), $akhir->toDateString()),
             'belum_kembali' => $this->belumKembali($acuan->toDateString()),
+            'kunjungan' => $this->kunjungan($awal->toDateString(), $akhir->toDateString()),
             'denda' => $this->denda($awal->toDateString(), $akhir->toDateString(), $acuan->toDateString()),
         ];
     }
@@ -200,6 +206,37 @@ class RekapPerpustakaan
             'peminjam_siswa' => $dipinjamBulanIni()->whereNotNull('siswa_id')->distinct()->count('siswa_id'),
             'peminjam_ptk' => $dipinjamBulanIni()->whereNotNull('ptk_id')->distinct()->count('ptk_id'),
             'judul_terbanyak' => $terbanyak,
+        ];
+    }
+
+    /**
+     * Kunjungan yang tidak dibatalkan menurut tanggal kunjungan di bulan
+     * itu; orang berbeda = siswa berbeda ditambah PTK berbeda. dicatat
+     * false ("Belum dicatat") bila belum ada kunjungan apa pun sampai akhir
+     * bulan itu, supaya bulan sebelum fitur dipakai tidak tampil sebagai 0.
+     * Kunjungan pertama dihitung dari semua baris, termasuk yang kemudian
+     * dibatalkan.
+     *
+     * @return array{dicatat: bool, jumlah: int, orang: int}
+     */
+    private function kunjungan(string $awal, string $akhir): array
+    {
+        $pertama = Kunjungan::query()->min('tanggal');
+
+        if ($pertama === null || (string) $pertama > $akhir) {
+            return ['dicatat' => false, 'jumlah' => 0, 'orang' => 0];
+        }
+
+        $bulanIni = fn (): Builder => Kunjungan::query()
+            ->whereNull('dibatalkan_pada')
+            ->whereDate('tanggal', '>=', $awal)
+            ->whereDate('tanggal', '<=', $akhir);
+
+        return [
+            'dicatat' => true,
+            'jumlah' => $bulanIni()->count(),
+            'orang' => $bulanIni()->whereNotNull('siswa_id')->distinct()->count('siswa_id')
+                + $bulanIni()->whereNotNull('ptk_id')->distinct()->count('ptk_id'),
         ];
     }
 

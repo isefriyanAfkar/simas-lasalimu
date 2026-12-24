@@ -12,6 +12,7 @@ use App\Domains\Perpustakaan\Enums\JenisDenda;
 use App\Domains\Perpustakaan\Enums\StatusDenda;
 use App\Domains\Perpustakaan\Models\Buku;
 use App\Domains\Perpustakaan\Models\DendaPerpustakaan;
+use App\Domains\Perpustakaan\Models\Kunjungan;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use App\Domains\Perpustakaan\Services\CetakRekapPerpustakaan;
 use Database\Seeders\PeranDanIzinSeeder;
@@ -87,6 +88,19 @@ class CetakRekapPerpustakaanTest extends TestCase
         $this->assertStringContainsString('Dibebaskan bulan ini 0 Rp0', $teks);
         $this->assertStringContainsString('Belum dibayar pada 30 November 2026 1 Rp3.000', $teks);
         $this->assertStringContainsString('Rekap Perpustakaan Bulan November 2026', $teks);
+    }
+
+    public function test_html_memuat_kunjungan_dan_menulis_belum_dicatat_untuk_bulan_sebelum_kunjungan_pertama(): void
+    {
+        $november = $this->teks($this->html($this->operator, 2026, 11));
+        $oktober = $this->teks($this->html($this->operator, 2026, 10));
+
+        $this->assertStringContainsString('Kunjungan perpustakaan', $november);
+        $this->assertStringContainsString('Jumlah kunjungan 3', $november);
+        $this->assertStringContainsString('Orang berbeda (siswa dan guru atau staf, tiap orang sekali) 2', $november);
+        $this->assertStringContainsString('Jumlah kunjungan Belum dicatat', $oktober);
+        $this->assertStringContainsString('tiap orang sekali) Belum dicatat', $oktober);
+        $this->assertStringNotContainsString('Jumlah kunjungan 0', $oktober);
     }
 
     public function test_koleksi_tanpa_kolom_dan_label_tersedia_di_bulan_lampau_maupun_berjalan(): void
@@ -257,6 +271,11 @@ class CetakRekapPerpustakaanTest extends TestCase
                 'jatuh_tempo' => '2026-12-31',
             ]);
         }
+
+        foreach (['2026-11-03', '2026-11-17'] as $tanggal) {
+            Kunjungan::factory()->create(['siswa_id' => $s1->getKey(), 'rombel_id' => $rombel->getKey(), 'tanggal' => $tanggal, 'waktu' => $tanggal.' 08:00:00']);
+        }
+        Kunjungan::factory()->untukPtk()->create(['ptk_id' => $guru->getKey(), 'tanggal' => '2026-11-17', 'waktu' => '2026-11-17 09:00:00']);
 
         $this->denda($pinjamBeta[0], JenisDenda::Terlambat, 3000, '2026-11-05 09:00:00', StatusDenda::BelumDibayar, null);
         $this->denda($pinjamBeta[1], JenisDenda::Hilang, 50000, '2026-11-20 09:00:00', StatusDenda::Lunas, '2026-11-25 10:00:00');

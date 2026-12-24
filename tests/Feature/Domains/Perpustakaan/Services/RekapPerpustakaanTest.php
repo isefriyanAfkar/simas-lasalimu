@@ -14,6 +14,7 @@ use App\Domains\Perpustakaan\Enums\StatusDenda;
 use App\Domains\Perpustakaan\Models\Buku;
 use App\Domains\Perpustakaan\Models\DendaPerpustakaan;
 use App\Domains\Perpustakaan\Models\KelompokPinjaman;
+use App\Domains\Perpustakaan\Models\Kunjungan;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use App\Domains\Perpustakaan\Services\PetugasPerpustakaan;
 use App\Domains\Perpustakaan\Services\RekapPerpustakaan;
@@ -196,6 +197,38 @@ class RekapPerpustakaanTest extends TestCase
         $this->assertSame(['jumlah' => 0, 'nominal' => 0], $desember['lunas']);
         $this->assertSame(['jumlah' => 1, 'nominal' => 15000], $desember['dibebaskan']);
         $this->assertSame(['jumlah' => 2, 'nominal' => 5000], $desember['belum_dibayar']);
+    }
+
+    public function test_kunjungan_menghitung_catatan_dan_orang_berbeda_tanpa_yang_dibatalkan(): void
+    {
+        $siswaA = Siswa::factory()->create();
+        $siswaB = Siswa::factory()->create();
+        $ptk = Ptk::factory()->create();
+        Kunjungan::factory()->create(['siswa_id' => $siswaA->getKey(), 'rombel_id' => $this->rombel->getKey(), 'tanggal' => '2026-11-01', 'waktu' => '2026-11-01 07:00:00']);
+        Kunjungan::factory()->create(['siswa_id' => $siswaA->getKey(), 'rombel_id' => $this->rombel->getKey(), 'tanggal' => '2026-11-30', 'waktu' => '2026-11-30 23:59:00']);
+        Kunjungan::factory()->create(['siswa_id' => $siswaB->getKey(), 'rombel_id' => $this->rombel->getKey(), 'tanggal' => '2026-11-12', 'waktu' => '2026-11-12 09:00:00']);
+        Kunjungan::factory()->untukPtk()->create(['ptk_id' => $ptk->getKey(), 'tanggal' => '2026-11-12', 'waktu' => '2026-11-12 10:00:00']);
+        Kunjungan::factory()->dibatalkan()->create(['tanggal' => '2026-11-12', 'waktu' => '2026-11-12 11:00:00']);
+        Kunjungan::factory()->create(['siswa_id' => $siswaB->getKey(), 'rombel_id' => $this->rombel->getKey(), 'tanggal' => '2026-12-01', 'waktu' => '2026-12-01 08:00:00']);
+
+        $this->assertSame(['dicatat' => true, 'jumlah' => 4, 'orang' => 3], $this->rekap(2026, 11)['kunjungan']);
+        $this->assertSame(['dicatat' => true, 'jumlah' => 1, 'orang' => 1], $this->rekap(2026, 12)['kunjungan']);
+    }
+
+    public function test_bulan_sebelum_kunjungan_pertama_belum_dicatat_dan_bulan_kosong_sesudahnya_nol(): void
+    {
+        Kunjungan::factory()->create(['rombel_id' => $this->rombel->getKey(), 'tanggal' => '2026-10-05', 'waktu' => '2026-10-05 08:00:00']);
+
+        $sebelum = $this->rekap(2026, 9)['kunjungan'];
+        $this->assertSame(['dicatat' => false, 'jumlah' => 0, 'orang' => 0], $sebelum);
+        $this->assertSame(['dicatat' => true, 'jumlah' => 1, 'orang' => 1], $this->rekap(2026, 10)['kunjungan']);
+        $this->assertSame(['dicatat' => true, 'jumlah' => 0, 'orang' => 0], $this->rekap(2026, 11)['kunjungan']);
+    }
+
+    public function test_tanpa_satu_pun_kunjungan_semua_bulan_belum_dicatat(): void
+    {
+        $this->assertSame(['dicatat' => false, 'jumlah' => 0, 'orang' => 0], $this->rekap(2026, 11)['kunjungan']);
+        $this->assertSame(['dicatat' => false, 'jumlah' => 0, 'orang' => 0], $this->rekap(2026, 12)['kunjungan']);
     }
 
     public function test_rekap_tidak_memuat_nama_siswa(): void

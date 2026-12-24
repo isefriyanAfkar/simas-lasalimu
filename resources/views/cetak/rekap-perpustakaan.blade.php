@@ -21,6 +21,7 @@
     $koleksi = $rekap['koleksi'];
     $sirkulasi = $rekap['sirkulasi'];
     $belumKembali = $rekap['belum_kembali'];
+    $kunjungan = $rekap['kunjungan'];
     $denda = $rekap['denda'];
 @endphp
 <!DOCTYPE html>
@@ -121,6 +122,14 @@
     <tbody>
         <tr><td>Eksemplar belum kembali</td><td class="angka">{{ $angka($belumKembali['jumlah']) }}</td></tr>
         <tr><td>Di antaranya lewat jatuh tempo</td><td class="angka">{{ $angka($belumKembali['lewat_jatuh_tempo']) }}</td></tr>
+    </tbody>
+</table>
+
+<h2>Kunjungan perpustakaan</h2>
+<table class="data">
+    <tbody>
+        <tr><td>Jumlah kunjungan</td><td class="angka">{{ $kunjungan['dicatat'] ? $angka($kunjungan['jumlah']) : 'Belum dicatat' }}</td></tr>
+        <tr><td>Orang berbeda (siswa dan guru atau staf, tiap orang sekali)</td><td class="angka">{{ $kunjungan['dicatat'] ? $angka($kunjungan['orang']) : 'Belum dicatat' }}</td></tr>
     </tbody>
 </table>
 

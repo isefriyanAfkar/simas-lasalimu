@@ -9,6 +9,7 @@ use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Domains\Perpustakaan\Models\Buku;
+use App\Domains\Perpustakaan\Models\Kunjungan;
 use App\Domains\Perpustakaan\Models\Pinjaman;
 use App\Filament\Guru\Pages\Perpustakaan\DaftarBuku;
 use App\Filament\Guru\Pages\Perpustakaan\Denda;
@@ -147,6 +148,22 @@ class RekapBulananPageTest extends TestCase
             ->assertDontSeeText('Buku Uji Rekap')
             ->assertDontSeeText('Tersedia')
             ->assertDontSeeText('bukan akhir bulan');
+    }
+
+    public function test_layar_menampilkan_jumlah_kunjungan_dan_belum_dicatat_untuk_bulan_sebelumnya(): void
+    {
+        $rombel = Rombel::factory()->create();
+        $siswa = Siswa::factory()->create();
+        Kunjungan::factory()->create(['siswa_id' => $siswa->getKey(), 'rombel_id' => $rombel->getKey(), 'tanggal' => '2026-12-10', 'waktu' => '2026-12-10 08:00:00']);
+        Kunjungan::factory()->create(['siswa_id' => $siswa->getKey(), 'rombel_id' => $rombel->getKey(), 'tanggal' => '2026-12-11', 'waktu' => '2026-12-11 08:00:00']);
+        $this->actingAs($this->petugas->user);
+
+        Livewire::test(RekapBulanan::class)
+            ->assertSeeText('Kunjungan perpustakaan')
+            ->assertSeeTextInOrder(['Jumlah kunjungan', '2', 'Orang berbeda', '1'])
+            ->assertDontSeeText('Belum dicatat')
+            ->set('bulan', '2026-11')
+            ->assertSeeTextInOrder(['Jumlah kunjungan', 'Belum dicatat', 'Orang berbeda', 'Belum dicatat']);
     }
 
     public function test_bulan_tidak_sah_dari_klien_jatuh_ke_bulan_berjalan(): void
