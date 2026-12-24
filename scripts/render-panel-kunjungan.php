@@ -31,6 +31,13 @@ require __DIR__.'/../vendor/autoload.php';
 $aplikasi = require __DIR__.'/../bootstrap/app.php';
 $aplikasi->make(Kernel::class)->bootstrap();
 
+$namaDatabase = (string) $aplikasi['db']->connection()->getDatabaseName();
+
+if ($namaDatabase !== 'simas_lasalimu_test') {
+    fwrite(STDERR, "Ditolak: database yang terhubung adalah \"{$namaDatabase}\", bukan simas_lasalimu_test.\n");
+    exit(3);
+}
+
 $data = array_merge([
     'pilihanTujuan' => TujuanKunjungan::pilihan(),
     'tujuan' => TujuanKunjungan::MembacaBuku->value,

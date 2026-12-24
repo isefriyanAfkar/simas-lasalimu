@@ -76,7 +76,10 @@ sebagai temuan.
   sejak tap pertama). **Hasil:** baris hilang dari tabel sesudah batal; tap
   berikutnya tercatat sebagai kunjungan baru (kotak hijau "Tercatat pukul
   ...", bukan kuning "Sudah tercatat"); sesudah dialog ditutup, fokus kembali
-  ke kolom kartu tanpa klik.
+  ke kolom kartu tanpa klik. **Tanpa mengklik apa pun**, tempel kartu lagi:
+  **hasilnya** tercatat. Ulangi dengan "Tidak jadi", lalu dengan tombol Esc,
+  lalu dengan klik di luar dialog: kartu yang ditempel sesudahnya tetap
+  masuk utuh pada setiap jalan penutupan dialog.
   (Pembatalan tercatat di log aktivitas: cek di menu Log Aktivitas bila
   tersedia.)
 
