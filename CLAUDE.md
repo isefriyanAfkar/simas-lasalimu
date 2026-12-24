@@ -427,7 +427,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   menghitung catatan_poin, ringkasan_poin, tindak_lanjut_poin, dan
   skorsing_siswa dengan sharedLock, hanya untuk pesan "sudah dipakai oleh
   N ...". Pemeriksaan yang sama juga boleh menghitung pinjaman dan
-  kelompok_pinjaman (Perpustakaan) lewat DB::table dengan sharedLock, tanpa
+  kelompok_pinjaman dan kunjungan_perpustakaan (Perpustakaan) lewat DB::table dengan sharedLock, tanpa
   mengimpor model Perpustakaan, hanya untuk pesan "sudah dipakai oleh N ...".
 - Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
   disimpan atau dirakit sendiri. Selalu
