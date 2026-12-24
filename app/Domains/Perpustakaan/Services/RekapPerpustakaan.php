@@ -212,16 +212,16 @@ class RekapPerpustakaan
     /**
      * Kunjungan yang tidak dibatalkan menurut tanggal kunjungan di bulan
      * itu; orang berbeda = siswa berbeda ditambah PTK berbeda. dicatat
-     * false ("Belum dicatat") bila belum ada kunjungan apa pun sampai akhir
-     * bulan itu, supaya bulan sebelum fitur dipakai tidak tampil sebagai 0.
-     * Kunjungan pertama dihitung dari semua baris, termasuk yang kemudian
+     * false ("Belum dicatat") bila belum ada kunjungan yang berlaku sampai
+     * akhir bulan itu, supaya bulan sebelum fitur dipakai tidak tampil
+     * sebagai 0. Kunjungan pertama dihitung hanya dari yang tidak
      * dibatalkan.
      *
      * @return array{dicatat: bool, jumlah: int, orang: int}
      */
     private function kunjungan(string $awal, string $akhir): array
     {
-        $pertama = Kunjungan::query()->min('tanggal');
+        $pertama = Kunjungan::query()->whereNull('dibatalkan_pada')->min('tanggal');
 
         if ($pertama === null || (string) $pertama > $akhir) {
             return ['dicatat' => false, 'jumlah' => 0, 'orang' => 0];

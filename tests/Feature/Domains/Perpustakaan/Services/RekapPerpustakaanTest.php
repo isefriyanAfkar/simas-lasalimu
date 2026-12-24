@@ -225,6 +225,23 @@ class RekapPerpustakaanTest extends TestCase
         $this->assertSame(['dicatat' => true, 'jumlah' => 0, 'orang' => 0], $this->rekap(2026, 11)['kunjungan']);
     }
 
+    public function test_satu_satunya_kunjungan_yang_dibatalkan_membuat_bulan_itu_belum_dicatat(): void
+    {
+        Kunjungan::factory()->dibatalkan()->create(['rombel_id' => $this->rombel->getKey(), 'tanggal' => '2026-11-10', 'waktu' => '2026-11-10 08:00:00']);
+
+        $this->assertSame(['dicatat' => false, 'jumlah' => 0, 'orang' => 0], $this->rekap(2026, 11)['kunjungan']);
+        $this->assertSame(['dicatat' => false, 'jumlah' => 0, 'orang' => 0], $this->rekap(2026, 12)['kunjungan']);
+    }
+
+    public function test_kunjungan_pertama_yang_dibatalkan_tidak_menggeser_awal_pencatatan(): void
+    {
+        Kunjungan::factory()->dibatalkan()->create(['rombel_id' => $this->rombel->getKey(), 'tanggal' => '2026-10-05', 'waktu' => '2026-10-05 08:00:00']);
+        Kunjungan::factory()->create(['rombel_id' => $this->rombel->getKey(), 'tanggal' => '2026-11-10', 'waktu' => '2026-11-10 08:00:00']);
+
+        $this->assertSame(['dicatat' => false, 'jumlah' => 0, 'orang' => 0], $this->rekap(2026, 10)['kunjungan']);
+        $this->assertSame(['dicatat' => true, 'jumlah' => 1, 'orang' => 1], $this->rekap(2026, 11)['kunjungan']);
+    }
+
     public function test_tanpa_satu_pun_kunjungan_semua_bulan_belum_dicatat(): void
     {
         $this->assertSame(['dicatat' => false, 'jumlah' => 0, 'orang' => 0], $this->rekap(2026, 11)['kunjungan']);
