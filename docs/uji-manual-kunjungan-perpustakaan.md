@@ -1,0 +1,90 @@
+# Uji manual kunjungan perpustakaan
+
+PHPUnit sudah memeriksa aturannya: hak akses, jeda 30 menit (sebelum dan
+tepat sesudah), kartu tidak dikenal atau nonaktif, siswa dan guru/staf,
+rombel dan tahun ajaran yang disalin, pembatalan beserta log, rekap, dan
+"Belum dicatat". Yang tidak bisa diperiksa PHPUnit: tampilan di layar meja
+petugas, **pembaca RFID sungguhan**, fokus kolom kartu, dan perilaku yang
+butuh waktu berjalan sungguhan.
+
+**Cara mengisi:** setiap langkah punya kalimat **Hasil**. Bila yang tampil
+berbeda, langkah itu **tidak dicentang**; catat teks yang tampil apa adanya
+sebagai temuan.
+
+## Prasyarat
+
+- Backup database dev, lalu `php artisan migrate` (satu migration baru:
+  `create_kunjungan_perpustakaan_table`). Tidak ada seeder baru.
+- Tahun ajaran aktif. Siapkan **Siswa A** dan **Siswa B** (aktif, punya
+  rombel di tahun ajaran aktif, kartu presensi aktif), **Guru G** (PTK aktif
+  dengan kartu aktif), dan satu kartu yang sudah **dinonaktifkan**.
+- Petugas Perpustakaan sudah diatur di Pengaturan Perpustakaan. Masuk di
+  jendela samaran: petugas (tendik), guru biasa, dan kepala sekolah.
+
+## Langkah
+
+### A. Akses
+
+- [ ] 1. Masuk sebagai **petugas**. Menu Perpustakaan memuat "Kunjungan".
+  Buka. **Hasil:** halaman terbuka; pilihan tujuan "Membaca buku" sudah
+  terpilih dan kolom kartu langsung bisa diketik tanpa diklik.
+- [ ] 2. Masuk sebagai **guru biasa** (bukan petugas) lalu buka alamat
+  `/guru/kunjungan` langsung. **Hasil:** 403 (dilarang); menunya tidak ada.
+
+### B. Mencatat
+
+- [ ] 3. Sebagai petugas, pilih tujuan "Belajar atau mengerjakan tugas", tempel
+  kartu **Siswa A**. **Hasil:** kotak hijau dengan nama Siswa A besar,
+  keterangan "Siswa" + nama rombelnya, dan "Tercatat pukul HH.MM"; kolom
+  kartu kosong dan fokus kembali sendiri; tujuan tetap "Belajar...".
+- [ ] 4. Tempel kartu **Siswa B** dan kartu **Guru G** berturut-turut tanpa
+  menyentuh tetikus. **Hasil:** keduanya tercatat dengan tujuan "Belajar..."
+  tanpa memilih ulang; keterangan Guru G "Guru/staf".
+- [ ] 5. Tempel kartu Siswa A lagi (belum 30 menit). **Hasil:** kotak kuning
+  "Sudah tercatat pukul HH.MM" (pukul tap pertama); tabel di bawah **tidak**
+  bertambah.
+- [ ] 6. Tempel kartu yang dinonaktifkan, lalu ketik `0000000001`.
+  **Hasil:** kotak merah "Kartu ini sudah dinonaktifkan." dan "Kartu tidak
+  dikenal."; tidak ada baris baru.
+- [ ] 7. Tanpa kartu: ketik sebagian nama atau NIS siswa di kolom cari, klik
+  hasilnya. **Hasil:** tercatat dengan tujuan yang sedang terpilih; siswa
+  nonaktif atau sudah keluar tidak muncul di hasil pencarian.
+
+### C. Daftar dan pembatalan
+
+- [ ] 8. Lihat tabel "Kunjungan hari ini". **Hasil:** urut terbaru di atas,
+  kolom Pukul, Nama, Keterangan, Tujuan sesuai langkah 3-7.
+- [ ] 9. Klik Batalkan pada satu baris, konfirmasi. **Hasil:** baris hilang
+  dari tabel; Siswa itu bisa tap lagi **sekarang juga** dan tercatat.
+  (Pembatalan tercatat di log aktivitas: cek di menu Log Aktivitas bila
+  tersedia.)
+
+### D. Pembaca RFID sungguhan
+
+- [ ] 10. Dengan pembaca kartu RFID USB yang dicolok ke laptop petugas dan
+  **kartu FISIK** (bukan ketikan), klik di mana saja di halaman lain, kembali
+  ke halaman Kunjungan, lalu tempelkan kartu. **Hasil:** kolom kartu terisi
+  oleh pembaca, lalu tercatat sendiri karena pembaca mengirim Enter di akhir
+  kode; nama pemilik kartu tampil besar. Bila kolom terisi tetapi baru
+  tercatat setelah Enter ditekan di papan ketik, catat sebagai temuan
+  (pembaca tidak mengirim Enter; layar ini bergantung padanya).
+- [ ] 11. Tempelkan kartu fisik lain tiga kali berturut-turut dengan cepat.
+  **Hasil:** tiap kartu tercatat sekali, tanpa kartu yang "tertelan" atau
+  terisi dua kali di kolom.
+
+### E. Rekap dan PDF
+
+- [ ] 12. Buka Rekap Bulanan untuk **bulan ini** sebagai petugas. **Hasil:**
+  bagian "Kunjungan perpustakaan" menampilkan "Jumlah kunjungan" dan "Orang
+  berbeda" sesuai tabel hari ini (Siswa A yang tap dua kali karena batal
+  dihitung sekali sebagai orang, sekali sebagai kunjungan yang berlaku).
+- [ ] 13. Pilih **bulan sebelum** pemakaian pertama modul ini. **Hasil:** kedua
+  baris tertulis "Belum dicatat", bukan 0.
+- [ ] 14. Unduh PDF rekap bulan ini. **Hasil:** tetap **satu halaman** dengan
+  bagian Kunjungan perpustakaan di atas Denda; tidak ada nama siswa.
+
+### F. Penghapusan data induk
+
+- [ ] 15. Sebagai operator, coba hapus rombel (atau tahun ajaran) yang sudah
+  memiliki kunjungan. **Hasil:** ditolak dengan pesan "sudah dipakai oleh N
+  kunjungan perpustakaan", bukan galat basis data.
