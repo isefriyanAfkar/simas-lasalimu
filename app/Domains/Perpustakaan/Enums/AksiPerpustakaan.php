@@ -29,6 +29,8 @@ enum AksiPerpustakaan: string
     case DendaDibuat = 'denda_dibuat';
     case DendaDilunasi = 'denda_dilunasi';
     case DendaDibebaskan = 'denda_dibebaskan';
+    case KunjunganDicatat = 'kunjungan_dicatat';
+    case KunjunganDibatalkan = 'kunjungan_dibatalkan';
 
     public function label(): string
     {
@@ -54,6 +56,8 @@ enum AksiPerpustakaan: string
             self::DendaDibuat => 'Denda dibuat',
             self::DendaDilunasi => 'Denda dilunasi',
             self::DendaDibebaskan => 'Denda dibebaskan',
+            self::KunjunganDicatat => 'Kunjungan dicatat',
+            self::KunjunganDibatalkan => 'Kunjungan dibatalkan',
         };
     }
 }
