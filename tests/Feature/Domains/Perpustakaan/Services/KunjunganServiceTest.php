@@ -16,6 +16,7 @@ use App\Domains\Perpustakaan\Enums\AksiPerpustakaan;
 use App\Domains\Perpustakaan\Enums\TujuanKunjungan;
 use App\Domains\Perpustakaan\Models\Kunjungan;
 use App\Domains\Perpustakaan\Services\KunjunganService;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PeranDanIzinSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -224,6 +225,64 @@ class KunjunganServiceTest extends TestCase
 
         $terkunci = array_filter($kueri, fn (string $sql): bool => str_contains($sql, 'from `siswa`') && str_contains($sql, 'for update'));
         $this->assertNotEmpty($terkunci, 'Baris siswa harus dikunci (for update) sebelum memeriksa kunjungan sebelumnya.');
+    }
+
+    public function test_pemeriksaan_30_menit_ptk_berjalan_di_bawah_kunci_baris_ptk(): void
+    {
+        $ptk = Ptk::factory()->create();
+        $kartu = KartuPresensi::factory()->create(['siswa_id' => null, 'ptk_id' => $ptk->getKey()]);
+        $kueri = [];
+        DB::listen(function ($peristiwa) use (&$kueri): void {
+            $kueri[] = strtolower($peristiwa->sql);
+        });
+
+        $this->service()->catatDariKartu($this->petugas, $kartu->kode, TujuanKunjungan::MembacaBuku);
+
+        $terkunci = array_filter($kueri, fn (string $sql): bool => str_contains($sql, 'from `ptk`') && str_contains($sql, 'for update'));
+        $this->assertNotEmpty($terkunci, 'Baris ptk harus dikunci (for update) sebelum memeriksa kunjungan sebelumnya.');
+    }
+
+    public function test_siswa_boleh_dicatat_lagi_seketika_sesudah_kunjungannya_dibatalkan(): void
+    {
+        $siswa = $this->siswaDiRombel();
+        $kartu = KartuPresensi::factory()->create(['siswa_id' => $siswa->getKey()]);
+        $pertama = $this->service()->catatDariKartu($this->petugas, $kartu->kode, TujuanKunjungan::MembacaBuku)->kunjungan;
+        $this->service()->batal($this->petugas, $pertama);
+
+        $kedua = $this->service()->catatDariKartu($this->petugas, $kartu->kode, TujuanKunjungan::Belajar);
+
+        $this->assertTrue($kedua->dicatat);
+        $this->assertSame(1, Kunjungan::query()->whereNull('dibatalkan_pada')->count());
+        $this->assertSame(TujuanKunjungan::Belajar, Kunjungan::query()->whereNull('dibatalkan_pada')->firstOrFail()->tujuan);
+    }
+
+    public function test_batas_hari_pembatalan_memakai_tanggal_di_zona_waktu_sekolah(): void
+    {
+        config(['app.timezone' => 'Asia/Makassar']);
+        $siswa = $this->siswaDiRombel();
+        $kartu = KartuPresensi::factory()->create(['siswa_id' => $siswa->getKey()]);
+
+        // 21 Des 23.00 WITA = 21 Des 15.00 UTC.
+        $this->travelTo(CarbonImmutable::parse('2026-12-21 15:00:00', 'UTC'));
+        $kunjungan = $this->service()->catatDariKartu($this->petugas, $kartu->kode, TujuanKunjungan::MembacaBuku)->kunjungan;
+        $this->assertSame('2026-12-21', $kunjungan->refresh()->tanggal->toDateString());
+
+        // 22 Des 00.30 WITA = 21 Des 16.30 UTC: di UTC masih tanggal yang sama, di sekolah sudah besok.
+        $this->travelTo(CarbonImmutable::parse('2026-12-21 16:30:00', 'UTC'));
+
+        try {
+            $this->service()->batal($this->petugas, $kunjungan);
+            $this->fail('Seharusnya ditolak: sudah ganti hari di sekolah.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['Hanya kunjungan hari ini yang boleh dibatalkan.'], $exception->errors()['kunjungan'] ?? null);
+        }
+
+        $this->assertNull($kunjungan->refresh()->dibatalkan_pada);
+
+        // 23.50 WITA hari yang sama: masih boleh.
+        $this->travelTo(CarbonImmutable::parse('2026-12-21 15:50:00', 'UTC'));
+        $this->service()->batal($this->petugas, $kunjungan);
+        $this->assertNotNull($kunjungan->refresh()->dibatalkan_pada);
     }
 
     public function test_kunjungan_yang_dibatalkan_tidak_menghalangi_kunjungan_berikutnya(): void
