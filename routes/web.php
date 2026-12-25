@@ -1,10 +1,13 @@
 <?php
 
 use App\Http\Controllers\DokumenPdfController;
+use App\Http\Controllers\FormulirTamuController;
 use App\Http\Controllers\FotoJurnalController;
 use App\Http\Controllers\FotoPenggunaController;
 use App\Http\Controllers\FotoPresensiController;
 use App\Http\Controllers\PindaianSuratMasukController;
+use App\Http\Controllers\PosterBukuTamuController;
+use App\Http\Controllers\RekapBukuTamuPdfController;
 use App\Http\Controllers\RekapPerpustakaanPdfController;
 use App\Http\Controllers\VerifikasiDokumenController;
 use App\Http\Controllers\VerifikasiLaporanLamaController;
@@ -15,6 +18,22 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 Route::get('/', fn () => redirect(Filament::getPanel('admin')->getLoginUrl()));
+
+// Buku tamu publik (tanpa login). Dua alamat lama tetap berfungsi.
+Route::get('/tamu', [FormulirTamuController::class, 'tampil'])->name('tamu');
+Route::post('/tamu', [FormulirTamuController::class, 'kirim'])->name('tamu.kirim');
+Route::get('/tamu/terima-kasih', [FormulirTamuController::class, 'terimaKasih'])->name('tamu.terima-kasih');
+Route::redirect('/tamu/umum', '/tamu');
+Route::redirect('/tamu/khusus', '/tamu?sebagai=dinas');
+
+Route::get('/buku-tamu/rekap/{bulan}/pdf', RekapBukuTamuPdfController::class)
+    ->where('bulan', '[0-9]{4}-[0-9]{2}')
+    ->middleware('auth')
+    ->name('buku-tamu.rekap.pdf');
+
+Route::get('/buku-tamu/poster/pdf', PosterBukuTamuController::class)
+    ->middleware('auth')
+    ->name('buku-tamu.poster');
 
 Route::get('/presensi/foto/{user}', FotoPresensiController::class)
     ->middleware(['auth', 'signed'])

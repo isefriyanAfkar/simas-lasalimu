@@ -5,6 +5,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -19,4 +20,16 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        // Formulir publik buku tamu: sesi kedaluwarsa (419) kembali ke formulir dengan
+        // pesan yang jelas dan isian teks dipertahankan, bukan halaman 419 mentah.
+        $exceptions->render(function (HttpException $exception, Request $request) {
+            if ($exception->getStatusCode() !== 419 || ! $request->is('tamu')) {
+                return null;
+            }
+
+            return redirect()->route('tamu')
+                ->withInput(array_filter($request->except('_token'), is_string(...)))
+                ->withErrors(['formulir' => 'Halaman sudah terlalu lama terbuka. Silakan periksa isian lalu kirim sekali lagi.']);
+        });
     })->create();
