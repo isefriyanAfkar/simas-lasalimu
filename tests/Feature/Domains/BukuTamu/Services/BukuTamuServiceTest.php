@@ -6,6 +6,7 @@ use App\Domains\BukuTamu\Enums\GolonganTamu;
 use App\Domains\BukuTamu\Enums\JenisTamu;
 use App\Domains\BukuTamu\Models\Tamu;
 use App\Domains\BukuTamu\Services\BukuTamuService;
+use App\Domains\BukuTamu\Services\CetakBukuTamu;
 use App\Domains\BukuTamu\Services\PengaturanBukuTamuService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanBukuTamu;
@@ -270,6 +271,26 @@ class BukuTamuServiceTest extends TestCase
                 }
             }
         }
+    }
+
+    public function test_daftar_di_pdf_rekap_dibatasi_dengan_catatan_sementara_angka_tetap_lengkap(): void
+    {
+        $operator = User::factory()->superAdmin()->create();
+        Tamu::factory()->pada('2026-12-01')->create(['keperluan' => str_repeat('k', 151)]);
+        Tamu::factory()->count(299)->pada('2026-12-02')->create();
+
+        $pas = app(CetakBukuTamu::class)->htmlRekap($operator, 2026, 12);
+        $this->assertStringContainsString(str_repeat('k', 150).'…', $pas);
+        $this->assertStringNotContainsString(str_repeat('k', 151), $pas);
+        $this->assertStringNotContainsString('tidak dimuat', $pas);
+
+        Tamu::factory()->pada('2026-12-03')->create(['nama' => 'Tamu Terakhir']);
+        Tamu::factory()->pada('2026-12-04')->create();
+
+        $lebih = app(CetakBukuTamu::class)->htmlRekap($operator, 2026, 12);
+        $this->assertStringNotContainsString('Tamu Terakhir', $lebih);
+        $this->assertStringContainsString('2 tamu lainnya tidak dimuat', $lebih);
+        $this->assertStringContainsString('<th class="angka">302</th>', $lebih);
     }
 
     private function layanan(): BukuTamuService

@@ -65,7 +65,8 @@ berbeda, langkah itu **tidak dicentang**; catat teks yang tampil apa adanya.
   tanpa isi formulir.
 - [ ] 10. Buka Rekap Buku Tamu, unduh PDF. **Hasil:** jumlah kunjungan dan
   orang per golongan cocok dengan Daftar Tamu tanpa baris sampah; PDF memuat
-  daftar tamu tanpa nomor HP dan saran.
+  daftar tamu tanpa nomor HP dan saran (paling banyak 300 tamu, dengan
+  catatan bila lebih; keperluan dipotong 150 huruf).
 - [ ] 11. Di Pengaturan Buku Tamu tekan "Tutup formulir", muat ulang di HP.
   **Hasil:** pesan sopan bahwa buku tamu ditutup. Buka kembali: formulir
   tampil lagi.

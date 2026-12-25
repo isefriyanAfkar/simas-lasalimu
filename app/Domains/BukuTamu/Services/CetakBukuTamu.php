@@ -10,6 +10,7 @@ use Dompdf\Dompdf;
 use Dompdf\Options;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -19,6 +20,15 @@ use InvalidArgumentException;
  */
 class CetakBukuTamu
 {
+    /**
+     * Batas daftar tamu di PDF rekap. dompdf kehabisan memori (256M) pada
+     * sekitar 1.000 baris pendek atau 500 baris panjang, sehingga angkanya
+     * pun tidak bisa dicetak; angka per golongan tidak ikut dibatasi.
+     */
+    public const int BARIS_DAFTAR_MAKSIMUM = 300;
+
+    public const int HURUF_KEPERLUAN_MAKSIMUM = 150;
+
     public function __construct(
         private RekapBukuTamu $rekap,
         private KopBukuTamu $kop,
@@ -34,9 +44,15 @@ class CetakBukuTamu
     public function htmlRekap(User $pelaku, int $tahun, int $bulan): string
     {
         $rekap = $this->rekap->bulan($pelaku, $tahun, $bulan);
+        $tidakDimuat = max(0, count($rekap['tamu']) - self::BARIS_DAFTAR_MAKSIMUM);
+        $rekap['tamu'] = array_map(
+            fn (array $tamu): array => ['keperluan' => Str::limit($tamu['keperluan'], self::HURUF_KEPERLUAN_MAKSIMUM, '…')] + $tamu,
+            array_slice($rekap['tamu'], 0, self::BARIS_DAFTAR_MAKSIMUM),
+        );
 
         return view('cetak.rekap-buku-tamu', [
             'rekap' => $rekap,
+            'tidakDimuat' => $tidakDimuat,
             'periode' => CarbonImmutable::parse($rekap['awal'])->locale('id')->translatedFormat('F Y'),
             'dicetak' => $this->waktuSekolah->sekarang()->locale('id')->translatedFormat('j F Y'),
             'kop' => $this->kop->kop(),

@@ -2,7 +2,7 @@
     Rekap bulanan buku tamu (CetakBukuTamu, dompdf), A4 tegak. Angka per
     golongan dan daftar tamu tanpa nomor HP dan tanpa saran. Semua isian tamu
     dicetak lewat {{ }} (teks biasa). Data: $rekap (RekapBukuTamu::bulan),
-    $periode, $dicetak, $kop.
+    $periode, $dicetak, $kop, $tidakDimuat (tamu di luar batas daftar).
 --}}
 <!DOCTYPE html>
 <html lang="id">
@@ -42,6 +42,9 @@
 </table>
 
 <h2>Daftar tamu</h2>
+@if ($tidakDimuat > 0)
+    <p>Daftar ini hanya memuat {{ count($rekap['tamu']) }} tamu pertama; {{ $tidakDimuat }} tamu lainnya tidak dimuat. Angka di atas tetap menghitung semuanya. Daftar lengkap ada di menu Daftar Tamu.</p>
+@endif
 <table class="data">
     <thead>
         <tr>
