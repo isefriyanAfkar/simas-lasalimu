@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\FormulirTamuController;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -29,7 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             return redirect()->route('tamu')
-                ->withInput(array_filter($request->except('_token'), is_string(...)))
+                ->withInput(FormulirTamuController::isianLama($request))
                 ->withErrors(['formulir' => 'Halaman sudah terlalu lama terbuka. Silakan periksa isian lalu kirim sekali lagi.']);
         });
     })->create();

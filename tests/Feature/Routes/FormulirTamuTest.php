@@ -180,6 +180,33 @@ class FormulirTamuTest extends TestCase
         $this->assertNull(session()->getOldInput('_token'));
     }
 
+    public function test_isian_raksasa_tidak_disimpan_di_sesi_saat_validasi_gagal(): void
+    {
+        $this->from('/tamu')->post('/tamu', $this->isian([
+            'nama' => str_repeat('a', 2001),
+            'asal' => str_repeat('b', 2000),
+            'liar' => 'kolom di luar formulir',
+        ]))->assertRedirect('/tamu');
+
+        $this->assertNull(session()->getOldInput('nama'));
+        $this->assertNull(session()->getOldInput('liar'));
+        $this->assertSame(str_repeat('b', 2000), session()->getOldInput('asal'));
+        $this->assertSame('Observasi', session()->getOldInput('keperluan'));
+    }
+
+    public function test_isian_raksasa_dan_kolom_liar_tidak_disimpan_di_sesi_saat_sesi_kedaluwarsa(): void
+    {
+        $permintaan = Request::create('/tamu', 'POST', $this->isian(['_token' => 'basi', 'keperluan' => str_repeat('x', 5000), 'liar' => 'kolom di luar formulir']));
+        $permintaan->setLaravelSession(app('session.store'));
+        $this->app->instance('request', $permintaan);
+
+        app(ExceptionHandler::class)->render($permintaan, new TokenMismatchException('CSRF token mismatch.'));
+
+        $this->assertSame('Rina Wati', session()->getOldInput('nama'));
+        $this->assertNull(session()->getOldInput('keperluan'));
+        $this->assertNull(session()->getOldInput('liar'));
+    }
+
     public function test_galat_simpan_tidak_membocorkan_isi_formulir_ke_laporan(): void
     {
         Exceptions::fake();

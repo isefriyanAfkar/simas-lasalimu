@@ -26,6 +26,12 @@ class FormulirTamuController extends Controller
      */
     public const string KOLOM_JEBAKAN = 'situs_web';
 
+    /**
+     * Dua kali batas kolom terpanjang, supaya isian yang sedikit kelebihan
+     * tetap bisa diperbaiki tamu.
+     */
+    private const int PANJANG_ISIAN_LAMA = 2000;
+
     private const array KOLOM = ['jenis', 'nama', 'asal', 'nama_siswa', 'kelas', 'keperluan', 'nomor_hp', 'saran', 'jumlah_orang', 'nama_anggota'];
 
     public function tampil(Request $request, BukuTamuService $bukuTamu): Response
@@ -74,12 +80,25 @@ class FormulirTamuController extends Controller
     }
 
     /**
-     * Kembali ke formulir dengan isian lama, hanya yang berupa teks, supaya
-     * kiriman rekayasa (mis. array) tidak merusak halaman.
+     * Isian lama yang boleh disimpan di sesi: hanya kolom formulir, hanya
+     * teks, dan paling panjang PANJANG_ISIAN_LAMA huruf, supaya kiriman
+     * rekayasa tidak merusak halaman atau membengkakkan tabel sesi (dan
+     * lewat galatnya, log). Dipakai juga untuk sesi kedaluwarsa
+     * (bootstrap/app.php).
+     *
+     * @return array<string, string>
      */
+    public static function isianLama(Request $request): array
+    {
+        return array_filter(
+            $request->only(self::KOLOM),
+            fn (mixed $nilai): bool => is_string($nilai) && mb_strlen($nilai) <= self::PANJANG_ISIAN_LAMA,
+        );
+    }
+
     private function kembali(Request $request): RedirectResponse
     {
-        return redirect()->route('tamu')->withInput(array_filter($request->only(self::KOLOM), is_string(...)));
+        return redirect()->route('tamu')->withInput(self::isianLama($request));
     }
 
     /**
