@@ -167,14 +167,16 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   dengan pindaian), serta Perpustakaan (buku, e-book berupa tautan,
   pinjam perorangan dan massal, kembali, belum kembali, cek
   tanggungan, kunjungan, denda, dan rekap bulanan, dengan Petugas Perpustakaan dari
-  pengaturan di panel /guru).
+  pengaturan di panel /guru), dan Buku Tamu (formulir publik /tamu,
+  daftar tamu untuk operator dan kepala sekolah, rekap bulanan, dan poster
+  QR).
   Jangan membuat tabel atau kode
   untuk presensi kegiatan, notifikasi (termasuk pengiriman
   ke orang tua atau WA Gateway; E-POIN hanya menyediakan titik sambung),
   halaman jurnal publik, disposisi surat, templat surat keterangan, surat
   tugas, templat surat yang bisa diubah sekolah, klasifikasi arsip lengkap,
   atau ekspor register.
-- Struktur: app/Domains/{Foundation,Academic,People,Attendance,Kesiswaan,Persuratan,Perpustakaan}/{Models,Services,Enums}.
+- Struktur: app/Domains/{Foundation,Academic,People,Attendance,Kesiswaan,Persuratan,Perpustakaan,BukuTamu}/{Models,Services,Enums}.
   Kelas pengaturan (spatie/laravel-settings) di app/Domains/Foundation/Settings;
   settings migration di database/settings.
   Tampilan Filament di app/Filament. Policy di app/Domains/{Domain}/Policies.
