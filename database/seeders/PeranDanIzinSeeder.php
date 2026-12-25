@@ -103,6 +103,20 @@ class PeranDanIzinSeeder extends Seeder
     ];
 
     /**
+     * Buku Tamu di panel /admin: melihat daftar dan rekap (ViewAny),
+     * mengubah golongan, menandai sampah, dan mencetak poster (Update), serta
+     * membuka atau menutup formulir. Hanya operator (dan super admin lewat
+     * Gate::before). Kepala sekolah membaca di /guru dari data, bukan izin.
+     *
+     * @var list<string>
+     */
+    public const array BUKU_TAMU_PERMISSIONS = [
+        'ViewAny:BukuTamu',
+        'Update:BukuTamu',
+        'Update:PengaturanBukuTamu',
+    ];
+
+    /**
      * @var list<string>
      */
     public const array ROMBEL_PERMISSIONS = [
@@ -390,6 +404,7 @@ class PeranDanIzinSeeder extends Seeder
         ...self::KODE_SURAT_PERMISSIONS,
         ...self::PENGATURAN_PERPUSTAKAAN_PERMISSIONS,
         ...self::REKAP_PERPUSTAKAAN_PERMISSIONS,
+        ...self::BUKU_TAMU_PERMISSIONS,
     ];
 
     public function run(): void
@@ -400,7 +415,7 @@ class PeranDanIzinSeeder extends Seeder
             Role::findOrCreate($peran->value, 'web');
         }
 
-        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::POLA_JAM_PERMISSIONS, ...self::PERIODE_KHUSUS_PERMISSIONS, ...self::ROSTER_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS, ...self::PETUGAS_PRESENSI_PERMISSIONS, 'BukaKunci:PertemuanKelas', ...self::ATURAN_POIN_PERMISSIONS, ...self::PRESTASI_PERMISSIONS, ...self::KODE_SURAT_PERMISSIONS, ...self::PENGATURAN_PERPUSTAKAAN_PERMISSIONS, ...self::REKAP_PERPUSTAKAAN_PERMISSIONS] as $permission) {
+        foreach ([...self::USER_PERMISSIONS, ...self::TAHUN_AJARAN_PERMISSIONS, ...self::MATA_PELAJARAN_PERMISSIONS, ...self::ROMBEL_PERMISSIONS, ...self::PENUGASAN_MENGAJAR_PERMISSIONS, ...self::KELOMPOK_MAPEL_PILIHAN_PERMISSIONS, ...self::POLA_JAM_PERMISSIONS, ...self::PERIODE_KHUSUS_PERMISSIONS, ...self::ROSTER_PERMISSIONS, ...self::STATUS_KEPEGAWAIAN_PERMISSIONS, ...self::PTK_PERMISSIONS, ...self::SISWA_PERMISSIONS, ...self::WALI_MURID_PERMISSIONS, ...self::WAKTU_PRESENSI_PERMISSIONS, ...self::HARI_LIBUR_PERMISSIONS, ...self::PENGECUALIAN_WAKTU_PRESENSI_PERMISSIONS, ...self::PETUGAS_PRESENSI_PERMISSIONS, 'BukaKunci:PertemuanKelas', ...self::ATURAN_POIN_PERMISSIONS, ...self::PRESTASI_PERMISSIONS, ...self::KODE_SURAT_PERMISSIONS, ...self::PENGATURAN_PERPUSTAKAAN_PERMISSIONS, ...self::REKAP_PERPUSTAKAAN_PERMISSIONS, ...self::BUKU_TAMU_PERMISSIONS] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }
 

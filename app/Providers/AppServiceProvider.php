@@ -14,6 +14,8 @@ use App\Domains\Attendance\Services\PelepasanKartuPresensi;
 use App\Domains\Attendance\Services\PengenalPeminjamDariKartu;
 use App\Domains\Attendance\Services\PoinOtomatisAktif;
 use App\Domains\Attendance\Services\SkorsingPresensi;
+use App\Domains\BukuTamu\Models\Tamu;
+use App\Domains\BukuTamu\Policies\TamuPolicy;
 use App\Domains\Foundation\Models\DokumenResmi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Policies\ActivityPolicy;
@@ -98,6 +100,7 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::policy(Activity::class, ActivityPolicy::class);
         Gate::policy(DokumenResmi::class, DokumenResmiPolicy::class);
+        Gate::policy(Tamu::class, TamuPolicy::class);
         $this->daftarkanGateRekapPresensiKelas();
         GalatKonkurensi::daftarkan();
         GalatTanpaField::daftarkan();
