@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 use App\Domains\Foundation\Models\User;
+use App\Filament\Guru\Pages\BukuTamu\DaftarTamu as GuruDaftarTamu;
+use App\Filament\Guru\Pages\BukuTamu\RekapTamu as GuruRekapTamu;
 use App\Filament\Guru\Pages\CatatPelanggaran;
 use App\Filament\Guru\Pages\HariIni;
 use App\Filament\Guru\Pages\IsiJurnal;
@@ -10,7 +12,9 @@ use App\Filament\Guru\Pages\ProfilPoinSiswa;
 use App\Filament\Guru\Pages\RekapKelas;
 use App\Filament\Guru\Pages\TindakLanjut;
 use App\Filament\Pages\CatatanPrestasi;
+use App\Filament\Pages\DaftarTamu;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\KelolaBukuTamu;
 use App\Filament\Pages\KelolaHariWajibPtk;
 use App\Filament\Pages\KelolaJadwalJamPelajaran;
 use App\Filament\Pages\KelolaPengaturanPerpustakaan;
@@ -21,6 +25,7 @@ use App\Filament\Pages\KiosPresensi;
 use App\Filament\Pages\LaporanPresensiHarian;
 use App\Filament\Pages\LihatJadwal;
 use App\Filament\Pages\LihatKesehatanServer;
+use App\Filament\Pages\LihatRekapBukuTamu;
 use App\Filament\Pages\LihatRekapPerpustakaan;
 use App\Filament\Pages\RekapBebanMengajar;
 use App\Filament\Pages\RekapPresensi;
@@ -284,6 +289,9 @@ return [
             KelolaPengaturanPresensi::class,
             KelolaPengaturanPerpustakaan::class,
             LihatRekapPerpustakaan::class,
+            DaftarTamu::class,
+            LihatRekapBukuTamu::class,
+            KelolaBukuTamu::class,
             KelolaHariWajibPtk::class,
             KelolaJadwalJamPelajaran::class,
             KelolaRosterPelajaran::class,
@@ -295,6 +303,8 @@ return [
             LihatKesehatanServer::class,
             CatatanPrestasi::class,
             // Panel guru: aksesnya dari data (User::canAccessPanel, Policy), bukan izin Shield.
+            GuruDaftarTamu::class,
+            GuruRekapTamu::class,
             HariIni::class,
             IsiJurnal::class,
             MengajarDiLuarJadwal::class,
