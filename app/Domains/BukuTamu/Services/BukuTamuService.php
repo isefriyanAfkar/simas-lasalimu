@@ -109,7 +109,7 @@ class BukuTamuService
             $terkunci->update(['golongan' => $baru]);
 
             activity(self::LOG_NAME)->causedBy($pelaku)->performedOn($terkunci)->event('golongan_tamu_diubah')
-                ->withProperties(['old' => ['golongan' => $lama->value], 'attributes' => ['golongan' => $baru->value]])
+                ->withChanges(['old' => ['golongan' => $lama->value], 'attributes' => ['golongan' => $baru->value]])
                 ->log('Golongan tamu diubah');
         });
     }

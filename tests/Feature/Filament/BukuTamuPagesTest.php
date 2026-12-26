@@ -18,10 +18,12 @@ use App\Filament\Guru\Pages\BukuTamu\RekapTamu as GuruRekapTamu;
 use App\Filament\Pages\DaftarTamu;
 use App\Filament\Pages\KelolaBukuTamu;
 use App\Filament\Pages\LihatRekapBukuTamu;
+use App\Filament\Resources\ActivityLogs\Pages\ListActivityLogs;
 use Database\Seeders\PeranDanIzinSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Livewire\Livewire;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 /**
@@ -167,7 +169,8 @@ class BukuTamuPagesTest extends TestCase
             ->assertSee(self::HTML)
             ->assertSee(self::SQL)
             ->mountTableAction('view', Tamu::query()->firstOrFail())
-            ->assertDontSeeHtml('<img src=x');
+            ->assertMountedActionModalSee('<img src=x onerror=alert(1)>')
+            ->assertMountedActionModalDontSeeHtml('<img src=x');
 
         $html = app(CetakBukuTamu::class)->htmlRekap($operator, 2026, 12);
         $this->assertStringNotContainsString(self::HTML, $html);
@@ -215,6 +218,81 @@ class BukuTamuPagesTest extends TestCase
             ->filterTable('golongan', GolonganTamu::Khusus->value)
             ->assertCanSeeTableRecords([$khusus])
             ->assertCanNotSeeTableRecords([$lama, $baru]);
+    }
+
+    public function test_dialog_aksi_menyebut_nama_tanggal_dan_jam_sebagai_teks(): void
+    {
+        $tamu = Tamu::factory()->pada('2026-12-19', '14:05')->create(['nama' => '<b>Budi</b>']);
+        $sampah = Tamu::factory()->pada('2026-12-18', '07:30')->sampah()->create(['nama' => '<i>Sari</i>']);
+        Filament::setCurrentPanel('admin');
+        $this->actingAs(User::factory()->operator()->create());
+
+        foreach ([['tandaiSampah', $tamu], ['ubahGolongan', $tamu], ['batalSampah', $sampah]] as [$aksi, $baris]) {
+            $keterangan = $baris->is($tamu)
+                ? 'Tamu: <b>Budi</b>, 19/12/2026 pukul 14:05 WITA.'
+                : 'Tamu: <i>Sari</i>, 18/12/2026 pukul 07:30 WITA.';
+
+            Livewire::test(DaftarTamu::class)
+                ->mountTableAction($aksi, $baris)
+                ->assertMountedActionModalSee($keterangan)
+                ->assertMountedActionModalDontSeeHtml("Tamu: {$baris->nama}");
+        }
+
+        $this->assertTrue($sampah->refresh()->adalahSampah());
+    }
+
+    public function test_saringan_tanggal_tampil_di_filter_aktif_dan_pesan_kosongnya_menyebut_saringan(): void
+    {
+        Tamu::factory()->pada('2026-12-01')->create();
+
+        foreach ([['admin', DaftarTamu::class, User::factory()->operator()->create()], ['guru', GuruDaftarTamu::class, $this->kepala->user]] as [$panel, $kelas, $akun]) {
+            Filament::setCurrentPanel($panel);
+            $this->actingAs($akun);
+
+            $layar = Livewire::test($kelas)
+                ->filterTable('tanggal', ['dari' => '2026-12-05', 'sampai' => '2026-12-15'])
+                ->assertSee('Dari tanggal 05/12/2026')
+                ->assertSee('Sampai tanggal 15/12/2026')
+                ->assertSee('Tidak ada tamu yang cocok dengan saringan')
+                ->assertDontSee('Belum ada tamu');
+
+            $this->assertSame(2, $layar->instance()->getTable()->getActiveFiltersCount(), $panel);
+        }
+    }
+
+    public function test_tanpa_satu_pun_tamu_pesannya_belum_ada_tamu(): void
+    {
+        Filament::setCurrentPanel('admin');
+        $this->actingAs(User::factory()->operator()->create());
+
+        Livewire::test(DaftarTamu::class)
+            ->assertSee('Belum ada tamu')
+            ->filterTable('golongan', GolonganTamu::Khusus->value)
+            ->assertSee('Belum ada tamu');
+    }
+
+    public function test_log_ubah_golongan_menampilkan_golongan_lama_dan_baru_dengan_nomor_tamu(): void
+    {
+        $tamu = Tamu::factory()->create(['nama' => 'Nama Rahasia', 'nomor_hp' => '081234567890', 'keperluan' => 'Keperluan Rahasia']);
+        Filament::setCurrentPanel('admin');
+        $this->actingAs(User::factory()->operator()->create());
+
+        Livewire::test(DaftarTamu::class)
+            ->mountTableAction('view', $tamu)
+            ->assertMountedActionModalSee('Nomor tamu')
+            ->assertMountedActionModalSee("Tamu #{$tamu->getKey()}");
+
+        Livewire::test(DaftarTamu::class)->callTableAction('ubahGolongan', $tamu, ['golongan' => 'khusus']);
+
+        $this->actingAs(User::factory()->superAdmin()->create());
+        Livewire::test(ListActivityLogs::class)
+            ->assertSee('golongan: umum → khusus')
+            ->assertSee("Tamu #{$tamu->getKey()}")
+            ->assertDontSee('Nama Rahasia')
+            ->assertDontSee('081234567890')
+            ->assertDontSee('Keperluan Rahasia');
+
+        $this->assertStringNotContainsString('Rahasia', (string) json_encode(Activity::query()->get()->toArray()));
     }
 
     public function test_operator_mengubah_golongan_dan_menandai_sampah_dari_layar(): void
