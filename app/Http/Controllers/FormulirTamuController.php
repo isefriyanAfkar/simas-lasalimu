@@ -10,6 +10,8 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\ViewErrorBag;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
@@ -17,7 +19,12 @@ use RuntimeException;
  * Formulir publik buku tamu (/tamu), tanpa login, dirancang untuk HP. Tidak
  * menampilkan data tamu lain di halaman mana pun. Isi formulir tidak pernah
  * ditulis ke log. Penyimpanan dan aturannya di BukuTamuService; di sini hanya
- * batas kiriman, kolom jebakan bot, dan pengalihan.
+ * batas kiriman, kolom jebakan bot, dan jawabannya.
+ *
+ * Kiriman yang ditolak (validasi, token kedaluwarsa, batas kiriman, galat
+ * simpan) dijawab langsung dengan formulir berisi pesan dan isian tamu, bukan
+ * pengalihan dengan data flash: permintaan lain di sesi yang sama (misalnya
+ * tab admin) bisa memakai habis data flash sebelum halaman formulir dimuat.
  */
 class FormulirTamuController extends Controller
 {
@@ -40,20 +47,13 @@ class FormulirTamuController extends Controller
             return $this->halaman('tamu.ditutup', ['pesan' => BukuTamuService::PESAN_DITUTUP]);
         }
 
-        $pilihan = $request->session()->getOldInput('jenis', $request->query('sebagai'));
-
-        return $this->halaman('tamu.formulir', [
-            'jenisTerpilih' => is_string($pilihan) ? JenisTamu::tryFrom($pilihan) : null,
-            'daftarJenis' => JenisTamu::cases(),
-        ]);
+        return $this->formulir(['jenis' => $request->query('sebagai')]);
     }
 
     public function kirim(Request $request, BukuTamuService $bukuTamu, PembatasKirimanTamu $pembatas): Response|RedirectResponse
     {
         if (! $pembatas->boleh((string) $request->ip())) {
-            return $this->halaman('tamu.ditutup', [
-                'pesan' => 'Terlalu banyak kiriman dari jaringan ini. Tunggu sekitar 10 menit lalu coba lagi, atau hubungi petugas.',
-            ], 429);
+            return $this->tolak($request, ['formulir' => ['Terlalu banyak kiriman dari jaringan ini. Isian Anda belum tersimpan. Tunggu sekitar 10 menit lalu tekan Kirim lagi, atau hubungi petugas.']], 429);
         }
 
         if (filled($request->input(self::KOLOM_JEBAKAN))) {
@@ -63,12 +63,12 @@ class FormulirTamuController extends Controller
         try {
             $bukuTamu->catat($request->only(self::KOLOM));
         } catch (ValidationException $exception) {
-            return $this->kembali($request)->withErrors($exception->errors());
+            return $this->tolak($request, $exception->errors(), 422);
         } catch (QueryException $exception) {
             // Pesan QueryException memuat isian tamu, jadi hanya kode galatnya yang dilaporkan.
             report(new RuntimeException('Buku tamu: gagal menyimpan kiriman (SQLSTATE '.$exception->getCode().').'));
 
-            return $this->kembali($request)->withErrors(['formulir' => 'Maaf, isian belum tersimpan. Silakan coba kirim sekali lagi.']);
+            return $this->tolak($request, ['formulir' => ['Maaf, isian belum tersimpan. Silakan coba kirim sekali lagi.']], 503);
         }
 
         return redirect()->route('tamu.terima-kasih');
@@ -80,25 +80,50 @@ class FormulirTamuController extends Controller
     }
 
     /**
-     * Isian lama yang boleh disimpan di sesi: hanya kolom formulir, hanya
-     * teks, dan paling panjang PANJANG_ISIAN_LAMA huruf, supaya kiriman
-     * rekayasa tidak merusak halaman atau membengkakkan tabel sesi (dan
-     * lewat galatnya, log). Dipakai juga untuk sesi kedaluwarsa
-     * (bootstrap/app.php).
-     *
-     * @return array<string, string>
+     * Token sesi kedaluwarsa atau tidak cocok (419), dipanggil dari
+     * bootstrap/app.php. Formulir yang dikirim balik memakai token sesi yang
+     * sekarang, sehingga kirim ulang berhasil.
      */
-    public static function isianLama(Request $request): array
+    public function tolakTokenKedaluwarsa(Request $request): Response
     {
-        return array_filter(
+        return $this->tolak($request, ['formulir' => ['Halaman sudah terlalu lama terbuka. Isian Anda belum tersimpan. Silakan periksa lalu tekan Kirim sekali lagi.']], 419);
+    }
+
+    /**
+     * Isian yang ditampilkan kembali hanya kolom formulir, hanya teks, dan
+     * paling panjang PANJANG_ISIAN_LAMA huruf, supaya kiriman rekayasa tidak
+     * membengkakkan halaman.
+     *
+     * @param  array<string, array<int, string>>  $galat
+     */
+    private function tolak(Request $request, array $galat, int $status): Response
+    {
+        if (! app(BukuTamuService::class)->formulirDibuka()) {
+            return $this->halaman('tamu.ditutup', ['pesan' => BukuTamuService::PESAN_DITUTUP], 403);
+        }
+
+        $isian = array_filter(
             $request->only(self::KOLOM),
             fn (mixed $nilai): bool => is_string($nilai) && mb_strlen($nilai) <= self::PANJANG_ISIAN_LAMA,
         );
+
+        return $this->formulir($isian, $galat, $status);
     }
 
-    private function kembali(Request $request): RedirectResponse
+    /**
+     * @param  array<string, mixed>  $isian
+     * @param  array<string, array<int, string>>  $galat
+     */
+    private function formulir(array $isian = [], array $galat = [], int $status = 200): Response
     {
-        return redirect()->route('tamu')->withInput(self::isianLama($request));
+        $jenis = $isian['jenis'] ?? null;
+
+        return $this->halaman('tamu.formulir', [
+            'isian' => $isian,
+            'errors' => (new ViewErrorBag)->put('default', new MessageBag($galat)),
+            'jenisTerpilih' => is_string($jenis) ? JenisTamu::tryFrom($jenis) : null,
+            'daftarJenis' => JenisTamu::cases(),
+        ], $status);
     }
 
     /**

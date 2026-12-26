@@ -7,14 +7,16 @@ use App\Domains\BukuTamu\Services\BukuTamuService;
 use App\Domains\BukuTamu\Services\PembatasKirimanTamu;
 use App\Domains\Foundation\Settings\PengaturanBukuTamu;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
-use Illuminate\Contracts\Debug\ExceptionHandler;
+use DOMDocument;
+use DOMXPath;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
-use Illuminate\Http\Request;
-use Illuminate\Session\TokenMismatchException;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
 use RuntimeException;
 use Tests\TestCase;
@@ -77,10 +79,10 @@ class FormulirTamuTest extends TestCase
         $this->get('/tamu/terima-kasih')->assertOk()->assertSee('Terima kasih')->assertDontSee('Rina Wati')->assertDontSee('081234567890');
     }
 
-    public function test_pilihan_tak_dikenal_kembali_dengan_pesan_bukan_galat_server(): void
+    public function test_pilihan_tak_dikenal_ditolak_dengan_pesan_bukan_galat_server(): void
     {
-        $this->followingRedirects()->from('/tamu')->post('/tamu', $this->isian(['jenis' => 'pejabat']))
-            ->assertOk()
+        $this->post('/tamu', $this->isian(['jenis' => 'pejabat']))
+            ->assertStatus(422)
             ->assertSee('Pilihan &quot;Saya datang sebagai&quot; tidak dikenal.', false)
             ->assertSee('value="Rina Wati"', false);
 
@@ -89,19 +91,97 @@ class FormulirTamuTest extends TestCase
 
     public function test_kiriman_berisi_array_tidak_merusak_halaman(): void
     {
-        $this->from('/tamu')->post('/tamu', $this->isian(['nama' => ['a', 'b'], 'keperluan' => ['x']]))->assertRedirect('/tamu');
+        $this->post('/tamu', $this->isian(['nama' => ['a', 'b'], 'keperluan' => ['x']]))
+            ->assertStatus(422)
+            ->assertSee('name="nama"', false);
 
-        $this->get('/tamu')->assertOk();
         $this->assertSame(0, Tamu::query()->count());
     }
 
-    public function test_isian_lama_html_tampil_sebagai_teks_di_formulir(): void
+    public function test_isian_html_yang_ditolak_tampil_sebagai_teks_di_formulir(): void
     {
-        $this->from('/tamu')->post('/tamu', $this->isian(['nama' => '<script>alert(1)</script>', 'keperluan' => '']));
-
-        $this->get('/tamu')->assertOk()
+        $this->post('/tamu', $this->isian(['nama' => '<script>alert(1)</script>', 'saran' => '</textarea><b>x</b>', 'keperluan' => '']))
+            ->assertStatus(422)
             ->assertDontSee('<script>alert(1)</script>', false)
+            ->assertDontSee('</textarea><b>', false)
             ->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false);
+    }
+
+    public function test_token_tidak_cocok_menampilkan_pesan_dan_isian_lalu_kirim_ulang_tersimpan_sekali(): void
+    {
+        $this->nyalakanPemeriksaanToken();
+        $this->get('/tamu');
+
+        $ditolak = $this->post('/tamu', $this->isian(['_token' => 'basi', 'saran' => 'Parkirnya sempit']));
+        $halaman = $this->yangDilihatTamu($ditolak);
+
+        $halaman->assertSee('Halaman sudah terlalu lama terbuka');
+        $this->assertSame(419, $ditolak->getStatusCode());
+        $isianTampil = $this->isianDiFormulir((string) $halaman->getContent());
+        $this->assertSame(['instansi', 'Rina Wati', 'Universitas Halu Oleo', 'Observasi', '081234567890', 'Parkirnya sempit'], [
+            $isianTampil['jenis'], $isianTampil['nama'], $isianTampil['asal'], $isianTampil['keperluan'], $isianTampil['nomor_hp'], $isianTampil['saran'],
+        ]);
+        $this->assertSame(0, Tamu::query()->count());
+
+        $this->post('/tamu', $isianTampil)->assertRedirect('/tamu/terima-kasih');
+        $this->assertSame(1, Tamu::query()->count());
+    }
+
+    public function test_validasi_gagal_tetap_berpesan_walau_tab_lain_meminta_halaman_lebih_dulu(): void
+    {
+        $this->nyalakanPemeriksaanToken();
+        $token = $this->isianDiFormulir((string) $this->get('/tamu')->getContent())['_token'];
+
+        $ditolak = $this->post('/tamu', $this->isian(['_token' => $token, 'keperluan' => '']));
+        $halaman = $this->yangDilihatTamu($ditolak);
+
+        $halaman->assertSee('Keperluan wajib diisi.');
+        $this->assertSame(422, $ditolak->getStatusCode());
+        $isianTampil = $this->isianDiFormulir((string) $halaman->getContent());
+        $this->assertSame('Rina Wati', $isianTampil['nama']);
+
+        $this->post('/tamu', array_merge($isianTampil, ['keperluan' => 'Observasi']))->assertRedirect('/tamu/terima-kasih');
+        $this->assertSame(1, Tamu::query()->count());
+    }
+
+    public function test_batas_tercapai_menampilkan_pesan_dan_isian_lalu_bisa_dikirim_ulang(): void
+    {
+        for ($i = 0; $i < PembatasKirimanTamu::BATAS; $i++) {
+            $this->post('/tamu', $this->isian(['nama' => "Tamu {$i}"]));
+        }
+
+        $ditolak = $this->post('/tamu', $this->isian(['nama' => 'Kelebihan']));
+        $halaman = $this->yangDilihatTamu($ditolak);
+
+        $halaman->assertSee('Terlalu banyak kiriman');
+        $this->assertSame(429, $ditolak->getStatusCode());
+        $isianTampil = $this->isianDiFormulir((string) $halaman->getContent());
+        $this->assertSame('Kelebihan', $isianTampil['nama']);
+
+        $this->travel(PembatasKirimanTamu::JENDELA_DETIK + 1)->seconds();
+        $this->post('/tamu', $isianTampil)->assertRedirect('/tamu/terima-kasih');
+        $this->assertSame(1, Tamu::query()->where('nama', 'Kelebihan')->count());
+        RateLimiter::clear('buku-tamu:127.0.0.1');
+    }
+
+    public function test_halaman_terima_kasih_tidak_bergantung_pada_sesi(): void
+    {
+        $this->post('/tamu', $this->isian())->assertRedirect('/tamu/terima-kasih');
+        $this->get('/');
+        $this->flushSession();
+
+        $this->get('/tamu/terima-kasih')->assertOk()->assertSee('Kunjungan Anda sudah tercatat');
+    }
+
+    public function test_sesi_kedaluwarsa_di_halaman_lain_tidak_berubah(): void
+    {
+        $this->nyalakanPemeriksaanToken();
+        Route::post('/uji-halaman-lain', fn () => 'ok')->middleware('web');
+
+        $this->post('/uji-halaman-lain', ['_token' => 'basi'])
+            ->assertStatus(419)
+            ->assertDontSee('Halaman sudah terlalu lama terbuka')
+            ->assertDontSee('Saya datang sebagai');
     }
 
     public function test_kolom_jebakan_terisi_tampak_berhasil_tetapi_tidak_disimpan(): void
@@ -161,65 +241,90 @@ class FormulirTamuTest extends TestCase
 
         $this->get('/tamu')->assertOk()->assertSee('ditutup sementara')->assertDontSee('name="nama"', false);
 
-        $this->from('/tamu')->post('/tamu', $this->isian())->assertRedirect('/tamu');
+        $this->post('/tamu', $this->isian())->assertStatus(403)->assertSee('ditutup sementara');
         $this->assertSame(0, Tamu::query()->count());
     }
 
-    public function test_sesi_kedaluwarsa_kembali_ke_formulir_dengan_pesan_jelas(): void
+    public function test_isian_raksasa_dan_kolom_liar_tidak_ditampilkan_ulang_dan_tidak_masuk_sesi(): void
     {
-        $permintaan = Request::create('/tamu', 'POST', $this->isian(['_token' => 'basi']));
-        $permintaan->setLaravelSession(app('session.store'));
-        $this->app->instance('request', $permintaan);
-
-        $respons = app(ExceptionHandler::class)->render($permintaan, new TokenMismatchException('CSRF token mismatch.'));
-
-        $this->assertSame(302, $respons->getStatusCode());
-        $this->assertSame(route('tamu'), $respons->headers->get('Location'));
-        $this->assertStringContainsString('terlalu lama', (string) json_encode(session()->get('errors')?->getBag('default')->all()));
-        $this->assertSame('Rina Wati', session()->getOldInput('nama'));
-        $this->assertNull(session()->getOldInput('_token'));
-    }
-
-    public function test_isian_raksasa_tidak_disimpan_di_sesi_saat_validasi_gagal(): void
-    {
-        $this->from('/tamu')->post('/tamu', $this->isian([
+        $halaman = (string) $this->post('/tamu', $this->isian([
             'nama' => str_repeat('a', 2001),
             'asal' => str_repeat('b', 2000),
             'liar' => 'kolom di luar formulir',
-        ]))->assertRedirect('/tamu');
+        ]))->assertStatus(422)->getContent();
 
-        $this->assertNull(session()->getOldInput('nama'));
-        $this->assertNull(session()->getOldInput('liar'));
-        $this->assertSame(str_repeat('b', 2000), session()->getOldInput('asal'));
-        $this->assertSame('Observasi', session()->getOldInput('keperluan'));
-    }
-
-    public function test_isian_raksasa_dan_kolom_liar_tidak_disimpan_di_sesi_saat_sesi_kedaluwarsa(): void
-    {
-        $permintaan = Request::create('/tamu', 'POST', $this->isian(['_token' => 'basi', 'keperluan' => str_repeat('x', 5000), 'liar' => 'kolom di luar formulir']));
-        $permintaan->setLaravelSession(app('session.store'));
-        $this->app->instance('request', $permintaan);
-
-        app(ExceptionHandler::class)->render($permintaan, new TokenMismatchException('CSRF token mismatch.'));
-
-        $this->assertSame('Rina Wati', session()->getOldInput('nama'));
-        $this->assertNull(session()->getOldInput('keperluan'));
-        $this->assertNull(session()->getOldInput('liar'));
+        $this->assertStringNotContainsString(str_repeat('a', 2001), $halaman);
+        $this->assertStringNotContainsString('kolom di luar formulir', $halaman);
+        $this->assertStringContainsString(str_repeat('b', 2000), $halaman);
+        $this->assertNull(session()->getOldInput('asal'));
     }
 
     public function test_galat_simpan_tidak_membocorkan_isi_formulir_ke_laporan(): void
     {
         Exceptions::fake();
         $this->mock(BukuTamuService::class, function (MockInterface $tiruan): void {
+            $tiruan->shouldReceive('formulirDibuka')->andReturn(true);
             $tiruan->shouldReceive('catat')->andThrow(new QueryException('mysql', 'insert into buku_tamu values (?)', ['Rina Wati'], new RuntimeException('081234567890')));
         });
 
-        $this->from('/tamu')->post('/tamu', $this->isian())->assertRedirect('/tamu')->assertSessionHasErrors('formulir');
+        $this->post('/tamu', $this->isian())->assertStatus(503)->assertSee('isian belum tersimpan')->assertSee('value="Rina Wati"', false);
 
         Exceptions::assertReported(
             fn (RuntimeException $laporan): bool => ! str_contains($laporan->getMessage(), 'Rina') && ! str_contains($laporan->getMessage(), '0812'),
         );
         Exceptions::assertNotReported(QueryException::class);
+    }
+
+    /**
+     * Laravel melewati pemeriksaan token saat lingkungan "testing"; lingkungan
+     * diganti supaya kiriman diperiksa seperti di server.
+     */
+    private function nyalakanPemeriksaanToken(): void
+    {
+        $this->app['env'] = 'local';
+    }
+
+    /**
+     * Halaman yang akhirnya dilihat tamu. Bila jawaban kiriman berupa
+     * pengalihan, permintaan lain (tab admin) menyela lebih dulu.
+     *
+     * @param  TestResponse<Response>  $jawaban
+     * @return TestResponse<Response>
+     */
+    private function yangDilihatTamu(TestResponse $jawaban): TestResponse
+    {
+        if (! $jawaban->isRedirect()) {
+            return $jawaban;
+        }
+
+        $this->get('/');
+
+        return $this->get((string) $jawaban->headers->get('Location'));
+    }
+
+    /**
+     * Isian yang akan dikirim browser dari formulir di halaman itu.
+     *
+     * @return array<string, string>
+     */
+    private function isianDiFormulir(string $html): array
+    {
+        $dokumen = new DOMDocument;
+        @$dokumen->loadHTML('<?xml encoding="UTF-8">'.$html);
+        $cari = new DOMXPath($dokumen);
+        $isian = [];
+
+        foreach ($cari->query('//form//input') as $masukan) {
+            if ($masukan->getAttribute('type') !== 'radio' || $masukan->hasAttribute('checked')) {
+                $isian[$masukan->getAttribute('name')] = $masukan->getAttribute('value');
+            }
+        }
+
+        foreach ($cari->query('//form//textarea') as $area) {
+            $isian[$area->getAttribute('name')] = $area->textContent;
+        }
+
+        return $isian;
     }
 
     /**

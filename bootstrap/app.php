@@ -22,15 +22,13 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
 
-        // Formulir publik buku tamu: sesi kedaluwarsa (419) kembali ke formulir dengan
-        // pesan yang jelas dan isian teks dipertahankan, bukan halaman 419 mentah.
+        // Formulir publik buku tamu saja: sesi kedaluwarsa (419) dijawab langsung dengan
+        // formulir berisi pesan yang jelas dan isian tamu, bukan halaman 419 mentah.
         $exceptions->render(function (HttpException $exception, Request $request) {
             if ($exception->getStatusCode() !== 419 || ! $request->is('tamu')) {
                 return null;
             }
 
-            return redirect()->route('tamu')
-                ->withInput(FormulirTamuController::isianLama($request))
-                ->withErrors(['formulir' => 'Halaman sudah terlalu lama terbuka. Silakan periksa isian lalu kirim sekali lagi.']);
+            return app(FormulirTamuController::class)->tolakTokenKedaluwarsa($request);
         });
     })->create();
