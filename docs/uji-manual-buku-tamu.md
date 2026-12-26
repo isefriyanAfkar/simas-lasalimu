@@ -54,15 +54,22 @@ berbeda, langkah itu **tidak dicentang**; catat teks yang tampil apa adanya.
 
 ### B. Operator
 
-- [ ] 7. Buka Buku Tamu > Daftar Tamu. **Hasil:** isian langkah 4 tampil apa
-  adanya sebagai teks (tag `<b>` terbaca, tidak menebalkan huruf); golongan
-  Dinas "Khusus", lainnya "Umum". "Lihat" memuat nomor HP dan saran.
+- [ ] 7. Buka Buku Tamu > Daftar Tamu di laptop, jendela selebar 1280 px.
+  **Hasil:** tabel tidak perlu digeser ke samping; tiap baris punya satu
+  tombol menu (tiga titik). Isian langkah 4 tampil apa adanya sebagai teks
+  (tag `<b>` terbaca, tidak menebalkan huruf); golongan Dinas "Khusus",
+  lainnya "Umum". Menu > "Lihat" memuat "Nomor tamu" (`Tamu #…`), nomor HP,
+  dan saran.
 - [ ] 8. Saring menurut tanggal hari ini dan golongan Khusus. **Hasil:** hanya
-  baris Khusus hari ini.
-- [ ] 9. "Ubah golongan" satu baris, lalu "Tandai sampah" satu baris lain.
-  **Hasil:** golongan berubah; baris kedua bertanda "Sampah" dengan aksi
-  "Batalkan tanda sampah". Log aktivitas (super admin) mencatat keduanya
-  tanpa isi formulir.
+  baris Khusus hari ini; "Filter aktif" menyebut kedua tanggal dan golongan,
+  dan angka di ikon saringan ikut menghitungnya. Ganti tanggalnya ke bulan
+  depan: pesannya "Tidak ada tamu yang cocok dengan saringan".
+- [ ] 9. Menu > "Ubah golongan" satu baris, lalu "Tandai sampah" satu baris
+  lain, lalu "Batalkan tanda sampah" baris itu. **Hasil:** ketiga dialog
+  menyebut nama tamu, tanggal, dan jam (WITA); golongan dan tanda berubah.
+  Log Aktivitas (super admin) menampilkan `golongan: umum → khusus` (atau
+  sebaliknya) pada objek `Tamu #…` yang sama dengan "Nomor tamu", tanpa nama,
+  nomor HP, atau isi formulir.
 - [ ] 10. Buka Rekap Buku Tamu, unduh PDF. **Hasil:** jumlah kunjungan dan
   orang per golongan cocok dengan Daftar Tamu tanpa baris sampah; PDF memuat
   daftar tamu tanpa nomor HP dan saran (paling banyak 300 tamu, dengan
@@ -79,5 +86,13 @@ berbeda, langkah itu **tidak dicentang**; catat teks yang tampil apa adanya.
 - [ ] 13. Masuk sebagai **guru biasa**, buka `/guru/daftar-tamu` dan
   `/guru/rekap-buku-tamu`. **Hasil:** 403; menunya tidak ada.
 - [ ] 14. Biarkan formulir terbuka di HP lebih dari 2 jam, lalu kirim.
-  **Hasil:** isian tersimpan, atau kembali ke formulir dengan pesan bahasa
-  Indonesia. Tidak pernah halaman "419".
+  **Hasil:** isian tersimpan, atau formulir tampil lagi dengan pesan bahasa
+  Indonesia dan isian yang tadi diketik; tekan "Kirim" sekali lagi, lalu
+  halaman terima kasih. Tidak pernah halaman "419" atau formulir kosong tanpa
+  pesan.
+- [ ] 15. Di laptop, lewat alamat `http://IP-LAPTOP:8001`: buka `/tamu` di satu
+  tab dan isi lengkap **tanpa** mengirim. Di tab lain (browser yang sama),
+  masuk sebagai operator dan biarkan dasbor `/admin` terbuka. Kembali ke tab
+  tamu, tekan "Kirim". **Hasil:** pesan "Halaman sudah terlalu lama
+  terbuka…" dengan seluruh isian masih ada, dan belum ada baris baru di
+  Daftar Tamu. Tekan "Kirim" lagi: halaman terima kasih, tepat **satu** baris.
