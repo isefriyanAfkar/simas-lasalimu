@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\BuktiPermohonanController;
 use App\Http\Controllers\DokumenPdfController;
 use App\Http\Controllers\FormulirTamuController;
 use App\Http\Controllers\FotoJurnalController;
@@ -58,6 +59,10 @@ Route::get('/dokumen/{dokumenResmi}/pdf', DokumenPdfController::class)
 Route::get('/surat-masuk/{suratMasuk}/pindaian', PindaianSuratMasukController::class)
     ->middleware('auth')
     ->name('surat-masuk.pindaian');
+
+Route::get('/permohonan/{permohonanPresensi}/bukti', BuktiPermohonanController::class)
+    ->middleware('auth')
+    ->name('permohonan.bukti');
 
 Route::get('/perpustakaan/rekap/{bulan}/pdf', RekapPerpustakaanPdfController::class)
     ->where('bulan', '[0-9]{4}-[0-9]{2}')

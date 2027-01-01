@@ -59,6 +59,7 @@ class PermohonanPresensiService
         private PresensiGerbangService $gerbang,
         private SkorsingPresensi $skorsingPresensi,
         private PenutupanJurnalService $penutupanJurnal,
+        private BuktiPermohonan $bukti,
     ) {}
 
     /**
@@ -72,7 +73,9 @@ class PermohonanPresensiService
      * paling banyak punya satu permohonan aktif per tanggal, dan tanggal yang
      * pernah ditolak operator tidak bisa dicatat ulang.
      *
-     * @param  array<string, mixed>  $data  siswa_id, jenis, tanggal_mulai, tanggal_selesai, alasan
+     * @param  array<string, mixed>  $data  siswa_id, jenis, tanggal_mulai, tanggal_selesai, alasan,
+     *                                      dan bukti (opsional; path berkas yang sudah diunggah,
+     *                                      diperiksa BuktiPermohonan)
      * @return PermohonanPresensi dengan hasil tiap tanggal di relasi hari
      *
      * @throws AuthorizationException
@@ -87,12 +90,14 @@ class PermohonanPresensiService
             throw new AuthorizationException('Hanya wali kelas siswa itu yang bisa mencatat izinnya.');
         }
 
+        $unggahan = $data['bukti'] ?? null;
         $data = $this->validasi($data);
+        $bukti = $this->bukti->periksa($unggahan);
         $tanggal = self::tanggalDalam($data['tanggal_mulai'], $data['tanggal_selesai']);
         $this->pastikanTanggalBebas((int) $siswa->getKey(), $tanggal);
 
         try {
-            $permohonan = DB::transaction(function () use ($pelaku, $siswa, $rombel, $data, $tanggal): PermohonanPresensi {
+            $permohonan = DB::transaction(function () use ($pelaku, $siswa, $rombel, $data, $tanggal, $bukti): PermohonanPresensi {
                 $permohonan = PermohonanPresensi::query()->create([
                     'siswa_id' => $siswa->getKey(),
                     'tahun_ajaran_id' => $rombel->tahun_ajaran_id,
@@ -101,6 +106,7 @@ class PermohonanPresensiService
                     'tanggal_mulai' => $data['tanggal_mulai'],
                     'tanggal_selesai' => $data['tanggal_selesai'],
                     'alasan' => $data['alasan'],
+                    'bukti_path' => $bukti,
                     'diajukan_oleh' => $pelaku->getKey(),
                 ]);
 
@@ -241,6 +247,15 @@ class PermohonanPresensiService
     public function pendekkan(User $pelaku, PermohonanPresensi $permohonan, string $tanggalMasuk): array
     {
         return $this->batalkanMulai($pelaku, $permohonan, $tanggalMasuk);
+    }
+
+    /**
+     * Yang boleh membuka bukti: wali kelas aktif siswa saat ini, operator,
+     * dan super admin. Dipakai PermohonanPresensiPolicy.
+     */
+    public function bolehMelihatBukti(User $pelaku, PermohonanPresensi $permohonan): bool
+    {
+        return $this->bolehMemeriksa($pelaku) || $this->waliKelasSiswanya($pelaku, $permohonan);
     }
 
     /**
@@ -520,13 +535,21 @@ class PermohonanPresensiService
             return true;
         }
 
-        $siswa = Siswa::query()->find($permohonan->siswa_id);
-
-        if ($siswa === null || $this->rombelYangDiwalikan($pelaku, $siswa) === null) {
+        if (! $this->waliKelasSiswanya($pelaku, $permohonan)) {
             throw new AuthorizationException('Hanya wali kelas siswa itu atau operator yang bisa membatalkan izinnya.');
         }
 
         return false;
+    }
+
+    /**
+     * Wali kelas aktif rombel siswa itu saat ini.
+     */
+    private function waliKelasSiswanya(User $pelaku, PermohonanPresensi $permohonan): bool
+    {
+        $siswa = Siswa::query()->find($permohonan->siswa_id);
+
+        return $siswa !== null && $this->rombelYangDiwalikan($pelaku, $siswa) !== null;
     }
 
     /**
