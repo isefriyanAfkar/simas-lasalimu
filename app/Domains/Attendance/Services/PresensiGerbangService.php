@@ -621,11 +621,14 @@ class PresensiGerbangService
 
     /**
      * Apakah $tanggal menuntut kehadiran siswa itu: hari sekolah
-     * (JadwalPresensi) dan tidak sedang diskors.
+     * (JadwalPresensi), siswa sudah masuk sekolah (tanggal_masuk kosong atau
+     * tidak sesudah $tanggal, sama dengan penutupan), dan tidak sedang
+     * diskors.
      */
     public function wajibHadir(int $siswaId, string $tanggal): bool
     {
         return $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)->hariSekolah()
+            && ! Siswa::query()->whereKey($siswaId)->where('tanggal_masuk', '>', $tanggal)->exists()
             && ! $this->skorsingPresensi->diskorsPada($siswaId, $tanggal);
     }
 

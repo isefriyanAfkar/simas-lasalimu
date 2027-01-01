@@ -211,8 +211,24 @@ class PermohonanPembatalanTest extends TestCase
 
         $hasil = $this->service()->batalkan($this->wali, $permohonan);
 
-        $this->assertSame(['2026-12-07 Hari itu libur atau siswa diskors dan ada tap kartu, tidak disentuh.'], $this->ringkas($hasil));
+        $this->assertSame(['2026-12-07 Hari itu libur, siswa diskors, atau belum masuk sekolah, dan ada tap kartu, tidak disentuh.'], $this->ringkas($hasil));
         $this->assertSame(StatusPresensi::Izin, $this->presensi('2026-12-07')?->status);
+    }
+
+    public function test_tanggal_sebelum_siswa_masuk_sekolah_ditarik_bukan_menjadi_alpa(): void
+    {
+        $this->andi->update(['tanggal_masuk' => '2026-12-04']);
+        $permohonan = $this->catat('2026-12-03', '2026-12-04');
+        $this->tutupGerbang('2026-12-07 07:11:00');
+
+        $hasil = $this->service()->batalkan($this->wali, $permohonan);
+
+        $this->assertSame(
+            ['2026-12-03 Catatan izin dihapus; belum ada presensi.', '2026-12-04 Menjadi Alpa.'],
+            $this->ringkas($hasil),
+        );
+        $this->assertNull($this->presensi('2026-12-03'));
+        $this->assertSame(StatusPresensi::Alpa, $this->presensi('2026-12-04')?->status);
     }
 
     public function test_wali_kelas_terikat_tujuh_hari_per_tanggal(): void
