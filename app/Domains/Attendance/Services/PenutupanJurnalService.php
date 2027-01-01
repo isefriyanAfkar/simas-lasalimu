@@ -11,11 +11,13 @@ use App\Domains\Attendance\Enums\JenisPertemuan;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\PenandaKehadiran;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
+use App\Domains\Attendance\Enums\StatusPermohonanHari;
 use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Events\KehadiranKelasBerubah;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PenutupanJurnal;
+use App\Domains\Attendance\Models\PermohonanPresensiHari;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\KesehatanServer;
@@ -339,7 +341,8 @@ class PenutupanJurnalService
      *   dari penutupan yang penandanya terisi). Penanda kosong berarti hasil
      *   penulisan ulang skorsing atau data lama, bukan pilihan guru;
      * - pembatalan izin: statusnya $jenis, dan ditetapkan penutupan, atau
-     *   disimpan guru dengan membiarkan penanda gerbang yang sama.
+     *   disimpan guru dengan membiarkan penanda gerbang yang sama; juga tidak
+     *   hadir hasil skorsing yang dibatalkan, karena bukan pilihan guru.
      * Status lain yang dipilih guru sendiri (penandanya bukan $jenis) tidak
      * ditandai. Status baris belum berubah di sini; baris yang ditandai tidak
      * lagi disentuh sesuaikanDenganGerbang, jadi tidak bisa menjadi bolos.
@@ -377,6 +380,11 @@ class PenutupanJurnalService
             ->where(fn (Builder $kueri): Builder => $kueri
                 ->whereIn('asal_status', [AsalStatusKehadiran::Penutupan->value, AsalStatusKehadiran::PembatalanIzin->value])
                 ->orWhere(fn (Builder $guru): Builder => $guru->where($dariGuru)->where('penanda', $jenis->value)))
+            ->update(['asal_status' => AsalStatusKehadiran::PembatalanIzin->value]);
+
+        $baris()
+            ->where('status', StatusKehadiranKelas::TidakHadir->value)
+            ->where('asal_status', AsalStatusKehadiran::PembatalanSkorsing->value)
             ->update(['asal_status' => AsalStatusKehadiran::PembatalanIzin->value]);
     }
 
@@ -517,6 +525,10 @@ class PenutupanJurnalService
      *   (statusDariGerbang, asal penutupan); kalau belum ditutup, menjadi
      *   tidak hadir (asal pembatalan skorsing) supaya penutupan
      *   memprosesnya. Penanda dikosongkan.
+     * Bila izin atau sakit siswa itu pada tanggal tersebut sudah diterapkan
+     * lalu dibatalkan, baris bekas skorsing yang tidak menjadi Hadir berasal
+     * pembatalan izin: mengikuti aturan betulkanPembatalanIzin, sehingga
+     * tidak pernah menjadi bolos.
      * Setiap tanggal yang berubah dicatat di log ("presensi",
      * kehadiran_kelas_disesuaikan_skorsing) atas $penyebab, dan
      * KehadiranKelasBerubah dipancarkan (sesudah commit).
@@ -558,15 +570,19 @@ class PenutupanJurnalService
         $gerbang = $diskors ? null : ($this->presensiGerbang->statusSiswaPada($tanggal, [$siswaId])[$siswaId] ?? null);
         $adaGerbang = $diskors ? false : $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)->hariSekolah();
         $hadirDiGerbang = $gerbang !== null && $gerbang['status'] === StatusPresensi::Hadir;
+        $izinDibatalkan = ! $diskors && $this->izinDibatalkanPada($siswaId, $tanggal);
         $berubah = 0;
 
         foreach ($hari as $satu) {
             if ($diskors) {
                 $baru = [StatusKehadiranKelas::Skorsing, AsalStatusKehadiran::Skorsing, PenandaKehadiran::Skorsing];
             } elseif ($satu->asal_status === AsalStatusKehadiran::Skorsing || $satu->status === StatusKehadiranKelas::Skorsing) {
+                $selesai = (string) $satu->pertemuan->selesai;
                 $baru = match (true) {
                     $hadirDiGerbang => [StatusKehadiranKelas::Hadir, AsalStatusKehadiran::PembatalanSkorsing, null],
-                    $ditutup => [self::statusDariGerbang($gerbang, $adaGerbang, (string) $satu->pertemuan->selesai), AsalStatusKehadiran::Penutupan, null],
+                    $ditutup && $izinDibatalkan => [self::statusSesudahIzinDibatalkan($gerbang, true, $selesai, false) ?? StatusKehadiranKelas::Alpa, AsalStatusKehadiran::PembatalanIzin, null],
+                    $ditutup => [self::statusDariGerbang($gerbang, $adaGerbang, $selesai), AsalStatusKehadiran::Penutupan, null],
+                    $izinDibatalkan => [StatusKehadiranKelas::TidakHadir, AsalStatusKehadiran::PembatalanIzin, null],
                     default => [StatusKehadiranKelas::TidakHadir, AsalStatusKehadiran::PembatalanSkorsing, null],
                 };
             } else {
@@ -592,6 +608,20 @@ class PenutupanJurnalService
             ->event(AksiPresensi::KehadiranKelasDisesuaikanSkorsing->value)
             ->withProperties(['siswa_id' => $siswaId, 'tanggal' => $tanggal, 'jumlah' => $berubah, 'diskors' => $diskors])
             ->log(AksiPresensi::KehadiranKelasDisesuaikanSkorsing->label());
+    }
+
+    /**
+     * Apakah izin atau sakit siswa itu pada $tanggal pernah diterapkan lalu
+     * dibatalkan.
+     */
+    private function izinDibatalkanPada(int $siswaId, string $tanggal): bool
+    {
+        return PermohonanPresensiHari::query()
+            ->where('siswa_id', $siswaId)
+            ->where('tanggal', $tanggal)
+            ->where('status', StatusPermohonanHari::Dibatalkan->value)
+            ->whereNotNull('diterapkan_pada')
+            ->exists();
     }
 
     /**

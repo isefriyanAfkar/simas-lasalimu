@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Domains\Attendance\Services;
 
+use App\Domains\Academic\Enums\LayananMapel;
+use App\Domains\Academic\Models\MataPelajaran;
 use App\Domains\Academic\Models\WaliKelas;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PermohonanPresensi;
@@ -16,6 +18,8 @@ use App\Domains\Attendance\Services\PertemuanGuru;
 use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
+use App\Domains\Kesiswaan\Models\SkorsingSiswa;
+use App\Domains\Kesiswaan\Services\SkorsingService;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Guru\Pages\IsiJurnal;
@@ -367,6 +371,84 @@ class PermohonanKelasTest extends TestCase
         $halaman->call('simpan')->assertHasErrors(['kehadiran' => 'Izin atau sakit Eka dibatalkan sejak halaman ini dibuka. Muat ulang halaman, lalu simpan lagi.']);
 
         $this->assertSame(0, PertemuanKelas::query()->count());
+    }
+
+    public function test_skorsing_dibatalkan_lalu_izin_dibatalkan_tidak_menghasilkan_bolos(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $skorsing = $this->skors($this->andi);
+        app(SkorsingService::class)->batal($this->sari->user, $skorsing, 'Salah catat');
+
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+        $this->tapKios($this->andi, '2026-12-07 07:20:00');
+        $this->tutupGerbang('2026-12-07 18:00:00');
+        $this->tutupJurnal('2026-12-08 00:10:00');
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $this->assertNotContains('bolos', $this->poinAktif($this->andi));
+    }
+
+    public function test_izin_dibatalkan_saat_skorsing_lalu_skorsing_dibatalkan_tidak_menghasilkan_bolos(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $skorsing = $this->skors($this->andi);
+
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+        app(SkorsingService::class)->batal($this->sari->user, $skorsing, 'Salah catat');
+        $this->tapKios($this->andi, '2026-12-07 07:20:00');
+        $this->tutupGerbang('2026-12-07 18:00:00');
+        $this->tutupJurnal('2026-12-08 00:10:00');
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $this->assertNotContains('bolos', $this->poinAktif($this->andi));
+    }
+
+    public function test_izin_dibatalkan_lalu_skorsing_dicatat_dan_dibatalkan_tidak_menghasilkan_bolos(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+
+        app(SkorsingService::class)->batal($this->sari->user, $this->skors($this->andi), 'Salah catat');
+        $this->tapKios($this->andi, '2026-12-07 07:20:00');
+        $this->tutupGerbang('2026-12-07 18:00:00');
+        $this->tutupJurnal('2026-12-08 00:10:00');
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $this->assertNotContains('bolos', $this->poinAktif($this->andi));
+    }
+
+    public function test_skorsing_dibatalkan_sesudah_hari_ditutup_lalu_koreksi_tidak_menghasilkan_bolos(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $skorsing = $this->skors($this->andi);
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+        $this->tutupGerbang('2026-12-07 18:00:00');
+        $this->tutupJurnal('2026-12-08 00:10:00');
+        $this->pukul('2026-12-08 09:00:00');
+        app(SkorsingService::class)->batal($this->sari->user, $skorsing, 'Salah catat');
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $rekap = PresensiHarian::query()->where('siswa_id', $this->andi->id)->sole();
+
+        app(PresensiGerbangService::class)->koreksi($this->operator, $rekap, ['status' => 'hadir', 'jam_masuk' => '07:00', 'alasan' => 'Lupa tap']);
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $this->assertNotContains('bolos', $this->poinAktif($this->andi));
+    }
+
+    /**
+     * Skorsing hari ini, dicatat Sari sebagai guru BK.
+     */
+    private function skors(Siswa $siswa): SkorsingSiswa
+    {
+        MataPelajaran::query()->where('kode', 'BK')->update(['layanan' => LayananMapel::Bk->value]);
+
+        return app(SkorsingService::class)->catat($this->sari->user, [
+            'siswa_id' => $siswa->id, 'tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-07',
+        ]);
     }
 
     /**
