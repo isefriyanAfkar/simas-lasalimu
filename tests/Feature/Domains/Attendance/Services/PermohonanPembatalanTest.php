@@ -283,7 +283,7 @@ class PermohonanPembatalanTest extends TestCase
 
         $galat = $this->tolakan(fn () => $this->service()->batalkan($this->wali, $permohonan));
 
-        $this->assertSame(['permohonan' => ['Tidak ada tanggal yang bisa dibatalkan: sudah lewat batas 7 hari. Bila siswa sudah masuk lebih cepat, pakai "Masuk lebih cepat"; selain itu hubungi operator.']], $galat);
+        $this->assertSame(['permohonan' => ['Tidak ada tanggal yang bisa dibatalkan: sudah lewat batas 7 hari. Hubungi operator.']], $galat);
         $this->assertSame(['2026-12-01 diterapkan'], $this->hari($permohonan));
     }
 
@@ -299,6 +299,33 @@ class PermohonanPembatalanTest extends TestCase
         );
         $this->assertSame(['2026-12-07 diterapkan', '2026-12-08 dibatalkan', '2026-12-09 dibatalkan'], $this->hari($permohonan));
         $this->assertNull($permohonan->refresh()->dibatalkan_pada);
+    }
+
+    public function test_memendekkan_tidak_memeriksa_batas_mundur_untuk_tanggal_sebelum_masuk(): void
+    {
+        $this->pukul('2027-01-11 07:10:00');
+        $permohonan = $this->catat('2027-01-10', '2027-01-25');
+        $this->pukul('2027-01-20 07:10:00');
+        $this->service()->terapkanYangJatuhTempo();
+        // 16 tanggal: sepuluh yang pertama adalah 10 sampai 19 Januari.
+        $sebelum = $this->hari($permohonan);
+        $presensiSebelum = PresensiHarian::query()->where('tanggal', '<', '2027-01-20')->orderBy('id')->get()->toArray();
+
+        $hasil = $this->service()->pendekkan($this->wali, $permohonan, '2027-01-20');
+
+        $this->assertSame(
+            ['2027-01-20', '2027-01-21', '2027-01-22', '2027-01-23', '2027-01-24', '2027-01-25'],
+            array_map(fn (RencanaHariBatal $satu): string => $satu->tanggal, $hasil),
+        );
+        $sesudah = $this->hari($permohonan);
+        $this->assertSame(array_slice($sebelum, 0, 10), array_slice($sesudah, 0, 10));
+        $this->assertSame(
+            ['2027-01-20 dibatalkan', '2027-01-21 dibatalkan', '2027-01-22 dibatalkan', '2027-01-23 dibatalkan', '2027-01-24 dibatalkan', '2027-01-25 dibatalkan'],
+            array_slice($sesudah, 10),
+        );
+        $this->assertSame($presensiSebelum, PresensiHarian::query()->where('tanggal', '<', '2027-01-20')->orderBy('id')->get()->toArray());
+        $this->assertSame(StatusPresensi::Izin, $this->presensi('2027-01-11')?->status);
+        $this->assertNull($this->presensi('2027-01-20'));
     }
 
     public function test_memendekkan_sejak_tanggal_mulai_membatalkan_seluruhnya(): void

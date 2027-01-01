@@ -407,7 +407,7 @@ class PermohonanPresensiService
                 $lewatBatas = array_filter($hasil, fn (RencanaHariBatal $satu): bool => $satu->tindakan === TindakanPembatalan::LewatBatas) !== [];
 
                 throw ValidationException::withMessages(['permohonan' => $lewatBatas
-                    ? 'Tidak ada tanggal yang bisa dibatalkan: sudah lewat batas '.self::MUNDUR_MAKS_HARI.' hari. Bila siswa sudah masuk lebih cepat, pakai "Masuk lebih cepat"; selain itu hubungi operator.'
+                    ? 'Tidak ada tanggal yang bisa dibatalkan: sudah lewat batas '.self::MUNDUR_MAKS_HARI.' hari. Hubungi operator.'
                     : 'Tidak ada tanggal yang bisa dibatalkan: semesternya sudah berakhir.']);
             }
 

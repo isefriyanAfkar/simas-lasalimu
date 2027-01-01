@@ -8,6 +8,7 @@ use App\Domains\Attendance\Enums\StatusPermohonanHari;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Models\HariLibur;
 use App\Domains\Attendance\Models\PermohonanPresensi;
+use App\Domains\Attendance\Models\PermohonanPresensiHari;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\PermohonanPresensiService;
 use App\Domains\Foundation\Models\User;
@@ -247,14 +248,34 @@ class IzinSiswaPageTest extends TestCase
         );
     }
 
-    public function test_pembatalan_yang_tertolak_batas_tujuh_hari_mengarahkan_ke_masuk_lebih_cepat_atau_operator(): void
+    public function test_masuk_lebih_cepat_berlaku_walau_awal_permohonan_sudah_lewat_tujuh_hari(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2027-01-11 07:10:00', 'Asia/Jakarta'));
+        $permohonan = $this->catat($this->andi, tambahan: ['tanggal_mulai' => '2027-01-10', 'tanggal_selesai' => '2027-01-25']);
+        $this->travelTo(CarbonImmutable::parse('2027-01-20 07:10:00', 'Asia/Jakarta'));
+
+        $this->halaman()
+            ->mountAction(TestAction::make('masukLebihCepat')->table($permohonan))
+            ->fillForm(['tanggal_masuk' => '2027-01-20'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
+            ->assertNotified('Izin dipendekkan');
+
+        $dibatalkan = $permohonan->hari()->get()
+            ->filter(fn (PermohonanPresensiHari $hari): bool => $hari->status === StatusPermohonanHari::Dibatalkan)
+            ->map(fn (PermohonanPresensiHari $hari): string => $hari->tanggal->toDateString())
+            ->values()->all();
+        $this->assertSame(['2027-01-20', '2027-01-21', '2027-01-22', '2027-01-23', '2027-01-24', '2027-01-25'], $dibatalkan);
+    }
+
+    public function test_pembatalan_yang_tertolak_batas_tujuh_hari_hanya_mengarahkan_ke_operator(): void
     {
         $permohonan = $this->catat($this->andi, tambahan: ['tanggal_mulai' => '2026-12-01', 'tanggal_selesai' => '2026-12-01']);
         $this->travelTo(CarbonImmutable::parse('2026-12-10 09:00:00', 'Asia/Jakarta'));
 
         $this->halaman()
             ->callAction(TestAction::make('batalkan')->table($permohonan))
-            ->assertNotified(Notification::make()->danger()->persistent()->title('Tidak ada tanggal yang bisa dibatalkan: sudah lewat batas 7 hari. Bila siswa sudah masuk lebih cepat, pakai "Masuk lebih cepat"; selain itu hubungi operator.'));
+            ->assertNotified(Notification::make()->danger()->persistent()->title('Tidak ada tanggal yang bisa dibatalkan: sudah lewat batas 7 hari. Hubungi operator.'));
 
         $this->assertNull($permohonan->refresh()->dibatalkan_pada);
     }
