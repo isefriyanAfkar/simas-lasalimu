@@ -9,6 +9,7 @@ use App\Domains\Academic\Models\KelompokMapelPilihan;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Academic\Models\VersiRoster;
+use App\Domains\Attendance\Models\PermohonanPresensi;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Enums\StatusImportSiswa;
@@ -187,6 +188,12 @@ class TahunAjaranService
 
             if ($jumlahCatatanPoin + $jumlahRingkasanPoin + $jumlahTindakLanjutPoin + $jumlahSkorsing > 0) {
                 throw PelanggaranAturanAkademik::tahunAjaranDipakaiPoin($tahunAjaran->nama, $jumlahCatatanPoin, $jumlahRingkasanPoin, $jumlahTindakLanjutPoin, $jumlahSkorsing);
+            }
+
+            $jumlahPermohonan = PermohonanPresensi::query()->where('tahun_ajaran_id', $tahunAjaran->getKey())->sharedLock()->count();
+
+            if ($jumlahPermohonan > 0) {
+                throw PelanggaranAturanAkademik::tahunAjaranDipakaiPermohonan($tahunAjaran->nama, $jumlahPermohonan);
             }
 
             // Pinjaman perpustakaan merujuk tahun ajaran dengan

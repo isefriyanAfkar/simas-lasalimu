@@ -309,6 +309,16 @@ class PelanggaranAturanAkademik extends RuntimeException
         return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} skorsing dan tidak bisa dihapus.");
     }
 
+    public static function rombelDipakaiPermohonan(string $namaRombel, int $jumlah): self
+    {
+        return new self("Rombel {$namaRombel} sudah dipakai oleh {$jumlah} permohonan izin dan tidak bisa dihapus.");
+    }
+
+    public static function tahunAjaranDipakaiPermohonan(string $nama, int $jumlah): self
+    {
+        return new self("Tahun ajaran {$nama} sudah dipakai oleh {$jumlah} permohonan izin dan tidak bisa dihapus.");
+    }
+
     /**
      * Rombel yang dirujuk pinjaman atau kunjungan perpustakaan; hanya yang
      * jumlahnya lebih dari nol yang disebut.
