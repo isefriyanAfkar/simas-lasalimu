@@ -32,7 +32,7 @@ final readonly class RencanaHariBatal
             TindakanPembatalan::Hadir => $this->menitTerlambat > 0
                 ? "Menjadi Terlambat {$this->menitTerlambat} menit (tap pukul {$pukul})."
                 : "Menjadi Hadir (tap pukul {$pukul}).",
-            TindakanPembatalan::HadirTanpaMasuk => "Menjadi Hadir tanpa jam masuk (tap pukul {$pukul}, jam pulang).",
+            TindakanPembatalan::HadirTanpaMasuk => "Menjadi Hadir, tanpa jam masuk (tap pukul {$pukul}, jam pulang).",
             TindakanPembatalan::SudahDiubah => 'Presensinya sudah diubah petugas, tidak disentuh.',
             TindakanPembatalan::TidakWajib => 'Hari itu libur atau siswa diskors dan ada tap kartu, tidak disentuh.',
             TindakanPembatalan::CatatanHilang => 'Catatan presensinya sudah tidak ada.',

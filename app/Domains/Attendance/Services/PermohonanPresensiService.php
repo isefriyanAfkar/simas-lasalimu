@@ -63,6 +63,63 @@ class PermohonanPresensiService
     ) {}
 
     /**
+     * Rombel tahun ajaran aktif yang saat ini diwalikan $pelaku; kosong bila
+     * ia bukan wali kelas yang aktif (juga bila akun atau status gurunya
+     * tidak aktif).
+     *
+     * @return list<Rombel>
+     */
+    public function rombelWali(User $pelaku): array
+    {
+        $ptk = $pelaku->status_aktif ? $pelaku->ptk : null;
+
+        if ($ptk === null || ! $ptk->adalahGuruAktif()) {
+            return [];
+        }
+
+        return $this->waliKelas->rombelDiwalikan($ptk);
+    }
+
+    /**
+     * Siswa yang boleh dipilih wali kelas saat mencatat: anggota aktif rombel
+     * yang diwalikannya.
+     *
+     * @return array<int, string> id siswa => "Nama (NIS) · rombel"
+     */
+    public function pilihanSiswaWali(User $pelaku): array
+    {
+        $pilihan = [];
+
+        foreach ($this->rombelWali($pelaku) as $rombel) {
+            foreach ($this->rombelSiswa->anggotaAktifBerurut($rombel) as $siswa) {
+                $pilihan[(int) $siswa->getKey()] = "{$siswa->user->name} ({$siswa->nis}) · {$rombel->nama}";
+            }
+        }
+
+        return $pilihan;
+    }
+
+    /**
+     * Permohonan tahun ajaran aktif milik siswa yang saat ini ada di rombel
+     * yang diwalikan $pelaku (hak mengikuti rombel sekarang, bukan rombel
+     * saat dicatat). Kosong bila bukan wali kelas.
+     *
+     * @return Builder<PermohonanPresensi>
+     */
+    public function queryUntukWali(User $pelaku): Builder
+    {
+        $siswaId = [];
+
+        foreach ($this->rombelWali($pelaku) as $rombel) {
+            $siswaId = [...$siswaId, ...$this->rombelSiswa->anggota($rombel)->modelKeys()];
+        }
+
+        return PermohonanPresensi::query()
+            ->whereIn('siswa_id', $siswaId)
+            ->where('tahun_ajaran_id', $this->periodeAkademik->tahunAjaranAktif()?->getKey() ?? 0);
+    }
+
+    /**
      * Mencatat permohonan oleh wali kelas aktif rombel siswa saat ini. Izin
      * berlaku sejak dicatat: tanggal sampai hari ini langsung diterapkan
      * (terapkanHari), tanggal mendatang menunggu harinya.
@@ -331,9 +388,11 @@ class PermohonanPresensiService
             $jumlah = count(array_filter($hasil, fn (RencanaHariBatal $satu): bool => $satu->tindakan->membatalkanHari()));
 
             if ($hasil !== [] && $jumlah === 0) {
-                throw ValidationException::withMessages(['permohonan' => $sebagaiOperator
-                    ? 'Tidak ada tanggal yang bisa dibatalkan: semesternya sudah berakhir.'
-                    : 'Tidak ada tanggal yang bisa dibatalkan lagi. Hubungi operator.']);
+                $lewatBatas = array_filter($hasil, fn (RencanaHariBatal $satu): bool => $satu->tindakan === TindakanPembatalan::LewatBatas) !== [];
+
+                throw ValidationException::withMessages(['permohonan' => $lewatBatas
+                    ? 'Tidak ada tanggal yang bisa dibatalkan: sudah lewat batas '.self::MUNDUR_MAKS_HARI.' hari. Bila siswa sudah masuk lebih cepat, pakai "Masuk lebih cepat"; selain itu hubungi operator.'
+                    : 'Tidak ada tanggal yang bisa dibatalkan: semesternya sudah berakhir.']);
             }
 
             $this->catatLog(
@@ -725,16 +784,16 @@ class PermohonanPresensiService
      */
     private function rombelYangDiwalikan(User $pelaku, Siswa $siswa): ?Rombel
     {
-        $ptk = $pelaku->status_aktif ? $pelaku->ptk : null;
+        $diwalikan = $this->rombelWali($pelaku);
 
-        if ($ptk === null || ! $ptk->adalahGuruAktif()) {
+        if ($diwalikan === []) {
             return null;
         }
 
         $rombel = $this->rombelSiswa->rombelTahunAjaranAktif($siswa);
 
-        foreach ($this->waliKelas->rombelDiwalikan($ptk) as $diwalikan) {
-            if ($rombel !== null && $diwalikan->is($rombel)) {
+        foreach ($diwalikan as $satu) {
+            if ($rombel !== null && $satu->is($rombel)) {
                 return $rombel;
             }
         }

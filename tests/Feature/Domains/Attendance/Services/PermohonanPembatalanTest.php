@@ -136,7 +136,7 @@ class PermohonanPembatalanTest extends TestCase
 
         $hasil = $this->service()->batalkan($this->wali, $permohonan);
 
-        $this->assertSame(['2026-12-07 Menjadi Hadir tanpa jam masuk (tap pukul 14.10, jam pulang).'], $this->ringkas($hasil));
+        $this->assertSame(['2026-12-07 Menjadi Hadir, tanpa jam masuk (tap pukul 14.10, jam pulang).'], $this->ringkas($hasil));
         $rekap = $this->presensi('2026-12-07');
         $this->assertSame(
             [StatusPresensi::Hadir, null, '14:10:00', 'Tidak scan masuk.'],
@@ -267,7 +267,7 @@ class PermohonanPembatalanTest extends TestCase
 
         $galat = $this->tolakan(fn () => $this->service()->batalkan($this->wali, $permohonan));
 
-        $this->assertSame(['permohonan' => ['Tidak ada tanggal yang bisa dibatalkan lagi. Hubungi operator.']], $galat);
+        $this->assertSame(['permohonan' => ['Tidak ada tanggal yang bisa dibatalkan: sudah lewat batas 7 hari. Bila siswa sudah masuk lebih cepat, pakai "Masuk lebih cepat"; selain itu hubungi operator.']], $galat);
         $this->assertSame(['2026-12-01 diterapkan'], $this->hari($permohonan));
     }
 
