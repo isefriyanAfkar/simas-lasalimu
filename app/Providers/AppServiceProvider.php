@@ -7,6 +7,7 @@ use App\Domains\Academic\Services\JenisDokumenRoster;
 use App\Domains\Attendance\Events\KehadiranKelasBerubah;
 use App\Domains\Attendance\Events\PresensiDihapus;
 use App\Domains\Attendance\Events\PresensiTercatat;
+use App\Domains\Attendance\Listeners\BetulkanKehadiranSesudahIzin;
 use App\Domains\Attendance\Policies\RekapPresensiKelasPolicy;
 use App\Domains\Attendance\Services\HariLiburUntukPelajaran;
 use App\Domains\Attendance\Services\KecocokanHariPelajaranGerbang;
@@ -110,7 +111,18 @@ class AppServiceProvider extends ServiceProvider
         $this->catatPenjadwalBerjalan();
         $this->catatSaatMasuk();
         $this->daftarkanPoinOtomatis();
+        $this->daftarkanPembetulanKehadiranIzin();
         $this->daftarkanPembatasVerifikasi();
+    }
+
+    /**
+     * Kehadiran kelas yang menunggu sesudah izin dibatalkan dibetulkan saat
+     * presensi gerbang siswanya tercatat. Didaftarkan eksplisit karena
+     * penemuan event hanya memindai app/Listeners, bukan folder domain.
+     */
+    private function daftarkanPembetulanKehadiranIzin(): void
+    {
+        Event::listen(PresensiTercatat::class, [BetulkanKehadiranSesudahIzin::class, 'saatPresensiTercatat']);
     }
 
     /**

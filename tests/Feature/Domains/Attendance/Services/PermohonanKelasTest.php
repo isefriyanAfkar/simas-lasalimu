@@ -4,13 +4,16 @@ namespace Tests\Feature\Domains\Attendance\Services;
 
 use App\Domains\Academic\Models\WaliKelas;
 use App\Domains\Attendance\Models\KehadiranKelas;
+use App\Domains\Attendance\Models\PermohonanPresensi;
 use App\Domains\Attendance\Models\PertemuanKelas;
+use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\BlokPertemuan;
 use App\Domains\Attendance\Services\JurnalMengajarService;
 use App\Domains\Attendance\Services\PenutupanJurnalService;
 use App\Domains\Attendance\Services\PenutupanPresensiService;
 use App\Domains\Attendance\Services\PermohonanPresensiService;
 use App\Domains\Attendance\Services\PertemuanGuru;
+use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\People\Models\Ptk;
@@ -20,7 +23,11 @@ use Database\Seeders\AturanPoinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Mockery\MockInterface;
+use RuntimeException;
+use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
+use Tests\Feature\Domains\Attendance\TapKios;
 use Tests\TestCase;
 
 /**
@@ -32,6 +39,7 @@ class PermohonanKelasTest extends TestCase
 {
     use JadwalMengajarContoh;
     use LazilyRefreshDatabase;
+    use TapKios;
 
     protected function setUp(): void
     {
@@ -64,6 +72,178 @@ class PermohonanKelasTest extends TestCase
 
         $this->assertSame(['izin'], $this->statusKelas($this->andi));
         $this->assertSame([], $this->poinAktif($this->andi));
+    }
+
+    public function test_sesudah_penutupan_kelas_menjadi_hadir_bukan_bolos(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->tapKios($this->andi, '2026-12-07 07:20:00');
+        // Guru tidak melihat Andi dan mengganti bawaan "Izin" menjadi tidak hadir.
+        $this->isi($this->hafida, [$this->andi->id => 'tidak_hadir']);
+        $this->tutupGerbang('2026-12-07 18:00:00');
+        $this->tutupJurnal('2026-12-08 00:10:00');
+        $this->assertSame(['izin'], $this->statusKelas($this->andi));
+
+        $this->pukul('2026-12-08 09:00:00');
+        app(PermohonanPresensiService::class)->batalkan($this->operator, $permohonan);
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $this->assertSame(['terlambat'], $this->poinAktif($this->andi));
+    }
+
+    public function test_status_gerbang_belum_ada_dibiarkan_sampai_siswa_tap(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $this->pukul('2026-12-07 07:30:00');
+
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+
+        $this->assertSame(['izin'], $this->statusKelas($this->andi));
+
+        $this->tapKios($this->andi, '2026-12-07 07:50:00');
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $this->assertNotContains('bolos', $this->poinAktif($this->andi));
+    }
+
+    public function test_blok_yang_berakhir_sebelum_jam_tap_menjadi_alpa(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $this->pukul('2026-12-07 07:30:00');
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+
+        // Jam ke-1 sampai ke-2 berakhir 08.30.
+        $this->tapKios($this->andi, '2026-12-07 08:30:00');
+
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $this->assertSame(['terlambat'], $this->poinAktif($this->andi));
+    }
+
+    public function test_tap_yang_ditolak_membuat_kelas_hadir_saat_dibatalkan(): void
+    {
+        $permohonan = $this->catat($this->andi, 'sakit');
+        $this->isi($this->hafida);
+        $this->assertSame(['sakit'], $this->statusKelas($this->andi));
+        $this->tapKios($this->andi, '2026-12-07 07:20:00');
+
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $log = Activity::query()->where('event', 'kehadiran_kelas_dibetulkan_izin')->sole();
+        $this->assertSame(
+            [$this->sari->user_id, ['status' => 'sakit'], ['status' => 'hadir']],
+            [$log->causer_id, $log->attribute_changes['old'], $log->attribute_changes['attributes']],
+        );
+        $this->assertStringNotContainsString('Acara keluarga', (string) $log->properties);
+    }
+
+    public function test_gerbang_sudah_ditutup_tanpa_tap_kelas_menjadi_alpa(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $this->tutupGerbang('2026-12-07 18:00:00');
+
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $this->assertSame(['alpa'], $this->poinAktif($this->andi));
+    }
+
+    public function test_baris_yang_diubah_atau_dipilih_guru_tidak_disentuh(): void
+    {
+        // Budi: guru memilih "Izin" sendiri sebelum wali kelas mencatatnya.
+        // Andi: sesudah izin tercatat, guru mengubahnya menjadi hadir.
+        $this->isi($this->hafida, [$this->budi->id => 'izin']);
+        $andi = $this->catat($this->andi);
+        $this->isi($this->hafida, [$this->andi->id => 'hadir']);
+        $budi = $this->catat($this->budi);
+        $this->tutupGerbang('2026-12-07 18:00:00');
+
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $andi);
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $budi);
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $this->assertSame(['izin'], $this->statusKelas($this->budi));
+    }
+
+    public function test_izin_pilihan_guru_yang_disimpan_ulang_sesudah_permohonan_ikut_dibetulkan(): void
+    {
+        $this->isi($this->hafida, [$this->budi->id => 'izin']);
+        $budi = $this->catat($this->budi);
+        // Disimpan ulang tanpa diubah: penanda barisnya kini izin, sama dengan gerbang.
+        $this->isi($this->hafida);
+        $this->tutupGerbang('2026-12-07 18:00:00');
+
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $budi);
+
+        $this->assertSame(['alpa'], $this->statusKelas($this->budi));
+    }
+
+    public function test_penutupan_jurnal_membetulkan_yang_gerbangnya_masih_kosong(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $this->pukul('2026-12-07 09:00:00');
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+
+        // Penutupan gerbang hari itu tidak jalan; jurnal ditutup lebih dulu.
+        $this->tutupJurnal('2026-12-08 00:10:00');
+
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $this->assertNotContains('bolos', $this->poinAktif($this->andi));
+    }
+
+    public function test_koreksi_gerbang_sesudahnya_tetap_tidak_menghasilkan_bolos(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $this->tutupGerbang('2026-12-07 18:00:00');
+        $this->tutupJurnal('2026-12-08 00:10:00');
+        app(PermohonanPresensiService::class)->batalkan($this->operator, $permohonan);
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $rekap = PresensiHarian::query()->where('siswa_id', $this->andi->id)->sole();
+
+        app(PresensiGerbangService::class)->koreksi($this->operator, $rekap, ['status' => 'hadir', 'jam_masuk' => '07:00', 'alasan' => 'Lupa tap']);
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $this->assertSame([], $this->poinAktif($this->andi));
+    }
+
+    public function test_sesudah_semester_berakhir_kelas_tidak_diubah_lagi(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $this->tapKios($this->andi, '2026-12-07 07:20:00');
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+        $rekap = PresensiHarian::query()->where('siswa_id', $this->andi->id)->sole();
+
+        $this->pukul('2027-01-04 09:00:00');
+        app(PresensiGerbangService::class)->koreksi($this->operator, $rekap, ['status' => 'alpa', 'alasan' => 'Salah catat']);
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+    }
+
+    public function test_galat_pembetulan_kelas_tidak_menggagalkan_tap(): void
+    {
+        $this->partialMock(PenutupanJurnalService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('betulkanPembatalanIzin')->once()->andThrow(new RuntimeException('Basis data sibuk.'));
+        });
+
+        $this->assertTrue($this->tapKios($this->andi, '2026-12-07 07:10:00')->diterima);
+    }
+
+    private function catat(Siswa $siswa, string $jenis = 'izin'): PermohonanPresensi
+    {
+        return app(PermohonanPresensiService::class)->catat($this->sari->user, [
+            'siswa_id' => $siswa->id, 'jenis' => $jenis, 'tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-07', 'alasan' => 'Acara keluarga',
+        ]);
+    }
+
+    private function pukul(string $waktu): void
+    {
+        $this->travelTo(CarbonImmutable::parse($waktu, 'Asia/Jakarta'));
     }
 
     /**

@@ -15,6 +15,10 @@ namespace App\Domains\Attendance\Enums;
  * tidak hadir pada tanggal yang belum ditutup supaya penutupan
  * memprosesnya. Tidak disesuaikan lagi dengan gerbang, karena bukan
  * ketetapan penutupan.
+ * Pembatalan izin: baris yang masih sama dengan izin atau sakit di gerbang
+ * tepat sebelum permohonannya dibatalkan. Selanjutnya mengikuti gerbang lewat
+ * PenutupanJurnalService::betulkanPembatalanIzin, yang tidak pernah
+ * menghasilkan bolos, sampai guru mengubah statusnya.
  */
 enum AsalStatusKehadiran: string
 {
@@ -22,4 +26,5 @@ enum AsalStatusKehadiran: string
     case Penutupan = 'penutupan';
     case Skorsing = 'skorsing';
     case PembatalanSkorsing = 'pembatalan_skorsing';
+    case PembatalanIzin = 'pembatalan_izin';
 }

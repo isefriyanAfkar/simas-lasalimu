@@ -23,6 +23,7 @@ use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\People\Models\Ptk;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -71,6 +72,13 @@ use Throwable;
  * masuk: surat datang kemudian, lupa scan, atau salah catat) menghitung
  * ulang kehadiran kelas yang ditetapkan sistem dengan aturan yang sama
  * (sesuaikanDenganGerbang, dipanggil PresensiGerbangService).
+ *
+ * Pengecualiannya pembatalan izin atau sakit (PermohonanPresensiService):
+ * baris yang masih sama dengan gerbang ditandai lebih dulu
+ * (tandaiPembatalanIzin), lalu mengikuti gerbang tanpa pernah menjadi bolos
+ * (betulkanPembatalanIzin), pada hari itu juga atau belum ditutup sekalipun.
+ * Yang gerbangnya masih kosong dibetulkan saat siswanya tercatat di gerbang
+ * atau saat tanggal itu ditutup di sini.
  *
  * Jadwal dan presensi gerbang dibaca tanpa kunci; baris kehadiran_kelas
  * yang diubah dikunci. Daftar jurnal tanggal itu dibaca dengan kunci
@@ -270,10 +278,7 @@ class PenutupanJurnalService
             ->where(fn ($kueri) => $kueri
                 ->where('asal_status', AsalStatusKehadiran::Penutupan->value)
                 ->orWhere(fn ($lama) => $lama->whereNull('asal_status')->where('status', StatusKehadiranKelas::Alpa->value)))
-            ->whereIn('pertemuan_kelas_id', PertemuanKelas::query()
-                ->where('tanggal', $tanggal)
-                ->whereIn('semester_id', Semester::query()->where('tanggal_selesai', '>=', $this->waktuSekolah->hariIni())->select('id'))
-                ->select('id'))
+            ->whereIn('pertemuan_kelas_id', $this->pertemuanSemesterBerjalan($tanggal))
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
@@ -311,6 +316,116 @@ class PenutupanJurnalService
         }
 
         return $berubah;
+    }
+
+    /**
+     * Dipanggil PermohonanPresensiService di dalam transaksinya SEBELUM
+     * presensi gerbang hari itu diubah karena izin atau sakitnya dibatalkan
+     * ($jenis: status gerbang tepat sebelum pembatalan). Menandai asal
+     * pembatalan izin pada kehadiran kelas siswa itu yang masih sama dengan
+     * gerbang: statusnya $jenis, dan ditetapkan penutupan, atau disimpan guru
+     * dengan membiarkan penanda gerbang yang sama. Status yang dipilih guru
+     * sendiri (penandanya bukan $jenis) tidak ditandai. Status baris belum
+     * berubah di sini; baris yang ditandai tidak lagi disentuh
+     * sesuaikanDenganGerbang, jadi tidak bisa menjadi bolos. Hanya selama
+     * semester jurnal itu belum berakhir, dan tidak pada hari skorsing.
+     * Penutupan jurnal tanggal itu yang sedang berjalan ditunggu dulu (kunci
+     * bersama).
+     */
+    public function tandaiPembatalanIzin(string $tanggal, int $siswaId, StatusPresensi $jenis): void
+    {
+        PenutupanJurnal::query()->where('tanggal', $tanggal)->sharedLock()->exists();
+
+        if ($this->skorsingPresensi->diskorsPada($siswaId, $tanggal)) {
+            return;
+        }
+
+        KehadiranKelas::query()
+            ->where('siswa_id', $siswaId)
+            ->where('status', $jenis->value)
+            ->where(fn (Builder $kueri): Builder => $kueri
+                ->whereIn('asal_status', [AsalStatusKehadiran::Penutupan->value, AsalStatusKehadiran::PembatalanIzin->value])
+                ->orWhere(fn (Builder $dariGuru): Builder => $dariGuru
+                    ->where(fn (Builder $asal): Builder => $asal->whereNull('asal_status')->orWhere('asal_status', AsalStatusKehadiran::Guru->value))
+                    ->where('penanda', $jenis->value)))
+            ->whereIn('pertemuan_kelas_id', $this->pertemuanSemesterBerjalan($tanggal))
+            ->update(['asal_status' => AsalStatusKehadiran::PembatalanIzin->value]);
+    }
+
+    /**
+     * Membetulkan kehadiran kelas yang bertanda pembatalan izin pada $tanggal
+     * (semua siswa, atau hanya $siswaId) menurut gerbang saat ini:
+     * - alpa, sakit, izin, atau dispensasi di gerbang menjadi status itu;
+     * - hadir di gerbang menjadi Hadir, kecuali blok yang sudah berakhir saat
+     *   siswa itu masuk (jam masuk pada atau sesudah jam selesai) menjadi
+     *   Alpa; hadir tanpa jam masuk menjadi Hadir;
+     * - belum ada catatan gerbang: dibiarkan. Saat $saatPenutupan pada hari
+     *   sekolah menjadi Alpa.
+     * Tidak pernah menghasilkan bolos. Baris siswa yang diskors dan baris di
+     * semester yang sudah berakhir tidak disentuh. Setiap baris yang berubah
+     * dicatat di log aktivitas atas nama $pelaku, tanpa alasan izin.
+     * Mengembalikan jumlah baris yang berubah; siswanya dipancarkan lewat
+     * KehadiranKelasBerubah (sesudah commit).
+     */
+    public function betulkanPembatalanIzin(string $tanggal, ?int $siswaId = null, ?User $pelaku = null, bool $saatPenutupan = false): int
+    {
+        $bertanda = fn (): Builder => KehadiranKelas::query()
+            ->where('asal_status', AsalStatusKehadiran::PembatalanIzin->value)
+            ->when($siswaId !== null, fn (Builder $kueri): Builder => $kueri->where('siswa_id', $siswaId))
+            ->whereIn('pertemuan_kelas_id', $this->pertemuanSemesterBerjalan($tanggal));
+
+        // Hampir setiap tap tidak punya baris seperti ini: periksa dulu tanpa kunci.
+        if (! $bertanda()->exists()) {
+            return 0;
+        }
+
+        return DB::transaction(function () use ($tanggal, $pelaku, $saatPenutupan, $bertanda): int {
+            $baris = $bertanda()
+                ->with(['siswa.user', 'pertemuan.rombel', 'pertemuan.kelompokMapelPilihan', 'pertemuan.mataPelajaran'])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+            $semuaSiswa = $baris->pluck('siswa_id')->map(fn (mixed $id): int => (int) $id)->unique()->values()->all();
+            $gerbang = $this->presensiGerbang->statusSiswaPada($tanggal, $semuaSiswa);
+            $diskors = $this->skorsingPresensi->siswaDiskorsPada($tanggal, $semuaSiswa);
+            $alpaTanpaCatatan = $saatPenutupan && $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)->hariSekolah();
+            $siswaBerubah = [];
+            $berubah = 0;
+
+            foreach ($baris as $satu) {
+                $idSiswa = (int) $satu->siswa_id;
+
+                if (in_array($idSiswa, $diskors, true)) {
+                    continue;
+                }
+
+                $lama = $satu->status;
+                $baru = self::statusSesudahIzinDibatalkan($gerbang[$idSiswa] ?? null, $alpaTanpaCatatan, (string) $satu->pertemuan->selesai);
+
+                if ($baru === null || $baru === $lama) {
+                    continue;
+                }
+
+                $satu->update(['status' => $baru, 'penanda' => PenandaKehadiran::tryFrom($baru->value)]);
+                $siswaBerubah[$idSiswa] = $idSiswa;
+                $berubah++;
+
+                activity('presensi')
+                    ->causedBy($pelaku)
+                    ->performedOn($satu)
+                    ->event(AksiPresensi::KehadiranKelasDibetulkanIzin->value)
+                    ->withChanges(['attributes' => ['status' => $baru->value], 'old' => ['status' => $lama->value]])
+                    ->withProperties(['siswa' => $satu->siswa->user->name, 'tanggal' => $tanggal, 'pertemuan' => $satu->pertemuan->label().' · '.$satu->pertemuan->jam()])
+                    ->log(AksiPresensi::KehadiranKelasDibetulkanIzin->label());
+            }
+
+            if ($berubah > 0) {
+                sort($siswaBerubah);
+                KehadiranKelasBerubah::dispatch($tanggal, $siswaBerubah);
+            }
+
+            return $berubah;
+        }, self::ATTEMPTS);
     }
 
     /**
@@ -473,6 +588,45 @@ class PenutupanJurnalService
     }
 
     /**
+     * Status kehadiran kelas sesudah izin dibatalkan, dari catatan gerbang
+     * ($masuk) untuk blok yang berakhir pukul $selesai; null berarti baris
+     * itu dibiarkan. Tidak pernah bolos.
+     *
+     * @param  array{status: StatusPresensi, jam_masuk: string|null}|null  $masuk
+     */
+    private static function statusSesudahIzinDibatalkan(?array $masuk, bool $alpaTanpaCatatan, string $selesai): ?StatusKehadiranKelas
+    {
+        if ($masuk === null) {
+            return $alpaTanpaCatatan ? StatusKehadiranKelas::Alpa : null;
+        }
+
+        return match ($masuk['status']) {
+            StatusPresensi::Alpa => StatusKehadiranKelas::Alpa,
+            StatusPresensi::Sakit => StatusKehadiranKelas::Sakit,
+            StatusPresensi::Izin => StatusKehadiranKelas::Izin,
+            StatusPresensi::Dispensasi => StatusKehadiranKelas::Dispensasi,
+            StatusPresensi::Hadir => $masuk['jam_masuk'] !== null && self::jam($masuk['jam_masuk']) >= self::jam($selesai)
+                ? StatusKehadiranKelas::Alpa
+                : StatusKehadiranKelas::Hadir,
+            default => null,
+        };
+    }
+
+    /**
+     * Id pertemuan pada $tanggal yang semesternya belum berakhir menurut
+     * WaktuSekolah, sebagai subkueri.
+     *
+     * @return Builder<PertemuanKelas>
+     */
+    private function pertemuanSemesterBerjalan(string $tanggal): Builder
+    {
+        return PertemuanKelas::query()
+            ->where('tanggal', $tanggal)
+            ->whereIn('semester_id', Semester::query()->where('tanggal_selesai', '>=', $this->waktuSekolah->hariIni())->select('id'))
+            ->select('id');
+    }
+
+    /**
      * Menutup satu tanggal; null kalau proses lain sudah menutupnya.
      *
      * @return array{tanggal: string, ada_pelajaran: bool, tidak_terisi: int, alpa: int, bolos: int}|null
@@ -519,6 +673,7 @@ class PenutupanJurnalService
             }
 
             $jumlah = $this->tetapkanAlpaBolos($tanggal, PertemuanKelas::query()->where('tanggal', $tanggal)->sharedLock()->pluck('id')->map(fn (mixed $id): int => (int) $id)->all());
+            $this->betulkanPembatalanIzin($tanggal, saatPenutupan: true);
 
             PenutupanJurnal::query()->where('tanggal', $tanggal)->update([
                 'ada_pelajaran' => $blok !== [],

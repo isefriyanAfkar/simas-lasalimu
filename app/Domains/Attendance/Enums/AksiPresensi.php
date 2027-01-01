@@ -28,6 +28,7 @@ enum AksiPresensi: string
     case AlasanJurnalOtomatisDisetel = 'alasan_jurnal_otomatis_disetel';
     case AlpaOtomatisDipulihkan = 'alpa_otomatis_dipulihkan';
     case KehadiranKelasDisesuaikanSkorsing = 'kehadiran_kelas_disesuaikan_skorsing';
+    case KehadiranKelasDibetulkanIzin = 'kehadiran_kelas_dibetulkan_izin';
     case CatatanIzinDitarik = 'catatan_izin_ditarik';
     case PresensiDikembalikan = 'presensi_dikembalikan';
     case PermohonanDicatat = 'permohonan_dicatat';
@@ -59,6 +60,7 @@ enum AksiPresensi: string
             self::AlasanJurnalOtomatisDisetel => 'Alasan jurnal otomatis disetel',
             self::AlpaOtomatisDipulihkan => 'Alpa otomatis dipulihkan karena skorsing dibatalkan',
             self::KehadiranKelasDisesuaikanSkorsing => 'Kehadiran kelas disesuaikan dengan skorsing',
+            self::KehadiranKelasDibetulkanIzin => 'Kehadiran kelas dibetulkan karena izin dibatalkan',
             self::CatatanIzinDitarik => 'Catatan izin ditarik',
             self::PresensiDikembalikan => 'Presensi dikembalikan karena izin dibatalkan',
             self::PermohonanDicatat => 'Permohonan izin dicatat',

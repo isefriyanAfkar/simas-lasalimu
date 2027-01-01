@@ -58,6 +58,7 @@ class PermohonanPresensiService
         private WaliKelasService $waliKelas,
         private PresensiGerbangService $gerbang,
         private SkorsingPresensi $skorsingPresensi,
+        private PenutupanJurnalService $penutupanJurnal,
     ) {}
 
     /**
@@ -419,29 +420,38 @@ class PermohonanPresensiService
         return $rencana(TindakanPembatalan::Hadir, $jamTap, PresensiGerbangService::menitTerlambat(substr($jamTap, 0, 5).':00', $jam->batasMasuk));
     }
 
+    /**
+     * Mengubah presensi gerbang satu tanggal menurut $rencana, lalu
+     * membetulkan kehadiran kelasnya. Baris kelas ditandai SEBELUM gerbang
+     * berubah, supaya penyesuaian otomatis jurnal tidak menjadikannya bolos.
+     * Tindakan yang tidak menyentuh gerbang tidak menyentuh jurnal.
+     */
     private function kembalikanPresensi(User $pelaku, PermohonanPresensi $permohonan, PermohonanPresensiHari $hari, RencanaHariBatal $rencana): void
     {
-        $rekap = $this->gerbang->catatanSiswa((int) $hari->siswa_id, $rencana->tanggal, kunci: true);
+        $siswaId = (int) $hari->siswa_id;
+        $rekap = $this->gerbang->catatanSiswa($siswaId, $rencana->tanggal, kunci: true);
 
-        if ($rekap === null) {
+        if ($rekap === null || ! in_array($rencana->tindakan, [TindakanPembatalan::Ditarik, TindakanPembatalan::Alpa, TindakanPembatalan::Hadir, TindakanPembatalan::HadirTanpaMasuk], true)) {
             return;
         }
 
         $status = $permohonan->jenis->statusPresensi();
         $penanda = $permohonan->penanda();
+        $this->penutupanJurnal->tandaiPembatalanIzin($rencana->tanggal, $siswaId, $status);
 
         match ($rencana->tindakan) {
             TindakanPembatalan::Ditarik => $this->gerbang->tarikCatatan($pelaku, $rekap, $status, $penanda),
             TindakanPembatalan::Alpa => $this->gerbang->kembalikanDariIzin($pelaku, $rekap, $status, null, $penanda),
             TindakanPembatalan::HadirTanpaMasuk => $this->gerbang->kembalikanDariIzin($pelaku, $rekap, $status, $rencana->jamTap, $penanda),
-            TindakanPembatalan::Hadir => $this->gerbang->koreksi($pelaku, $rekap, [
+            default => $this->gerbang->koreksi($pelaku, $rekap, [
                 'status' => StatusPresensi::Hadir->value,
                 'jam_masuk' => substr((string) $rencana->jamTap, 0, 5),
                 'keterangan' => null,
                 'alasan' => $penanda,
             ], $status),
-            default => null,
         };
+
+        $this->penutupanJurnal->betulkanPembatalanIzin($rencana->tanggal, $siswaId, $pelaku);
     }
 
     /**
