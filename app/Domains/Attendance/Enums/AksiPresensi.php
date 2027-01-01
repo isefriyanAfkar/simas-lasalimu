@@ -31,6 +31,10 @@ enum AksiPresensi: string
     case CatatanIzinDitarik = 'catatan_izin_ditarik';
     case PresensiDikembalikan = 'presensi_dikembalikan';
     case PermohonanDicatat = 'permohonan_dicatat';
+    case PermohonanDibatalkan = 'permohonan_dibatalkan';
+    case PermohonanDipendekkan = 'permohonan_dipendekkan';
+    case PermohonanDikonfirmasi = 'permohonan_dikonfirmasi';
+    case PermohonanDitolak = 'permohonan_ditolak';
 
     public function label(): string
     {
@@ -58,6 +62,10 @@ enum AksiPresensi: string
             self::CatatanIzinDitarik => 'Catatan izin ditarik',
             self::PresensiDikembalikan => 'Presensi dikembalikan karena izin dibatalkan',
             self::PermohonanDicatat => 'Permohonan izin dicatat',
+            self::PermohonanDibatalkan => 'Permohonan izin dibatalkan',
+            self::PermohonanDipendekkan => 'Permohonan izin dipendekkan',
+            self::PermohonanDikonfirmasi => 'Permohonan izin dikonfirmasi',
+            self::PermohonanDitolak => 'Permohonan izin ditolak',
         };
     }
 }

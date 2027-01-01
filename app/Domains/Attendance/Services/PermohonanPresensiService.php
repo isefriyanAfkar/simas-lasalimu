@@ -14,6 +14,7 @@ use App\Domains\Attendance\Enums\PemeriksaanPermohonan;
 use App\Domains\Attendance\Enums\StatusPermohonanHari;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Enums\SumberPresensi;
+use App\Domains\Attendance\Enums\TindakanPembatalan;
 use App\Domains\Attendance\Models\PermohonanPresensi;
 use App\Domains\Attendance\Models\PermohonanPresensiHari;
 use App\Domains\Attendance\Models\PresensiHarian;
@@ -23,6 +24,7 @@ use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -105,19 +107,7 @@ class PermohonanPresensiService
                     $permohonan->hari()->create(['siswa_id' => $siswa->getKey(), 'tanggal' => $satu]);
                 }
 
-                activity('presensi')
-                    ->causedBy($pelaku)
-                    ->performedOn($permohonan)
-                    ->event(AksiPresensi::PermohonanDicatat->value)
-                    ->withProperties([
-                        'siswa_id' => (int) $siswa->getKey(),
-                        'jenis' => $data['jenis'],
-                        'tanggal_mulai' => $data['tanggal_mulai'],
-                        'tanggal_selesai' => $data['tanggal_selesai'],
-                        'jumlah_hari' => count($tanggal),
-                        'label' => "{$permohonan->penanda()} {$siswa->user->name}",
-                    ])
-                    ->log(AksiPresensi::PermohonanDicatat->label());
+                $this->catatLog($pelaku, $permohonan, AksiPresensi::PermohonanDicatat, ['jumlah_hari' => count($tanggal)]);
 
                 return $permohonan;
             }, self::ATTEMPTS);
@@ -192,6 +182,405 @@ class PermohonanPresensiService
         }
 
         return $hasil;
+    }
+
+    /**
+     * Apa yang akan terjadi pada tiap tanggal aktif bila permohonan
+     * dibatalkan (atau dipendekkan mulai $tanggalMasuk), tanpa menulis apa
+     * pun. Hak aksesnya sama dengan batalkan.
+     *
+     * @return list<RencanaHariBatal>
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function rencanaPembatalan(User $pelaku, PermohonanPresensi $permohonan, ?string $tanggalMasuk = null): array
+    {
+        $sebagaiOperator = $this->pastikanBolehMembatalkan($pelaku, $permohonan);
+        $terkini = PermohonanPresensi::query()->findOrFail($permohonan->getKey());
+        $this->pastikanBelumDibatalkan($terkini);
+        $mulaiDari = $tanggalMasuk === null ? null : $this->mulaiDibatalkan($terkini, $tanggalMasuk);
+        $rencana = [];
+
+        foreach ($this->hariAktif($terkini, $mulaiDari) as $hari) {
+            $rencana[] = $this->rencanaHari($terkini, $hari, $sebagaiOperator, kunci: false);
+        }
+
+        return $rencana;
+    }
+
+    /**
+     * Membatalkan semua tanggal aktif. Boleh: wali kelas aktif rombel siswa
+     * saat ini, dan operator atau super admin. Wali kelas hanya bisa
+     * membatalkan tanggal yang paling lama MUNDUR_MAKS_HARI hari yang lalu;
+     * tanggal di semester yang sudah berakhir tidak bisa dibatalkan siapa
+     * pun. Semua tanggal dalam satu transaksi. Lihat rencanaHari untuk apa
+     * yang terjadi pada presensi tiap tanggal.
+     *
+     * @return list<RencanaHariBatal> hasil tiap tanggal
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function batalkan(User $pelaku, PermohonanPresensi $permohonan): array
+    {
+        return $this->batalkanMulai($pelaku, $permohonan, null);
+    }
+
+    /**
+     * Siswa masuk lebih cepat: membatalkan tanggal mulai $tanggalMasuk saja,
+     * dengan aturan yang sama dengan batalkan. Hasil pemeriksaan operator
+     * tidak berubah.
+     *
+     * @return list<RencanaHariBatal> hasil tiap tanggal
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function pendekkan(User $pelaku, PermohonanPresensi $permohonan, string $tanggalMasuk): array
+    {
+        return $this->batalkanMulai($pelaku, $permohonan, $tanggalMasuk);
+    }
+
+    /**
+     * Operator atau super admin membenarkan permohonan. Hanya menandai:
+     * presensi, jurnal, dan poin tidak berubah.
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function konfirmasi(User $pelaku, PermohonanPresensi $permohonan): void
+    {
+        $this->pastikanPemeriksa($pelaku);
+
+        DB::transaction(function () use ($pelaku, $permohonan): void {
+            $terkunci = $this->kunciPermohonan($permohonan);
+            $this->pastikanBisaDiperiksa($terkunci);
+            $this->tandaiDiperiksa($pelaku, $terkunci, PemeriksaanPermohonan::Dikonfirmasi);
+            $this->catatLog($pelaku, $terkunci, AksiPresensi::PermohonanDikonfirmasi);
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * Operator atau super admin menolak, dengan alasan (wajib, terlihat wali
+     * kelas, tidak masuk log). Semua tanggal aktif dibatalkan lewat jalur
+     * yang sama dengan batalkan, tanpa batas hari mundur, dan tidak bisa
+     * dicatat ulang wali kelas. Ditolak seluruhnya bila ada tanggal di
+     * semester yang sudah berakhir.
+     *
+     * @return list<RencanaHariBatal> hasil tiap tanggal
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function tolak(User $pelaku, PermohonanPresensi $permohonan, string $alasan): array
+    {
+        $this->pastikanPemeriksa($pelaku);
+        $alasan = self::rapikan($alasan);
+        Validator::make(['alasan' => $alasan], ['alasan' => ['required', 'string', 'max:500']], [], ['alasan' => 'alasan penolakan'])->validate();
+
+        return DB::transaction(function () use ($pelaku, $permohonan, $alasan): array {
+            $terkunci = $this->kunciPermohonan($permohonan);
+            $this->pastikanBisaDiperiksa($terkunci);
+            $hari = $terkunci->hari()->lockForUpdate()->get()->where('status', '!=', StatusPermohonanHari::Dibatalkan);
+
+            if ($hari->contains(fn (PermohonanPresensiHari $satu): bool => $this->semesterSudahBerakhir($satu->tanggal->toDateString()))) {
+                throw ValidationException::withMessages(['permohonan' => 'Sebagian tanggal permohonan ini ada di semester yang sudah berakhir, jadi tidak bisa ditolak.']);
+            }
+
+            PermohonanPresensiHari::query()->whereKey($hari->modelKeys())->update(['ditolak' => true]);
+            $this->tandaiDiperiksa($pelaku, $terkunci, PemeriksaanPermohonan::Ditolak, $alasan);
+            $hasil = $this->batalkanHari($pelaku, $terkunci, null, sebagaiOperator: true);
+            $this->catatLog($pelaku, $terkunci, AksiPresensi::PermohonanDitolak, ['jumlah_hari' => count($hasil)]);
+
+            return $hasil;
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * @return list<RencanaHariBatal>
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    private function batalkanMulai(User $pelaku, PermohonanPresensi $permohonan, ?string $tanggalMasuk): array
+    {
+        $sebagaiOperator = $this->pastikanBolehMembatalkan($pelaku, $permohonan);
+
+        return DB::transaction(function () use ($pelaku, $permohonan, $tanggalMasuk, $sebagaiOperator): array {
+            $terkunci = $this->kunciPermohonan($permohonan);
+            $this->pastikanBelumDibatalkan($terkunci);
+            $mulaiDari = $tanggalMasuk === null ? null : $this->mulaiDibatalkan($terkunci, $tanggalMasuk);
+            $hasil = $this->batalkanHari($pelaku, $terkunci, $mulaiDari, $sebagaiOperator);
+            $jumlah = count(array_filter($hasil, fn (RencanaHariBatal $satu): bool => $satu->tindakan->membatalkanHari()));
+
+            if ($hasil !== [] && $jumlah === 0) {
+                throw ValidationException::withMessages(['permohonan' => $sebagaiOperator
+                    ? 'Tidak ada tanggal yang bisa dibatalkan: semesternya sudah berakhir.'
+                    : 'Tidak ada tanggal yang bisa dibatalkan lagi. Hubungi operator.']);
+            }
+
+            $this->catatLog(
+                $pelaku,
+                $terkunci,
+                $mulaiDari === null ? AksiPresensi::PermohonanDibatalkan : AksiPresensi::PermohonanDipendekkan,
+                ['jumlah_hari' => $jumlah, ...($mulaiDari === null ? [] : ['mulai_dari' => $mulaiDari])],
+            );
+
+            return $hasil;
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * Satu-satunya jalur pembatalan tanggal, dipakai batalkan, pendekkan, dan
+     * tolak. Harus dipanggil di dalam transaksi dengan permohonan terkunci.
+     * Permohonan ditandai dibatalkan bila tidak ada tanggal aktif tersisa.
+     *
+     * @return list<RencanaHariBatal>
+     */
+    private function batalkanHari(User $pelaku, PermohonanPresensi $permohonan, ?string $mulaiDari, bool $sebagaiOperator): array
+    {
+        $hasil = [];
+
+        foreach ($this->hariAktif($permohonan, $mulaiDari, kunci: true) as $hari) {
+            $rencana = $this->rencanaHari($permohonan, $hari, $sebagaiOperator, kunci: true);
+            $this->kembalikanPresensi($pelaku, $permohonan, $hari, $rencana);
+
+            if ($rencana->tindakan->membatalkanHari()) {
+                $hari->update(['status' => StatusPermohonanHari::Dibatalkan, 'dibatalkan_pada' => $this->waktuSekolah->sekarang()]);
+            }
+
+            $hasil[] = $rencana;
+        }
+
+        if ($this->hariAktif($permohonan, null)->isEmpty()) {
+            $permohonan->update(['dibatalkan_oleh' => $pelaku->getKey(), 'dibatalkan_pada' => $this->waktuSekolah->sekarang()]);
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Keputusan untuk satu tanggal. Yang belum diterapkan cukup dibatalkan.
+     * Yang sudah diterapkan: tetap berlaku bila semesternya berakhir atau
+     * (wali kelas) lewat batas hari; tidak disentuh bila catatannya bukan
+     * lagi buatan permohonan ini; bila ada tap yang ditolak karena izin ini,
+     * menjadi hadir dari jam tap pertama; tanpa tap, catatan ditarik selama
+     * gerbang belum ditutup atau hari itu tidak menuntut kehadiran, selain
+     * itu kembali menjadi alpa.
+     */
+    private function rencanaHari(PermohonanPresensi $permohonan, PermohonanPresensiHari $hari, bool $sebagaiOperator, bool $kunci): RencanaHariBatal
+    {
+        $tanggal = $hari->tanggal->toDateString();
+        $rencana = fn (TindakanPembatalan $tindakan, ?string $jamTap = null, ?int $menit = null): RencanaHariBatal => new RencanaHariBatal((int) $hari->getKey(), $tanggal, $tindakan, $jamTap, $menit);
+
+        if ($hari->status !== StatusPermohonanHari::Diterapkan) {
+            return $rencana(TindakanPembatalan::BelumBerlaku);
+        }
+
+        if ($this->semesterSudahBerakhir($tanggal)) {
+            return $rencana(TindakanPembatalan::SemesterBerakhir);
+        }
+
+        if (! $sebagaiOperator && $tanggal < $this->batasMundur()) {
+            return $rencana(TindakanPembatalan::LewatBatas);
+        }
+
+        $siswaId = (int) $hari->siswa_id;
+        // Penutupan dikunci lebih dulu, urutan yang sama dengan tarikCatatan.
+        $ditutup = $this->gerbang->gerbangSudahDitutup($tanggal, $kunci);
+        $rekap = $this->gerbang->catatanSiswa($siswaId, $tanggal, $kunci);
+
+        if ($rekap === null) {
+            return $rencana(TindakanPembatalan::CatatanHilang);
+        }
+
+        if ((int) $rekap->getKey() !== $hari->presensi_harian_id || $rekap->status !== $permohonan->jenis->statusPresensi() || $rekap->keterangan !== $permohonan->penanda()) {
+            return $rencana(TindakanPembatalan::SudahDiubah);
+        }
+
+        $jamTap = $hari->diterapkan_pada === null ? null : $this->gerbang->jamTapDitolakPertama($rekap, $hari->diterapkan_pada);
+        $jam = $this->gerbang->wajibHadir($siswaId, $tanggal)
+            ? $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)->jam
+            : null;
+
+        if ($jam === null) {
+            return $rencana($jamTap !== null || $this->gerbang->adaScan($rekap) ? TindakanPembatalan::TidakWajib : TindakanPembatalan::Ditarik);
+        }
+
+        if ($jamTap === null) {
+            return $rencana($ditutup || $this->gerbang->adaScan($rekap) ? TindakanPembatalan::Alpa : TindakanPembatalan::Ditarik);
+        }
+
+        if (substr($jamTap, 0, 5) >= substr($jam->mulaiPulang, 0, 5)) {
+            return $rencana(TindakanPembatalan::HadirTanpaMasuk, $jamTap);
+        }
+
+        return $rencana(TindakanPembatalan::Hadir, $jamTap, PresensiGerbangService::menitTerlambat(substr($jamTap, 0, 5).':00', $jam->batasMasuk));
+    }
+
+    private function kembalikanPresensi(User $pelaku, PermohonanPresensi $permohonan, PermohonanPresensiHari $hari, RencanaHariBatal $rencana): void
+    {
+        $rekap = $this->gerbang->catatanSiswa((int) $hari->siswa_id, $rencana->tanggal, kunci: true);
+
+        if ($rekap === null) {
+            return;
+        }
+
+        $status = $permohonan->jenis->statusPresensi();
+        $penanda = $permohonan->penanda();
+
+        match ($rencana->tindakan) {
+            TindakanPembatalan::Ditarik => $this->gerbang->tarikCatatan($pelaku, $rekap, $status, $penanda),
+            TindakanPembatalan::Alpa => $this->gerbang->kembalikanDariIzin($pelaku, $rekap, $status, null, $penanda),
+            TindakanPembatalan::HadirTanpaMasuk => $this->gerbang->kembalikanDariIzin($pelaku, $rekap, $status, $rencana->jamTap, $penanda),
+            TindakanPembatalan::Hadir => $this->gerbang->koreksi($pelaku, $rekap, [
+                'status' => StatusPresensi::Hadir->value,
+                'jam_masuk' => substr((string) $rencana->jamTap, 0, 5),
+                'keterangan' => null,
+                'alasan' => $penanda,
+            ], $status),
+            default => null,
+        };
+    }
+
+    /**
+     * @return Collection<int, PermohonanPresensiHari> tanggal yang masih
+     *                                                 menunggu, diterapkan, atau gagal, urut tanggal
+     */
+    private function hariAktif(PermohonanPresensi $permohonan, ?string $mulaiDari, bool $kunci = false): Collection
+    {
+        return PermohonanPresensiHari::query()
+            ->where('permohonan_presensi_id', $permohonan->getKey())
+            ->whereIn('status', array_map(fn (StatusPermohonanHari $status): string => $status->value, StatusPermohonanHari::yangAktif()))
+            ->when($mulaiDari !== null, fn (Builder $query): Builder => $query->where('tanggal', '>=', $mulaiDari))
+            ->when($kunci, fn (Builder $query): Builder => $query->lockForUpdate())
+            ->orderBy('tanggal')
+            ->get();
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function mulaiDibatalkan(PermohonanPresensi $permohonan, string $tanggalMasuk): string
+    {
+        Validator::make(['tanggal_masuk' => $tanggalMasuk], ['tanggal_masuk' => ['required', 'date_format:Y-m-d']], [], ['tanggal_masuk' => 'tanggal masuk'])->validate();
+
+        $selesai = $permohonan->tanggal_selesai->toDateString();
+
+        if ($tanggalMasuk > $selesai) {
+            throw ValidationException::withMessages(['tanggal_masuk' => "Tanggal masuk harus di dalam rentang permohonan (sampai {$selesai})."]);
+        }
+
+        return $tanggalMasuk;
+    }
+
+    private function kunciPermohonan(PermohonanPresensi $permohonan): PermohonanPresensi
+    {
+        return PermohonanPresensi::query()->lockForUpdate()->findOrFail($permohonan->getKey());
+    }
+
+    /**
+     * Operator atau super admin.
+     */
+    private function bolehMemeriksa(User $pelaku): bool
+    {
+        return $pelaku->status_aktif && $pelaku->can('Update:PermohonanPresensi');
+    }
+
+    /**
+     * @throws AuthorizationException
+     */
+    private function pastikanPemeriksa(User $pelaku): void
+    {
+        if (! $this->bolehMemeriksa($pelaku)) {
+            throw new AuthorizationException('Hanya operator yang bisa memeriksa permohonan.');
+        }
+    }
+
+    /**
+     * @return bool true bila $pelaku membatalkan sebagai operator, false bila
+     *              sebagai wali kelas siswa itu
+     *
+     * @throws AuthorizationException
+     */
+    private function pastikanBolehMembatalkan(User $pelaku, PermohonanPresensi $permohonan): bool
+    {
+        if ($this->bolehMemeriksa($pelaku)) {
+            return true;
+        }
+
+        $siswa = Siswa::query()->find($permohonan->siswa_id);
+
+        if ($siswa === null || $this->rombelYangDiwalikan($pelaku, $siswa) === null) {
+            throw new AuthorizationException('Hanya wali kelas siswa itu atau operator yang bisa membatalkan izinnya.');
+        }
+
+        return false;
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function pastikanBelumDibatalkan(PermohonanPresensi $permohonan): void
+    {
+        if ($permohonan->dibatalkan_pada !== null) {
+            throw ValidationException::withMessages(['permohonan' => 'Permohonan ini sudah dibatalkan.']);
+        }
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function pastikanBisaDiperiksa(PermohonanPresensi $permohonan): void
+    {
+        if ($permohonan->pemeriksaan !== PemeriksaanPermohonan::BelumDiperiksa) {
+            throw ValidationException::withMessages(['permohonan' => "Permohonan ini sudah diperiksa: {$permohonan->pemeriksaan->label()}."]);
+        }
+
+        $this->pastikanBelumDibatalkan($permohonan);
+    }
+
+    private function tandaiDiperiksa(User $pelaku, PermohonanPresensi $permohonan, PemeriksaanPermohonan $hasil, ?string $alasanPenolakan = null): void
+    {
+        $permohonan->update([
+            'pemeriksaan' => $hasil,
+            'diperiksa_oleh' => $pelaku->getKey(),
+            'diperiksa_pada' => $this->waktuSekolah->sekarang(),
+            'alasan_penolakan' => $alasanPenolakan,
+        ]);
+    }
+
+    /**
+     * Log aktivitas permohonan, tanpa alasan izin maupun alasan penolakan.
+     *
+     * @param  array<string, mixed>  $tambahan
+     */
+    private function catatLog(User $pelaku, PermohonanPresensi $permohonan, AksiPresensi $aksi, array $tambahan = []): void
+    {
+        activity('presensi')
+            ->causedBy($pelaku)
+            ->performedOn($permohonan)
+            ->event($aksi->value)
+            ->withProperties([
+                'siswa_id' => (int) $permohonan->siswa_id,
+                'jenis' => $permohonan->jenis->value,
+                'tanggal_mulai' => $permohonan->tanggal_mulai->toDateString(),
+                'tanggal_selesai' => $permohonan->tanggal_selesai->toDateString(),
+                ...$tambahan,
+                'label' => "{$permohonan->penanda()} {$permohonan->siswa?->user->name}",
+            ])
+            ->log($aksi->label());
+    }
+
+    private function batasMundur(): string
+    {
+        return CarbonImmutable::parse($this->waktuSekolah->hariIni())->subDays(self::MUNDUR_MAKS_HARI)->toDateString();
+    }
+
+    private static function rapikan(string $teks): string
+    {
+        return trim((string) preg_replace('/[\s\p{Z}]+/u', ' ', $teks));
     }
 
     private function terapkanDalamTransaksi(int $hariId): void
@@ -328,9 +717,7 @@ class PermohonanPresensiService
      */
     private function validasi(array $data): array
     {
-        $data['alasan'] = is_string($data['alasan'] ?? null)
-            ? trim((string) preg_replace('/[\s\p{Z}]+/u', ' ', $data['alasan']))
-            : null;
+        $data['alasan'] = is_string($data['alasan'] ?? null) ? self::rapikan($data['alasan']) : null;
 
         $validator = Validator::make($data, [
             'jenis' => ['bail', 'required', 'string', Rule::enum(JenisPermohonan::class)],
@@ -367,7 +754,7 @@ class PermohonanPresensiService
         }
 
         $hariIni = $this->waktuSekolah->hariIni();
-        $batas = CarbonImmutable::parse($hariIni)->subDays(self::MUNDUR_MAKS_HARI)->toDateString();
+        $batas = $this->batasMundur();
 
         if ($mulai < $batas) {
             return ['tanggal_mulai' => 'Tanggal mulai paling jauh '.self::MUNDUR_MAKS_HARI." hari ke belakang, yaitu {$batas}."];

@@ -359,7 +359,7 @@ class PresensiGerbangService
                 'tanggal' => $tanggal,
                 'status' => $status,
                 'jam_masuk' => $jamMasuk,
-                'menit_terlambat' => $jamMasuk === null ? null : max(0, intdiv(self::detik($jamMasuk) - self::detik($jamPresensi->batasMasuk), 60)),
+                'menit_terlambat' => $jamMasuk === null ? null : self::menitTerlambat($jamMasuk, $jamPresensi->batasMasuk),
                 'sumber' => SumberPresensi::Manual,
                 'keterangan' => $data['keterangan'],
                 'rombel_id' => $orang['rombel_id'],
@@ -481,7 +481,7 @@ class PresensiGerbangService
                 'menit_terlambat' => match (true) {
                     $jamMasuk === $terkunci->jam_masuk => $terkunci->menit_terlambat,
                     $jamMasuk === null || $jamPresensi === null => null,
-                    default => max(0, intdiv(self::detik($jamMasuk) - self::detik($jamPresensi->batasMasuk), 60)),
+                    default => self::menitTerlambat($jamMasuk, $jamPresensi->batasMasuk),
                 },
                 'keterangan' => array_key_exists('keterangan', $data) ? $data['keterangan'] : $terkunci->keterangan,
             ];
@@ -690,6 +690,15 @@ class PresensiGerbangService
         }
 
         return $terkunci;
+    }
+
+    /**
+     * Menit penuh sesudah batas masuk: untuk batas 07:15, jam 07:15:59 masih
+     * tepat waktu dan 07:16:00 terlambat 1 menit.
+     */
+    public static function menitTerlambat(string $jamMasuk, string $batasMasuk): int
+    {
+        return max(0, intdiv(self::detik($jamMasuk) - self::detik($batasMasuk), 60));
     }
 
     /**
@@ -926,7 +935,7 @@ class PresensiGerbangService
                 return $this->simpanScan($scan, HasilScan::Ganda, $status, $jam, $orang, $rekap, $status);
             }
 
-            $menitTerlambat = max(0, intdiv(self::detik($jam) - self::detik($jamPresensi->batasMasuk), 60));
+            $menitTerlambat = self::menitTerlambat($jam, $jamPresensi->batasMasuk);
             $rekap = PresensiHarian::query()->create([
                 ...$this->rekapBaru($kartu, $tanggal, $rombelId, $perangkat),
                 'jam_masuk' => $jam,
