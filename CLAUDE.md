@@ -443,7 +443,8 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   bolos. Alasan izin dan alasan penolakan tidak pernah dikirim ke presensi,
   jurnal, atau log; yang ditulis hanya "Permohonan #id". "Tidak hadir" dari
   guru menjadi alpa tanpa poin sesudah izin dibatalkan. Catatan dari
-  permohonan aktif tidak bisa dikoreksi lewat Presensi Harian.
+  permohonan aktif tidak bisa dikoreksi lewat Presensi Harian; sesudah
+  semester tanggal itu berakhir, boleh dikoreksi lagi.
 - Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
   disimpan atau dirakit sendiri. Selalu
   baca lewat $rombel->nama, atau App\Domains\Academic\Models\Rombel::namaDari()
