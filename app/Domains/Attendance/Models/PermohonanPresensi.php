@@ -11,8 +11,10 @@ use App\Domains\People\Models\Siswa;
 use Carbon\CarbonInterface;
 use Database\Factories\PermohonanPresensiFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -62,6 +64,18 @@ class PermohonanPresensi extends Model
     protected $attributes = [
         'pemeriksaan' => 'belum_diperiksa',
     ];
+
+    /**
+     * Yang masih menunggu diperiksa operator: belum diperiksa dan belum
+     * dibatalkan. Dipakai urutan, filter, dan angka di menu operator.
+     *
+     * @param  Builder<PermohonanPresensi>  $query
+     */
+    #[Scope]
+    protected function menungguPemeriksaan(Builder $query): void
+    {
+        $query->where('pemeriksaan', PemeriksaanPermohonan::BelumDiperiksa->value)->whereNull('dibatalkan_pada');
+    }
 
     /**
      * "Permohonan #12": keterangan yang ditulis ke presensi gerbang dan log.

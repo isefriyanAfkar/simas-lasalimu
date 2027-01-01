@@ -9,14 +9,13 @@ use App\Domains\Attendance\Models\PermohonanPresensi;
 use App\Domains\Attendance\Models\PermohonanPresensiHari;
 use App\Domains\Attendance\Services\BuktiPermohonan;
 use App\Domains\Attendance\Services\PermohonanPresensiService;
-use App\Domains\Attendance\Services\RencanaHariBatal;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
+use App\Filament\Support\AksiPermohonan;
 use App\Filament\Support\GalatValidasi;
 use App\Filament\Support\KhususGuru;
 use App\Filament\Support\TampilanPermohonan;
 use BackedEnum;
-use Closure;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -183,12 +182,7 @@ class IzinSiswa extends Page implements HasTable
             ->emptyStateHeading('Belum ada permohonan')
             ->emptyStateDescription('Izin dan sakit yang Anda catat muncul di sini.')
             ->recordActions([
-                Action::make('bukti')
-                    ->label('Lihat bukti')
-                    ->icon(Heroicon::OutlinedPaperClip)
-                    ->visible(fn (PermohonanPresensi $record): bool => $record->bukti_path !== null)
-                    ->url(fn (PermohonanPresensi $record): string => route('permohonan.bukti', $record))
-                    ->openUrlInNewTab(),
+                AksiPermohonan::bukti(),
                 Action::make('masukLebihCepat')
                     ->label('Masuk lebih cepat')
                     ->icon(Heroicon::OutlinedArrowUturnLeft)
@@ -209,32 +203,17 @@ class IzinSiswa extends Page implements HasTable
                             ->label('Yang akan terjadi')
                             ->html()
                             ->state(fn (PermohonanPresensi $record, Get $get): string|HtmlString => is_string($get('tanggal_masuk')) && $get('tanggal_masuk') !== ''
-                                ? self::pratinjau($record, substr($get('tanggal_masuk'), 0, 10))
+                                ? AksiPermohonan::pratinjau($record, substr($get('tanggal_masuk'), 0, 10))
                                 : 'Pilih tanggal dulu.'),
                     ])
                     ->action(function (PermohonanPresensi $record, array $data, Action $action): void {
-                        self::jalankanPembatalan(
+                        AksiPermohonan::jalankanPembatalan(
                             fn (): array => app(PermohonanPresensiService::class)->pendekkan(self::pelaku(), $record, substr((string) $data['tanggal_masuk'], 0, 10)),
                             "{$record->jenis->label()} dipendekkan",
                             $action,
                         );
                     }),
-                Action::make('batalkan')
-                    ->label('Batalkan')
-                    ->icon(Heroicon::OutlinedXCircle)
-                    ->color('danger')
-                    ->visible(fn (PermohonanPresensi $record): bool => $record->dibatalkan_pada === null)
-                    ->requiresConfirmation()
-                    ->modalHeading(fn (PermohonanPresensi $record): string => 'Batalkan '.mb_strtolower($record->jenis->label())." {$record->siswa?->user->name}?")
-                    ->modalDescription(fn (PermohonanPresensi $record): string|HtmlString => self::pratinjau($record, null))
-                    ->modalSubmitActionLabel('Ya, batalkan')
-                    ->action(function (PermohonanPresensi $record, Action $action): void {
-                        self::jalankanPembatalan(
-                            fn (): array => app(PermohonanPresensiService::class)->batalkan(self::pelaku(), $record),
-                            "{$record->jenis->label()} dibatalkan",
-                            $action,
-                        );
-                    }),
+                AksiPermohonan::batalkan(),
             ]);
     }
 
@@ -269,23 +248,6 @@ class IzinSiswa extends Page implements HasTable
         ($bersih ? $notifikasi->success() : $notifikasi->warning()->persistent())->send();
     }
 
-    /**
-     * Hasil tiap tanggal bila dibatalkan (atau dipendekkan mulai
-     * $tanggalMasuk), atau pesan penolakan Service.
-     */
-    private static function pratinjau(PermohonanPresensi $permohonan, ?string $tanggalMasuk): string|HtmlString
-    {
-        try {
-            $rencana = app(PermohonanPresensiService::class)->rencanaPembatalan(self::pelaku(), $permohonan, $tanggalMasuk);
-        } catch (ValidationException $exception) {
-            return (string) collect($exception->errors())->flatten()->first();
-        } catch (AuthorizationException $exception) {
-            return $exception->getMessage();
-        }
-
-        return $rencana === [] ? 'Tidak ada tanggal yang masih berlaku.' : TampilanPermohonan::gabung(TampilanPermohonan::barisRencana($rencana));
-    }
-
     private static function tanggalMasukBawaan(PermohonanPresensi $permohonan): string
     {
         $hariIni = app(WaktuSekolah::class)->hariIni();
@@ -293,40 +255,8 @@ class IzinSiswa extends Page implements HasTable
         return min(max($hariIni, $permohonan->tanggal_mulai->toDateString()), $permohonan->tanggal_selesai->toDateString());
     }
 
-    /**
-     * @param  Closure(): list<RencanaHariBatal>  $kerja
-     */
-    private static function jalankanPembatalan(Closure $kerja, string $judul, Action $action): void
-    {
-        try {
-            $hasil = $kerja();
-        } catch (ValidationException $exception) {
-            if (array_key_exists('tanggal_masuk', $exception->errors())) {
-                throw GalatValidasi::prefix($exception, 'mountedActions.'.($action->getNestingIndex() ?? 0).'.data');
-            }
-
-            Notification::make()->danger()->persistent()->title((string) collect($exception->errors())->flatten()->first())->send();
-
-            return;
-        } catch (AuthorizationException $exception) {
-            Notification::make()->danger()->persistent()->title($exception->getMessage())->send();
-
-            return;
-        }
-
-        Notification::make()
-            ->success()
-            ->persistent()
-            ->title($judul)
-            ->body(TampilanPermohonan::gabung(TampilanPermohonan::barisRencana($hasil))->toHtml())
-            ->send();
-    }
-
     private static function pelaku(): User
     {
-        /** @var User $pelaku */
-        $pelaku = Filament::auth()->user();
-
-        return $pelaku;
+        return AksiPermohonan::pelaku();
     }
 }

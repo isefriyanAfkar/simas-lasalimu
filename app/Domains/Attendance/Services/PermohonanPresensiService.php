@@ -316,6 +316,14 @@ class PermohonanPresensiService
     }
 
     /**
+     * Banyaknya permohonan yang masih menunggu diperiksa operator.
+     */
+    public function jumlahMenungguPemeriksaan(): int
+    {
+        return PermohonanPresensi::query()->menungguPemeriksaan()->count();
+    }
+
+    /**
      * Operator atau super admin membenarkan permohonan. Hanya menandai:
      * presensi, jurnal, dan poin tidak berubah.
      *

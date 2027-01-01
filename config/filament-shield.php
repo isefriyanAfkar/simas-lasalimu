@@ -41,6 +41,7 @@ use App\Filament\Resources\PengecualianWaktuPresensis\PengecualianWaktuPresensiR
 use App\Filament\Resources\PenggantianGurus\PenggantianGuruResource;
 use App\Filament\Resources\PenugasanMengajars\PenugasanMengajarResource;
 use App\Filament\Resources\PeriodeKhususes\PeriodeKhususResource;
+use App\Filament\Resources\PermohonanPresensis\PermohonanPresensiResource;
 use App\Filament\Resources\PertemuanKelas\PertemuanKelasResource;
 use App\Filament\Resources\PolaJams\PolaJamResource;
 use App\Filament\Resources\PresensiHarians\PresensiHarianResource;
@@ -265,6 +266,7 @@ return [
             PertemuanKelasResource::class,
             AturanPoinResource::class,
             KodeSuratResource::class,
+            PermohonanPresensiResource::class,
         ],
     ],
 
