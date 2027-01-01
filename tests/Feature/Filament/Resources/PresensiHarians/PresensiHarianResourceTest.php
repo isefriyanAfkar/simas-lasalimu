@@ -8,7 +8,10 @@ use App\Domains\Academic\Models\Rombel;
 use App\Domains\Academic\Models\Semester;
 use App\Domains\Academic\Models\TahunAjaran;
 use App\Domains\Attendance\Enums\KelompokPresensi;
+use App\Domains\Attendance\Enums\StatusPermohonanHari;
 use App\Domains\Attendance\Enums\StatusPresensi;
+use App\Domains\Attendance\Models\PermohonanPresensi;
+use App\Domains\Attendance\Models\PermohonanPresensiHari;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\KartuPresensiService;
 use App\Domains\Foundation\Enums\Peran;
@@ -137,6 +140,20 @@ class PresensiHarianResourceTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame(StatusPresensi::Sakit, $rekap->refresh()->status);
+    }
+
+    public function test_koreksi_catatan_dari_permohonan_aktif_ditolak_dan_pesannya_tampil_di_layar(): void
+    {
+        $this->actingAs($this->petugas);
+        $rekap = PresensiHarian::factory()->create(['siswa_id' => $this->budi->id, 'tanggal' => '2026-12-01', 'status' => StatusPresensi::Izin, 'jam_masuk' => null, 'menit_terlambat' => null]);
+        $permohonan = PermohonanPresensi::factory()->create(['siswa_id' => $this->budi->id, 'tanggal_mulai' => '2026-12-01', 'tanggal_selesai' => '2026-12-01']);
+        PermohonanPresensiHari::factory()->for($permohonan, 'permohonan')->create(['tanggal' => '2026-12-01', 'status' => StatusPermohonanHari::Diterapkan, 'presensi_harian_id' => $rekap->id]);
+
+        Livewire::test(ListPresensiHarians::class)
+            ->callAction(TestAction::make('koreksi')->table($rekap), ['status' => 'sakit', 'alasan' => 'Surat dokter'])
+            ->assertHasFormErrors(['status' => "Catatan ini berasal dari Permohonan #{$permohonan->id}. Batalkan permohonannya lebih dulu; bila Anda tidak berwenang, hubungi operator."]);
+
+        $this->assertSame(StatusPresensi::Izin, $rekap->refresh()->status);
     }
 
     public function test_presensi_manual_menawarkan_dispensasi_untuk_siswa_dan_dinas_luar_untuk_ptk(): void

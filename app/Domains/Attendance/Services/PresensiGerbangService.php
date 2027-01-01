@@ -9,12 +9,14 @@ use App\Domains\Attendance\Enums\HasilScan;
 use App\Domains\Attendance\Enums\JenisKejadianPresensi;
 use App\Domains\Attendance\Enums\JenisPresensi;
 use App\Domains\Attendance\Enums\KelompokPresensi;
+use App\Domains\Attendance\Enums\StatusPermohonanHari;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Enums\SumberPresensi;
 use App\Domains\Attendance\Events\PresensiDihapus;
 use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Models\KartuPresensi;
 use App\Domains\Attendance\Models\PenutupanPresensi;
+use App\Domains\Attendance\Models\PermohonanPresensiHari;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Models\ScanPresensi;
 use App\Domains\Foundation\Models\User;
@@ -406,6 +408,11 @@ class PresensiGerbangService
      * ditolak bila status catatan (dibaca sesudah dikunci) sudah lain, supaya
      * tulisan petugas lain tidak tertimpa.
      *
+     * Catatan buatan permohonan izin atau sakit yang masih aktif ditolak untuk
+     * semua peran selama semester tanggalnya belum berakhir; permohonannya
+     * dibatalkan lebih dulu. Hanya pembatalan oleh PermohonanPresensiService
+     * yang mengisi $olehPermohonan, karena saat itu harinya masih aktif.
+     *
      * sumber catatan menjadi koreksi dan diubah_oleh petugas itu. Dicatat di
      * log (event presensi_dikoreksi) dengan nilai lama, nilai baru, dan
      * alasannya, lalu diumumkan dengan PresensiTercatat (koreksi) sesudah
@@ -421,7 +428,7 @@ class PresensiGerbangService
      *
      * @throws ValidationException
      */
-    public function koreksi(User $petugas, PresensiHarian $rekap, array $data, ?StatusPresensi $statusDiharapkan = null): PresensiHarian
+    public function koreksi(User $petugas, PresensiHarian $rekap, array $data, ?StatusPresensi $statusDiharapkan = null, bool $olehPermohonan = false): PresensiHarian
     {
         $data['alasan'] = is_string($data['alasan'] ?? null) ? self::rapikan($data['alasan']) : null;
 
@@ -451,8 +458,12 @@ class PresensiGerbangService
 
         $validator->validate();
 
-        return DB::transaction(function () use ($petugas, $rekap, $data, $statusDiharapkan): PresensiHarian {
+        return DB::transaction(function () use ($petugas, $rekap, $data, $statusDiharapkan, $olehPermohonan): PresensiHarian {
             $terkunci = PresensiHarian::query()->lockForUpdate()->findOrFail($rekap->getKey());
+
+            if (! $olehPermohonan) {
+                $this->pastikanBukanDariPermohonanAktif($terkunci);
+            }
 
             if ($statusDiharapkan !== null && $terkunci->status !== $statusDiharapkan) {
                 throw ValidationException::withMessages(['status' => self::PESAN_SUDAH_DIUBAH]);
@@ -518,6 +529,37 @@ class PresensiGerbangService
 
             return $rekap->refresh();
         }, self::ATTEMPTS);
+    }
+
+    /**
+     * Menolak koreksi catatan buatan permohonan izin atau sakit yang masih
+     * aktif, selama semester tanggalnya belum berakhir. Dibaca tanpa kunci
+     * sesudah catatan dikunci, sehingga pembatalan yang sedang berjalan (yang
+     * memegang kunci catatan itu) sudah selesai lebih dulu.
+     *
+     * @throws ValidationException
+     */
+    private function pastikanBukanDariPermohonanAktif(PresensiHarian $rekap): void
+    {
+        $hari = PermohonanPresensiHari::query()
+            ->with('permohonan')
+            ->where('presensi_harian_id', $rekap->getKey())
+            ->where('status', StatusPermohonanHari::Diterapkan->value)
+            ->first();
+
+        if ($hari === null) {
+            return;
+        }
+
+        $semester = $this->periodeAkademik->semesterPada($rekap->tanggal->toDateString());
+
+        if ($semester !== null && $semester->tanggal_selesai->toDateString() < $this->waktuSekolah->hariIni()) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'status' => "Catatan ini berasal dari {$hari->permohonan->penanda()}. Batalkan permohonannya lebih dulu; bila Anda tidak berwenang, hubungi operator.",
+        ]);
     }
 
     /**

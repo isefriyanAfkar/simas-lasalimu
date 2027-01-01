@@ -448,7 +448,7 @@ class PermohonanPresensiService
                 'jam_masuk' => substr((string) $rencana->jamTap, 0, 5),
                 'keterangan' => null,
                 'alasan' => $penanda,
-            ], $status),
+            ], $status, olehPermohonan: true),
         };
 
         $this->penutupanJurnal->betulkanPembatalanIzin($rencana->tanggal, $siswaId, $pelaku);

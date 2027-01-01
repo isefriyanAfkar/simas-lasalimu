@@ -12,7 +12,6 @@ use App\Domains\Attendance\Models\PermohonanPresensiHari;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\PenutupanPresensiService;
 use App\Domains\Attendance\Services\PermohonanPresensiService;
-use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Attendance\Services\RencanaHariBatal;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
@@ -183,7 +182,8 @@ class PermohonanPembatalanTest extends TestCase
     public function test_catatan_yang_sudah_diubah_petugas_tidak_disentuh(): void
     {
         $permohonan = $this->catat();
-        app(PresensiGerbangService::class)->koreksi($this->operator, $this->presensi('2026-12-07'), ['status' => 'sakit', 'alasan' => 'Surat dokter']);
+        // Koreksi lewat layar ditolak selama permohonannya aktif, jadi catatannya diubah langsung.
+        $this->presensi('2026-12-07')?->update(['status' => StatusPresensi::Sakit]);
 
         $hasil = $this->service()->batalkan($this->wali, $permohonan);
 
