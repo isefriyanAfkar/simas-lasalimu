@@ -359,6 +359,7 @@ class KunjunganServiceTest extends TestCase
         $ptk->user->update(['name' => 'Budiyati Guru']);
         $ptkPensiun = Ptk::factory()->create(['status' => StatusPtk::Pensiun]);
         $ptkPensiun->user->update(['name' => 'Budiman Pensiun']);
+        $this->petugas->update(['name' => 'Petugas Perpustakaan']);
 
         $menurutNama = $this->service()->cariPengunjung($this->petugas, 'Budi');
         $menurutNis = $this->service()->cariPengunjung($this->petugas, '2026000555');
