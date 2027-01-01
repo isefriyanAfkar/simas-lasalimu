@@ -3,6 +3,7 @@
 namespace App\Filament\Guru\Pages;
 
 use App\Domains\Attendance\Enums\AlasanTidakTerlaksana;
+use App\Domains\Attendance\Enums\PenandaKehadiran;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
 use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Services\BlokPertemuan;
@@ -121,11 +122,29 @@ class IsiJurnal extends Page
     public array $kehadiran = [];
 
     /**
+     * Peserta yang saat halaman dibuka bertanda izin atau sakit, dikirim
+     * bersama isian supaya simpan dari halaman yang izinnya sudah dibatalkan
+     * ditolak.
+     *
+     * @var list<int>
+     */
+    #[Locked]
+    public array $berizin = [];
+
+    /**
      * Versi jurnal saat halaman dibuka (JurnalMengajarService::versi), dikirim
      * bersama isian supaya simpan dari halaman basi ditolak.
      */
     #[Locked]
     public ?string $versi = null;
+
+    /**
+     * Versi yang disimpan bersama draf di HP: $versi, ditambah id peserta
+     * yang izin atau sakitnya hari itu dibatalkan, supaya draf dari sebelum
+     * pembatalan tidak dipulihkan.
+     */
+    #[Locked]
+    public string $versiDraf = '';
 
     /**
      * Isi tampilan blok yang dibaca sekali saat halaman dibuka; kosong kalau
@@ -165,8 +184,16 @@ class IsiJurnal extends Page
         foreach (app(PertemuanGuru::class)->peserta($blok) as $satu) {
             $id = (int) $satu->siswa->getKey();
             $this->kehadiran[$id] = $satu->status->untukGuru()->value;
+
+            if (in_array($satu->penanda, [PenandaKehadiran::Izin, PenandaKehadiran::Sakit], true)) {
+                $this->berizin[] = $id;
+            }
+
             $peserta[] = ['id' => $id, 'nama' => (string) $satu->siswa->user->name, 'penanda' => $satu->penanda?->keterangan(), 'skorsing' => $satu->status === StatusKehadiranKelas::Skorsing];
         }
+
+        $dibatalkan = app(JurnalMengajarService::class)->izinDibatalkan($blok->tanggal, array_column($peserta, 'id'));
+        $this->versiDraf = $this->versi.($dibatalkan === [] ? '' : '|batal:'.implode(',', $dibatalkan));
 
         $this->tampilan = [
             'label' => $blok->label(),
@@ -194,6 +221,7 @@ class IsiJurnal extends Page
                     'asli_blok' => $asliBlok,
                     'materi' => $this->materi,
                     'kehadiran' => $this->kehadiran,
+                    'berizin' => $this->berizin,
                 ], $this->foto instanceof UploadedFile ? $this->foto : null);
             } else {
                 $this->simpanTerjadwal();
@@ -252,6 +280,7 @@ class IsiJurnal extends Page
             'alasan' => $this->alasan,
             'keterangan_alasan' => $this->keteranganAlasan,
             'kehadiran' => $this->kehadiran,
+            'berizin' => $this->berizin,
         ], $this->foto instanceof UploadedFile ? $this->foto : null);
     }
 

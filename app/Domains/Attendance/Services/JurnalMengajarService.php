@@ -11,10 +11,12 @@ use App\Domains\Attendance\Enums\AsalStatusKehadiran;
 use App\Domains\Attendance\Enums\JenisPertemuan;
 use App\Domains\Attendance\Enums\PenandaKehadiran;
 use App\Domains\Attendance\Enums\StatusKehadiranKelas;
+use App\Domains\Attendance\Enums\StatusPermohonanHari;
 use App\Domains\Attendance\Enums\StatusPertemuan;
 use App\Domains\Attendance\Events\KehadiranKelasBerubah;
 use App\Domains\Attendance\Models\KehadiranKelas;
 use App\Domains\Attendance\Models\PenggantianGuru;
+use App\Domains\Attendance\Models\PermohonanPresensiHari;
 use App\Domains\Attendance\Models\PertemuanKelas;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\FotoTidakSah;
@@ -157,7 +159,7 @@ class JurnalMengajarService
     ) {}
 
     /**
-     * @param  array{tanggal?: mixed, blok?: mixed, versi?: mixed, status?: mixed, materi?: mixed, alasan?: mixed, keterangan_alasan?: mixed, kehadiran?: mixed}  $data
+     * @param  array{tanggal?: mixed, blok?: mixed, versi?: mixed, status?: mixed, materi?: mixed, alasan?: mixed, keterangan_alasan?: mixed, kehadiran?: mixed, berizin?: mixed}  $data  berizin: id peserta yang bertanda izin atau sakit saat form dibuka
      *
      * @throws PelanggaranAturanPresensi
      * @throws ValidationException
@@ -242,7 +244,7 @@ class JurnalMengajarService
         }
 
         $asli = $this->jamAsli($guru, $sasaran, $data);
-        $valid = $this->validasi(['status' => StatusPertemuan::Terlaksana->value, ...array_intersect_key($data, ['materi' => true, 'kehadiran' => true])]);
+        $valid = $this->validasi(['status' => StatusPertemuan::Terlaksana->value, ...array_intersect_key($data, ['materi' => true, 'kehadiran' => true, 'berizin' => true])]);
 
         return $this->simpan($pelaku, $guru, $blok, StatusPertemuan::Terlaksana, $valid, null, $foto, $asli);
     }
@@ -515,7 +517,7 @@ class JurnalMengajarService
      * isi() dan tukar(). Foto baru dihapus lagi kalau transaksi gagal;
      * foto lama yang diganti dihapus sesudahnya.
      *
-     * @param  array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>}  $valid
+     * @param  array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>, berizin?: array<int|string, int|string>}  $valid
      *
      * @throws PelanggaranAturanPresensi
      * @throws ValidationException
@@ -596,6 +598,65 @@ class JurnalMengajarService
     }
 
     /**
+     * Siswa di $siswaId yang izin atau sakitnya pada $tanggal dibatalkan
+     * (permohonan). Halaman Isi jurnal memakainya supaya draf di HP dari
+     * sebelum pembatalan tidak dipulihkan.
+     *
+     * @param  list<int>  $siswaId
+     * @return list<int> urut naik
+     */
+    public function izinDibatalkan(string $tanggal, array $siswaId): array
+    {
+        return PermohonanPresensiHari::query()
+            ->where('tanggal', $tanggal)
+            ->whereIn('siswa_id', $siswaId)
+            ->where('status', StatusPermohonanHari::Dibatalkan->value)
+            ->distinct()
+            ->orderBy('siswa_id')
+            ->pluck('siswa_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Menolak simpan dari halaman yang dibuka sebelum izin atau sakit seorang
+     * peserta dibatalkan: siswa di $berizin (bertanda izin atau sakit saat
+     * halaman dibuka) yang kini tidak lagi bertanda itu, dan tanggalnya
+     * dibatalkan di permohonan. Tanpa ini isian lama menimpa hasil
+     * pembatalan, atau "tidak hadir" dari halaman lama menjadi bolos. Versi
+     * jurnal tidak menangkapnya karena pembatalan tidak mengubah jurnal.
+     *
+     * @param  array<int|string, int|string>  $berizin
+     * @param  list<PesertaPertemuan>  $peserta
+     *
+     * @throws ValidationException
+     */
+    private function pastikanIzinBelumDibatalkan(string $tanggal, array $berizin, array $peserta): void
+    {
+        $idBerizin = array_map(intval(...), $berizin);
+        $berubah = [];
+
+        foreach ($peserta as $satu) {
+            $id = (int) $satu->siswa->getKey();
+
+            if (in_array($id, $idBerizin, true) && ! in_array($satu->penanda, [PenandaKehadiran::Izin, PenandaKehadiran::Sakit], true)) {
+                $berubah[$id] = $satu->siswa->user->name;
+            }
+        }
+
+        if ($berubah === []) {
+            return;
+        }
+
+        $nama = array_intersect_key($berubah, array_flip($this->izinDibatalkan($tanggal, array_keys($berubah))));
+
+        if ($nama !== []) {
+            throw ValidationException::withMessages(['kehadiran' => 'Izin atau sakit '.implode(', ', $nama).' dibatalkan sejak halaman ini dibuka. Muat ulang halaman, lalu simpan lagi.']);
+        }
+    }
+
+    /**
      * Pesan untuk form yang versinya sudah lewat. Menyebut akun yang
      * terakhir menyimpan (diubah_oleh: nama lengkap PTK-nya, atau nama
      * akunnya untuk piket dan operator tanpa PTK), bukan guru jurnal itu.
@@ -648,7 +709,7 @@ class JurnalMengajarService
     }
 
     /**
-     * @param  array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>}  $valid
+     * @param  array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>, berizin?: array<int|string, int|string>}  $valid
      * @return array{PertemuanKelas, string|null} jurnal dan foto lamanya
      */
     private function tulis(User $pelaku, Ptk $guru, BlokPertemuan $blok, StatusPertemuan $status, array $valid, ?string $versi, ?string $fotoBaru, ?BlokPertemuan $asli): array
@@ -697,6 +758,7 @@ class JurnalMengajarService
         if ($terlaksana) {
             $peserta = $this->pertemuanGuru->peserta($blok->denganJurnal($terkunci?->setRelation('kehadiran', $kehadiran)));
             $idPeserta = array_map(fn (PesertaPertemuan $satu): int => (int) $satu->siswa->getKey(), $peserta);
+            $this->pastikanIzinBelumDibatalkan($blok->tanggal, $valid['berizin'] ?? [], $peserta);
 
             if (array_diff(array_map(intval(...), array_keys($valid['kehadiran'] ?? [])), $idPeserta) !== []) {
                 throw ValidationException::withMessages(['kehadiran' => 'Ada siswa yang bukan peserta pertemuan ini. Muat ulang halaman, lalu simpan lagi.']);
@@ -900,18 +962,20 @@ class JurnalMengajarService
 
     /**
      * @param  array<string, mixed>  $data
-     * @return array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>}
+     * @return array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>, berizin?: array<int|string, int|string>}
      *
      * @throws ValidationException
      */
     private function validasi(array $data): array
     {
-        /** @var array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>} */
+        /** @var array{status: string, materi?: string, alasan?: string, keterangan_alasan?: string|null, kehadiran?: array<int|string, string>, berizin?: array<int|string, int|string>} */
         return Validator::make($data, [
             'status' => ['required', Rule::in([StatusPertemuan::Terlaksana->value, StatusPertemuan::TidakTerlaksana->value])],
             'materi' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, 'required', 'string', 'max:2000'],
             'kehadiran' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, 'array'],
             'kehadiran.*' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, Rule::in([...array_keys(StatusKehadiranKelas::pilihanGuru()), StatusKehadiranKelas::Skorsing->value])],
+            'berizin' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, 'array'],
+            'berizin.*' => ['exclude_unless:status,'.StatusPertemuan::Terlaksana->value, 'integer'],
             'alasan' => ['exclude_unless:status,'.StatusPertemuan::TidakTerlaksana->value, 'required', Rule::enum(AlasanTidakTerlaksana::class)->except(AlasanTidakTerlaksana::PulangLebihAwal)],
             'keterangan_alasan' => ['exclude_unless:status,'.StatusPertemuan::TidakTerlaksana->value, 'nullable', 'required_if:alasan,'.AlasanTidakTerlaksana::Lainnya->value, 'string', 'max:500'],
         ], [

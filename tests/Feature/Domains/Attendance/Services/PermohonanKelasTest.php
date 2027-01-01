@@ -18,13 +18,17 @@ use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Kesiswaan\Models\CatatanPoin;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
+use App\Filament\Guru\Pages\IsiJurnal;
 use Carbon\CarbonImmutable;
 use Database\Seeders\AturanPoinSeeder;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
 use Mockery\MockInterface;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
@@ -301,6 +305,82 @@ class PermohonanKelasTest extends TestCase
         $semua = implode("\n", $log);
         $this->assertStringContainsString('Kehadiran kelas sesudah izin dibatalkan gagal dibetulkan.', $semua);
         $this->assertStringNotContainsString('Acara keluarga', $semua);
+    }
+
+    public function test_isian_dari_halaman_yang_dibuka_sebelum_izin_dibatalkan_ditolak(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $halaman = $this->halamanJurnal()
+            ->set('materi', 'Persamaan kuadrat')
+            ->set('kehadiran.'.$this->andi->id, 'tidak_hadir')
+            ->upload('foto', [$this->fotoContoh()]);
+        $this->tapKios($this->andi, '2026-12-07 07:10:00');
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+
+        $halaman->call('simpan')->assertHasErrors(['kehadiran' => 'Izin atau sakit Andi dibatalkan sejak halaman ini dibuka. Muat ulang halaman, lalu simpan lagi.']);
+        $this->assertSame(0, PertemuanKelas::query()->count());
+
+        $this->halamanJurnal()->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()])->call('simpan')->assertHasNoErrors();
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+    }
+
+    public function test_halaman_lama_tidak_menimpa_kehadiran_yang_dibetulkan_pembatalan(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $this->tapKios($this->andi, '2026-12-07 07:10:00');
+        $halaman = $this->halamanJurnal();
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+
+        $halaman->call('simpan')->assertHasErrors('kehadiran');
+
+        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+    }
+
+    /**
+     * Skrip halaman hanya memulihkan draf yang data-versi-nya sama.
+     */
+    public function test_draf_di_hp_dari_sebelum_pembatalan_tidak_dipulihkan(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->assertStringContainsString('data-versi=""', $this->halamanJurnal()->html());
+
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+
+        $this->assertStringContainsString('data-versi="|batal:'.$this->andi->id.'"', $this->halamanJurnal()->html());
+    }
+
+    public function test_mode_tukar_juga_menolak_halaman_lama_sesudah_izin_dibatalkan(): void
+    {
+        WaliKelas::factory()->create(['rombel_id' => $this->xb->id, 'ptk_id' => $this->darto->id]);
+        $this->pukul('2026-12-07 10:50:00');
+        $permohonan = app(PermohonanPresensiService::class)->catat($this->darto->user, [
+            'siswa_id' => $this->eka->id, 'jenis' => 'sakit', 'tanggal_mulai' => '2026-12-07', 'tanggal_selesai' => '2026-12-07', 'alasan' => 'Demam',
+        ]);
+        $halaman = $this->halamanJurnal([
+            'tukar' => 'r'.$this->xb->id.'-m'.$this->mtk->id, 'dari' => 6, 'sampai' => 6,
+            'asli' => '2026-12-07|'.$this->blokContoh($this->hafida, 3)->kunci(),
+        ])->set('materi', 'Persamaan kuadrat')->upload('foto', [$this->fotoContoh()]);
+        app(PermohonanPresensiService::class)->batalkan($this->darto->user, $permohonan);
+
+        $halaman->call('simpan')->assertHasErrors(['kehadiran' => 'Izin atau sakit Eka dibatalkan sejak halaman ini dibuka. Muat ulang halaman, lalu simpan lagi.']);
+
+        $this->assertSame(0, PertemuanKelas::query()->count());
+    }
+
+    /**
+     * Halaman Isi jurnal yang dibuka Hafida, bawaannya blok jam ke-1 hari
+     * ini.
+     *
+     * @param  array<string, mixed>|null  $parameter
+     */
+    private function halamanJurnal(?array $parameter = null): Testable
+    {
+        Filament::setCurrentPanel('guru');
+        $this->actingAs($this->hafida->user);
+
+        return Livewire::withQueryParams($parameter ?? ['blok' => $this->blokPada($this->hafida, 1, '2026-12-07')->kunci()])->test(IsiJurnal::class);
     }
 
     private function catat(Siswa $siswa, string $jenis = 'izin'): PermohonanPresensi

@@ -63,7 +63,7 @@
 
             <form wire:submit="simpan" class="isi-jurnal"
                 data-draf="{{ $kunciDraf }}"
-                data-versi="{{ $versi }}"
+                data-versi="{{ $versiDraf }}"
                 data-wasm="{{ asset('vendor/kios-qr/zxing-wasm-3.1.8.reader.wasm') }}"
                 data-pesan-foto="{{ \App\Filament\Guru\Pages\IsiJurnal::PESAN_GAGAL_TERKIRIM }}"
                 x-data="jurnalGuru($el.dataset)"
