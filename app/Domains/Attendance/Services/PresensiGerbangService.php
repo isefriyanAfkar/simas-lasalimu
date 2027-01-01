@@ -11,8 +11,10 @@ use App\Domains\Attendance\Enums\JenisPresensi;
 use App\Domains\Attendance\Enums\KelompokPresensi;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Enums\SumberPresensi;
+use App\Domains\Attendance\Events\PresensiDihapus;
 use App\Domains\Attendance\Events\PresensiTercatat;
 use App\Domains\Attendance\Models\KartuPresensi;
+use App\Domains\Attendance\Models\PenutupanPresensi;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Models\ScanPresensi;
 use App\Domains\Foundation\Models\User;
@@ -23,6 +25,8 @@ use App\Domains\People\Enums\StatusPtk;
 use App\Domains\People\Enums\StatusSiswa;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -78,6 +82,10 @@ class PresensiGerbangService
     public const string PESAN_BERSAMAAN = 'Ada scan lain untuk kartu ini yang sedang diproses. Coba scan lagi.';
 
     public const string PESAN_DISKORS = 'Siswa sedang diskors. Batalkan skorsingnya dulu bila keliru.';
+
+    public const string PESAN_SUDAH_DIUBAH = 'Presensi ini baru saja diubah petugas lain. Periksa lagi.';
+
+    private const string KETERANGAN_TANPA_MASUK = 'Tidak scan masuk.';
 
     /**
      * @var array<string, array{string, string}>
@@ -394,7 +402,9 @@ class PresensiGerbangService
      * baru dihitung terhadap batas masuk tanggal itu (JadwalPresensi, versi
      * mingguan yang berlaku pada tanggal itu); tanpa jam masuk tidak ada
      * menit terlambat. Jam pulang tidak sebelum jam masuk. Koreksi yang
-     * tidak mengubah apa pun ditolak.
+     * tidak mengubah apa pun ditolak. Dengan $statusDiharapkan, koreksi juga
+     * ditolak bila status catatan (dibaca sesudah dikunci) sudah lain, supaya
+     * tulisan petugas lain tidak tertimpa.
      *
      * sumber catatan menjadi koreksi dan diubah_oleh petugas itu. Dicatat di
      * log (event presensi_dikoreksi) dengan nilai lama, nilai baru, dan
@@ -411,7 +421,7 @@ class PresensiGerbangService
      *
      * @throws ValidationException
      */
-    public function koreksi(User $petugas, PresensiHarian $rekap, array $data): PresensiHarian
+    public function koreksi(User $petugas, PresensiHarian $rekap, array $data, ?StatusPresensi $statusDiharapkan = null): PresensiHarian
     {
         $data['alasan'] = is_string($data['alasan'] ?? null) ? self::rapikan($data['alasan']) : null;
 
@@ -441,8 +451,13 @@ class PresensiGerbangService
 
         $validator->validate();
 
-        return DB::transaction(function () use ($petugas, $rekap, $data): PresensiHarian {
+        return DB::transaction(function () use ($petugas, $rekap, $data, $statusDiharapkan): PresensiHarian {
             $terkunci = PresensiHarian::query()->lockForUpdate()->findOrFail($rekap->getKey());
+
+            if ($statusDiharapkan !== null && $terkunci->status !== $statusDiharapkan) {
+                throw ValidationException::withMessages(['status' => self::PESAN_SUDAH_DIUBAH]);
+            }
+
             $jamMasuk = array_key_exists('jam_masuk', $data) ? self::jamKoreksi($data['jam_masuk'], $terkunci->jam_masuk) : $terkunci->jam_masuk;
             $jamPulang = array_key_exists('jam_pulang', $data) ? self::jamKoreksi($data['jam_pulang'], $terkunci->jam_pulang) : $terkunci->jam_pulang;
 
@@ -503,6 +518,178 @@ class PresensiGerbangService
 
             return $rekap->refresh();
         }, self::ATTEMPTS);
+    }
+
+    /**
+     * Catatan gerbang seorang siswa pada $tanggal. Dengan $kunci dipakai di
+     * dalam transaksi pemanggil (FOR UPDATE).
+     */
+    public function catatanSiswa(int $siswaId, string $tanggal, bool $kunci = false): ?PresensiHarian
+    {
+        return PresensiHarian::query()
+            ->where('siswa_id', $siswaId)
+            ->where('tanggal', $tanggal)
+            ->when($kunci, fn (Builder $query): Builder => $query->lockForUpdate())
+            ->first();
+    }
+
+    /**
+     * Jam ("JJ:MM:DD") scan gerbang pertama yang ditolak terhadap catatan ini
+     * sejak $sejak, atau null. Satu-satunya penolakan yang menunjuk sebuah
+     * catatan adalah karena status catatan itu bukan hadir, jadi dengan $sejak
+     * saat izin diterapkan, yang terbaca adalah tap yang ditolak karena izin.
+     */
+    public function jamTapDitolakPertama(PresensiHarian $rekap, CarbonInterface $sejak): ?string
+    {
+        return ScanPresensi::query()
+            ->where('presensi_harian_id', $rekap->getKey())
+            ->where('jenis', JenisPresensi::Gerbang->value)
+            ->where('hasil', HasilScan::Ditolak->value)
+            ->where('dipindai_pada', '>=', $sejak->format('Y-m-d H:i:s'))
+            ->orderBy('dipindai_pada')
+            ->orderBy('id')
+            ->first(['dipindai_pada'])
+            ?->dipindai_pada
+            ->format('H:i:s');
+    }
+
+    /**
+     * Apakah ada scan yang menunjuk catatan ini; catatan begitu tidak bisa
+     * dihapus.
+     */
+    public function adaScan(PresensiHarian $rekap): bool
+    {
+        return ScanPresensi::query()->where('presensi_harian_id', $rekap->getKey())->exists();
+    }
+
+    /**
+     * Apakah presensi gerbang siswa pada $tanggal sudah ditutup sebagai hari
+     * sekolah. Dengan $kunci dipakai di dalam transaksi pemanggil: penutupan
+     * tanggal itu yang sedang atau akan berjalan menunggu sampai commit.
+     */
+    public function gerbangSudahDitutup(string $tanggal, bool $kunci = false): bool
+    {
+        return PenutupanPresensi::query()
+            ->where('kelompok', KelompokPresensi::Siswa->value)
+            ->where('tanggal', $tanggal)
+            ->when($kunci, fn (Builder $query): Builder => $query->lockForUpdate())
+            ->get(['hari_sekolah'])
+            ->contains('hari_sekolah', true);
+    }
+
+    /**
+     * Apakah $tanggal menuntut kehadiran siswa itu: hari sekolah
+     * (JadwalPresensi) dan tidak sedang diskors.
+     */
+    public function wajibHadir(int $siswaId, string $tanggal): bool
+    {
+        return $this->jadwalPresensi->untuk(KelompokPresensi::Siswa, $tanggal)->hariSekolah()
+            && ! $this->skorsingPresensi->diskorsPada($siswaId, $tanggal);
+    }
+
+    /**
+     * Menghapus catatan izin atau sakit seorang siswa karena permohonannya
+     * dibatalkan, selama statusnya masih $diharapkan. Ditolak bila ada scan
+     * yang menunjuknya, atau gerbang hari itu sudah ditutup sementara tanggal
+     * itu masih menuntut kehadiran (pakai kembalikanDariIzin). Dicatat di log
+     * atas nama $petugas (catatan_izin_ditarik) dengan $alasan, yang tidak
+     * boleh memuat alasan izin, dan diumumkan dengan PresensiDihapus.
+     *
+     * @throws ValidationException
+     */
+    public function tarikCatatan(User $petugas, PresensiHarian $rekap, StatusPresensi $diharapkan, string $alasan): void
+    {
+        DB::transaction(function () use ($petugas, $rekap, $diharapkan, $alasan): void {
+            $tanggal = $rekap->tanggal->toDateString();
+            $ditutup = $this->gerbangSudahDitutup($tanggal, kunci: true);
+            $terkunci = $this->catatanSiswaDiharapkan($rekap, $diharapkan);
+            $siswaId = (int) $terkunci->siswa_id;
+
+            if ($this->adaScan($terkunci)) {
+                throw ValidationException::withMessages(['status' => 'Catatan ini sudah ditunjuk scan kartu, jadi tidak bisa ditarik.']);
+            }
+
+            if ($ditutup && $this->wajibHadir($siswaId, $tanggal)) {
+                throw ValidationException::withMessages(['status' => 'Presensi gerbang hari itu sudah ditutup, jadi catatan tidak bisa ditarik.']);
+            }
+
+            $label = $this->labelRekap($terkunci);
+            $terkunci->delete();
+
+            activity('presensi')
+                ->causedBy($petugas)
+                ->performedOn($terkunci)
+                ->event(AksiPresensi::CatatanIzinDitarik->value)
+                ->withChanges(['old' => ['status' => $diharapkan->value, 'keterangan' => $terkunci->keterangan]])
+                ->withProperties(['alasan' => $alasan, 'label' => $label])
+                ->log(AksiPresensi::CatatanIzinDitarik->label());
+
+            PresensiDihapus::dispatch($tanggal, [$siswaId]);
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * Mengembalikan catatan izin atau sakit seorang siswa karena
+     * permohonannya dibatalkan, selama statusnya masih $diharapkan. Tanpa
+     * $jamTapPulang catatan menjadi alpa otomatis, seperti buatan penutupan.
+     * Dengan $jamTapPulang (tap yang tadi ditolak, pada jam pulang) menjadi
+     * hadir tanpa jam masuk, seperti scan pulang tanpa scan masuk. Dicatat di
+     * log (presensi_dikembalikan), kehadiran kelas dari penutupan ikut
+     * dihitung ulang, dan diumumkan dengan PresensiTercatat (koreksi).
+     *
+     * @throws ValidationException
+     */
+    public function kembalikanDariIzin(User $petugas, PresensiHarian $rekap, StatusPresensi $diharapkan, ?string $jamTapPulang, string $alasan): PresensiHarian
+    {
+        return DB::transaction(function () use ($petugas, $rekap, $diharapkan, $jamTapPulang, $alasan): PresensiHarian {
+            $terkunci = $this->catatanSiswaDiharapkan($rekap, $diharapkan);
+            $lama = [
+                'status' => $diharapkan->value,
+                'jam_pulang' => $terkunci->jam_pulang,
+                'keterangan' => $terkunci->keterangan,
+            ];
+            $baru = $jamTapPulang === null
+                ? ['status' => StatusPresensi::Alpa->value, 'jam_pulang' => null, 'keterangan' => null]
+                : ['status' => StatusPresensi::Hadir->value, 'jam_pulang' => $jamTapPulang, 'keterangan' => self::KETERANGAN_TANPA_MASUK];
+
+            $terkunci->update([
+                ...$baru,
+                'jam_masuk' => null,
+                'menit_terlambat' => null,
+                'sumber' => $jamTapPulang === null ? SumberPresensi::Otomatis : SumberPresensi::Koreksi,
+                'diubah_oleh' => $petugas->getKey(),
+            ]);
+
+            activity('presensi')
+                ->causedBy($petugas)
+                ->performedOn($terkunci)
+                ->event(AksiPresensi::PresensiDikembalikan->value)
+                ->withChanges(['attributes' => $baru, 'old' => $lama])
+                ->withProperties(['alasan' => $alasan, 'label' => $this->labelRekap($terkunci)])
+                ->log(AksiPresensi::PresensiDikembalikan->label());
+
+            $this->penutupanJurnal->sesuaikanDenganGerbang($petugas, $terkunci->tanggal->toDateString(), (int) $terkunci->siswa_id);
+            PresensiTercatat::dispatch((int) $terkunci->getKey(), JenisKejadianPresensi::Koreksi);
+
+            return $rekap->refresh();
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * Catatan siswa itu, dikunci, selama statusnya masih $diharapkan. Harus
+     * dipanggil di dalam transaksi.
+     *
+     * @throws ValidationException
+     */
+    private function catatanSiswaDiharapkan(PresensiHarian $rekap, StatusPresensi $diharapkan): PresensiHarian
+    {
+        $terkunci = PresensiHarian::query()->whereNotNull('siswa_id')->lockForUpdate()->find($rekap->getKey());
+
+        if ($terkunci === null || $terkunci->status !== $diharapkan) {
+            throw ValidationException::withMessages(['status' => self::PESAN_SUDAH_DIUBAH]);
+        }
+
+        return $terkunci;
     }
 
     /**
@@ -760,7 +947,7 @@ class PresensiGerbangService
             $rekap = PresensiHarian::query()->create([
                 ...$this->rekapBaru($kartu, $tanggal, $rombelId, $perangkat),
                 'jam_pulang' => $jam,
-                'keterangan' => 'Tidak scan masuk.',
+                'keterangan' => self::KETERANGAN_TANPA_MASUK,
             ]);
         } else {
             $rekap->update(['jam_pulang' => $jam]);
