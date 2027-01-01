@@ -158,7 +158,8 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   People (guru, siswa, wali murid), dan Attendance (presensi gerbang masuk
   dan pulang: jadwal, kalender, kartu, scan, rekap harian, laporan; serta
   presensi kelas per mapel dan jurnal mengajar yang terbentuk darinya,
-  dengan panel guru /guru), dan Kesiswaan (E-POIN: aturan poin, catatan
+  dengan panel guru /guru, dan permohonan izin dan sakit siswa oleh wali
+  kelas), dan Kesiswaan (E-POIN: aturan poin, catatan
   pelanggaran dan prestasi, saldo awal, tahapan tata tertib dan tindak
   lanjutnya, skorsing, surat, dan rekap), serta dokumen resmi
   (persetujuan kepala sekolah dan verifikasi QR, intinya di Foundation),
@@ -431,6 +432,18 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   N ...". Pemeriksaan yang sama juga boleh menghitung pinjaman dan
   kelompok_pinjaman dan kunjungan_perpustakaan (Perpustakaan) lewat DB::table dengan sharedLock, tanpa
   mengimpor model Perpustakaan, hanya untuk pesan "sudah dipakai oleh N ...".
+- Permohonan izin dan sakit siswa (tabel permohonan_presensi dan
+  permohonan_presensi_hari) hanya ditulis lewat PermohonanPresensiService.
+  Yang mencatat wali kelas aktif rombel siswa saat ini; izin berlaku sejak
+  dicatat, lalu diperiksa operator atau super admin tanpa menahan apa pun.
+  Batal, pendekkan, dan penolakan memakai satu jalur. Presensi gerbang hanya
+  diubah lewat PresensiGerbangService, dan kehadiran kelas sesudah
+  pembatalan hanya lewat PenutupanJurnalService (tandaiPembatalanIzin sebelum
+  gerbang berubah, betulkanPembatalanIzin sesudahnya), tidak pernah menjadi
+  bolos. Alasan izin dan alasan penolakan tidak pernah dikirim ke presensi,
+  jurnal, atau log; yang ditulis hanya "Permohonan #id". "Tidak hadir" dari
+  guru menjadi alpa tanpa poin sesudah izin dibatalkan. Catatan dari
+  permohonan aktif tidak bisa dikoreksi lewat Presensi Harian.
 - Nama rombel (X-A, XI-C, X-1), yaitu tingkat dan penanda, tidak pernah
   disimpan atau dirakit sendiri. Selalu
   baca lewat $rombel->nama, atau App\Domains\Academic\Models\Rombel::namaDari()
