@@ -65,7 +65,10 @@ use Throwable;
  *   untuk peserta. Siswa yang sudah tercatat tetap tercatat dengan rombel
  *   lamanya; anggota baru ditambahkan. Status yang berubah atau baru
  *   tercatat berasal dari guru (asal_status guru); status yang tidak
- *   berubah tetap dengan asalnya (misalnya sakit dari penutupan);
+ *   berubah tetap dengan asalnya (misalnya sakit dari penutupan). Alpa pada
+ *   baris bertanda pembatalan izin tampil di form sebagai tidak hadir;
+ *   dikirim balik apa adanya, statusnya tetap alpa dan tetap bertanda,
+ *   sehingga tidak bisa menjadi bolos;
  * - tidak terlaksana: alasan wajib dari daftar (lainnya dengan
  *   keterangan); materi, foto, dan kehadiran dibuang;
  * - jam, mapel, dan sasaran disalin dari blok saat jurnal dibuat. ptk_id
@@ -757,6 +760,12 @@ class JurnalMengajarService
                 default => $satu->status,
             };
             $baris = $tersimpan->get($id) ?? new KehadiranKelas(['pertemuan_kelas_id' => $jurnal->getKey(), 'siswa_id' => $id, 'rombel_id' => $satu->rombel->getKey()]);
+
+            // Alpa sesudah izin dibatalkan yang dikirim balik form sebagai tidak hadir bukan perubahan guru.
+            if (! $diskors && $baris->asal_status?->dariPembatalanIzin() && $statusSiswa === $baris->status->untukGuru()) {
+                $statusSiswa = $baris->status;
+            }
+
             $asal = match (true) {
                 $diskors => AsalStatusKehadiran::Skorsing,
                 $baris->exists && $baris->status === $statusSiswa => $baris->asal_status,

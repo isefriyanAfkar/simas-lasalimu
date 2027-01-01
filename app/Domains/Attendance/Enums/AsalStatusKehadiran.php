@@ -19,6 +19,9 @@ namespace App\Domains\Attendance\Enums;
  * tepat sebelum permohonannya dibatalkan. Selanjutnya mengikuti gerbang lewat
  * PenutupanJurnalService::betulkanPembatalanIzin, yang tidak pernah
  * menghasilkan bolos, sampai guru mengubah statusnya.
+ * Pembatalan izin, tidak hadir: sama, untuk baris yang gurunya sendiri
+ * menandai tidak hadir. Hadir di gerbang menjadi Alpa (tanpa poin), bukan
+ * Hadir, karena guru tidak melihat siswanya.
  */
 enum AsalStatusKehadiran: string
 {
@@ -27,4 +30,13 @@ enum AsalStatusKehadiran: string
     case Skorsing = 'skorsing';
     case PembatalanSkorsing = 'pembatalan_skorsing';
     case PembatalanIzin = 'pembatalan_izin';
+    case PembatalanIzinTidakHadir = 'batal_izin_absen';
+
+    /**
+     * Baris yang mengikuti gerbang karena izin atau sakitnya dibatalkan.
+     */
+    public function dariPembatalanIzin(): bool
+    {
+        return $this === self::PembatalanIzin || $this === self::PembatalanIzinTidakHadir;
+    }
 }

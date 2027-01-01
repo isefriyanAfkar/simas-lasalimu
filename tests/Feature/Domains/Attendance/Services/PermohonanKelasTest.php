@@ -74,7 +74,7 @@ class PermohonanKelasTest extends TestCase
         $this->assertSame([], $this->poinAktif($this->andi));
     }
 
-    public function test_sesudah_penutupan_kelas_menjadi_hadir_bukan_bolos(): void
+    public function test_tidak_hadir_dari_guru_menjadi_alpa_tanpa_poin_bila_izin_dibatalkan_sesudah_penutupan(): void
     {
         $permohonan = $this->catat($this->andi);
         $this->tapKios($this->andi, '2026-12-07 07:20:00');
@@ -87,7 +87,60 @@ class PermohonanKelasTest extends TestCase
         $this->pukul('2026-12-08 09:00:00');
         app(PermohonanPresensiService::class)->batalkan($this->operator, $permohonan);
 
-        $this->assertSame(['hadir'], $this->statusKelas($this->andi));
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $this->assertSame(['terlambat'], $this->poinAktif($this->andi));
+
+        $rekap = PresensiHarian::query()->where('siswa_id', $this->andi->id)->sole();
+        app(PresensiGerbangService::class)->koreksi($this->operator, $rekap, ['status' => 'hadir', 'jam_masuk' => '07:00', 'alasan' => 'Lupa tap']);
+
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $this->assertSame([], $this->poinAktif($this->andi));
+    }
+
+    public function test_tidak_hadir_dari_guru_menjadi_alpa_tanpa_poin_bila_izin_dibatalkan_sebelum_penutupan(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->tapKios($this->andi, '2026-12-07 07:20:00');
+        $this->isi($this->hafida, [$this->andi->id => 'tidak_hadir']);
+        $this->pukul('2026-12-07 09:00:00');
+
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+        $this->tutupGerbang('2026-12-07 18:00:00');
+        $this->tutupJurnal('2026-12-08 00:10:00');
+
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $this->assertSame(['terlambat'], $this->poinAktif($this->andi));
+    }
+
+    public function test_tidak_hadir_sebelum_izin_dicatat_menjadi_alpa_saat_siswa_tap_sesudah_pembatalan(): void
+    {
+        $this->isi($this->hafida, [$this->andi->id => 'tidak_hadir']);
+        $permohonan = $this->catat($this->andi);
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+        $this->assertSame(['tidak_hadir'], $this->statusKelas($this->andi));
+
+        $this->tapKios($this->andi, '2026-12-07 07:20:00');
+
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $this->tutupJurnal('2026-12-08 00:10:00');
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $this->assertSame(['terlambat'], $this->poinAktif($this->andi));
+    }
+
+    public function test_menyimpan_ulang_jurnal_tidak_mengubah_alpa_sesudah_pembatalan_menjadi_bolos(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->tapKios($this->andi, '2026-12-07 07:20:00');
+        $this->isi($this->hafida, [$this->andi->id => 'tidak_hadir']);
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
+
+        // Form guru menampilkan alpa sebagai tidak hadir dan mengirimnya kembali apa adanya.
+        $this->isi($this->hafida, [$this->andi->id => 'tidak_hadir']);
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $this->tutupGerbang('2026-12-07 18:00:00');
+        $this->tutupJurnal('2026-12-08 00:10:00');
+
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
         $this->assertSame(['terlambat'], $this->poinAktif($this->andi));
     }
 

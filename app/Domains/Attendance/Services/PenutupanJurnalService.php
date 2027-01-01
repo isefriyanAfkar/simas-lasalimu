@@ -74,11 +74,11 @@ use Throwable;
  * (sesuaikanDenganGerbang, dipanggil PresensiGerbangService).
  *
  * Pengecualiannya pembatalan izin atau sakit (PermohonanPresensiService):
- * baris yang masih sama dengan gerbang ditandai lebih dulu
- * (tandaiPembatalanIzin), lalu mengikuti gerbang tanpa pernah menjadi bolos
- * (betulkanPembatalanIzin), pada hari itu juga atau belum ditutup sekalipun.
- * Yang gerbangnya masih kosong dibetulkan saat siswanya tercatat di gerbang
- * atau saat tanggal itu ditutup di sini.
+ * baris yang masih sama dengan gerbang, dan baris yang ditandai tidak hadir
+ * oleh guru, ditandai lebih dulu (tandaiPembatalanIzin), lalu mengikuti
+ * gerbang tanpa pernah menjadi bolos (betulkanPembatalanIzin), pada hari itu
+ * juga atau belum ditutup sekalipun. Yang gerbangnya masih kosong dibetulkan
+ * saat siswanya tercatat di gerbang atau saat tanggal itu ditutup di sini.
  *
  * Jadwal dan presensi gerbang dibaca tanpa kunci; baris kehadiran_kelas
  * yang diubah dikunci. Daftar jurnal tanggal itu dibaca dengan kunci
@@ -183,11 +183,13 @@ class PenutupanJurnalService
      * yang diskors pada tanggal itu (SkorsingPresensi, dibaca dengan kunci
      * bersama): menjadi skorsing dengan asal skorsing, bukan alpa atau
      * bolos, dan tidak dihitung di jumlah alpa dan bolos. Baris yang
-     * diubah dikunci; jam selesai jurnalnya dibaca dengan kunci bersama,
-     * supaya jurnal yang di-commit sesi lain sesudah snapshot transaksi ini
-     * tetap terbaca. Dipanggil di dalam transaksi pemanggil. Siswa yang
-     * barisnya diubah dipancarkan sekali lewat KehadiranKelasBerubah
-     * (sesudah commit).
+     * bertanda pembatalan izin tidak pernah menjadi bolos: statusnya dari
+     * statusSesudahIzinDibatalkan (tanpa catatan gerbang menjadi alpa) dan
+     * asalnya tetap. Baris yang diubah dikunci; jam selesai jurnalnya dibaca
+     * dengan kunci bersama, supaya jurnal yang di-commit sesi lain sesudah
+     * snapshot transaksi ini tetap terbaca. Dipanggil di dalam transaksi
+     * pemanggil. Siswa yang barisnya diubah dipancarkan sekali lewat
+     * KehadiranKelasBerubah (sesudah commit).
      *
      * @param  list<int>  $pertemuanId
      * @return array{alpa: int, bolos: int}
@@ -224,8 +226,17 @@ class PenutupanJurnalService
                 continue;
             }
 
-            $status = self::statusDariGerbang($gerbang[(int) $satu->siswa_id] ?? null, $adaGerbang, (string) $selesai[$satu->pertemuan_kelas_id]);
-            $satu->update(['status' => $status, 'asal_status' => AsalStatusKehadiran::Penutupan]);
+            $masuk = $gerbang[(int) $satu->siswa_id] ?? null;
+            $jamSelesai = (string) $selesai[$satu->pertemuan_kelas_id];
+
+            if ($satu->asal_status?->dariPembatalanIzin()) {
+                $tidakHadirDariGuru = $satu->asal_status === AsalStatusKehadiran::PembatalanIzinTidakHadir;
+                $status = self::statusSesudahIzinDibatalkan($masuk, true, $jamSelesai, $tidakHadirDariGuru) ?? StatusKehadiranKelas::Alpa;
+                $satu->update(['status' => $status]);
+            } else {
+                $status = self::statusDariGerbang($masuk, $adaGerbang, $jamSelesai);
+                $satu->update(['status' => $status, 'asal_status' => AsalStatusKehadiran::Penutupan]);
+            }
 
             if ($status === StatusKehadiranKelas::Alpa || $status === StatusKehadiranKelas::Bolos) {
                 $jumlah[$status === StatusKehadiranKelas::Bolos ? 'bolos' : 'alpa']++;
@@ -321,16 +332,20 @@ class PenutupanJurnalService
     /**
      * Dipanggil PermohonanPresensiService di dalam transaksinya SEBELUM
      * presensi gerbang hari itu diubah karena izin atau sakitnya dibatalkan
-     * ($jenis: status gerbang tepat sebelum pembatalan). Menandai asal
-     * pembatalan izin pada kehadiran kelas siswa itu yang masih sama dengan
-     * gerbang: statusnya $jenis, dan ditetapkan penutupan, atau disimpan guru
-     * dengan membiarkan penanda gerbang yang sama. Status yang dipilih guru
-     * sendiri (penandanya bukan $jenis) tidak ditandai. Status baris belum
-     * berubah di sini; baris yang ditandai tidak lagi disentuh
-     * sesuaikanDenganGerbang, jadi tidak bisa menjadi bolos. Hanya selama
-     * semester jurnal itu belum berakhir, dan tidak pada hari skorsing.
-     * Penutupan jurnal tanggal itu yang sedang berjalan ditunggu dulu (kunci
-     * bersama).
+     * ($jenis: status gerbang tepat sebelum pembatalan). Menandai kehadiran
+     * kelas siswa itu yang akan mengikuti gerbang:
+     * - pembatalan izin, tidak hadir: guru sendiri menandai tidak hadir
+     *   (status tidak hadir dari guru, atau hasil penutupannya: status $jenis
+     *   dari penutupan yang penandanya terisi). Penanda kosong berarti hasil
+     *   penulisan ulang skorsing atau data lama, bukan pilihan guru;
+     * - pembatalan izin: statusnya $jenis, dan ditetapkan penutupan, atau
+     *   disimpan guru dengan membiarkan penanda gerbang yang sama.
+     * Status lain yang dipilih guru sendiri (penandanya bukan $jenis) tidak
+     * ditandai. Status baris belum berubah di sini; baris yang ditandai tidak
+     * lagi disentuh sesuaikanDenganGerbang, jadi tidak bisa menjadi bolos.
+     * Hanya selama semester jurnal itu belum berakhir, dan tidak pada hari
+     * skorsing. Penutupan jurnal tanggal itu yang sedang berjalan ditunggu
+     * dulu (kunci bersama).
      */
     public function tandaiPembatalanIzin(string $tanggal, int $siswaId, StatusPresensi $jenis): void
     {
@@ -340,15 +355,28 @@ class PenutupanJurnalService
             return;
         }
 
-        KehadiranKelas::query()
+        $baris = fn (): Builder => KehadiranKelas::query()
             ->where('siswa_id', $siswaId)
+            ->whereIn('pertemuan_kelas_id', $this->pertemuanSemesterBerjalan($tanggal));
+        $dariGuru = fn (Builder $kueri): Builder => $kueri->whereNull('asal_status')->orWhere('asal_status', AsalStatusKehadiran::Guru->value);
+
+        // Yang tidak hadir menurut guru lebih dulu, sebelum aturan umum mengenai baris dari penutupan.
+        $baris()
+            ->where(fn (Builder $kueri): Builder => $kueri
+                ->where(fn (Builder $belumDitutup): Builder => $belumDitutup
+                    ->where('status', StatusKehadiranKelas::TidakHadir->value)
+                    ->where($dariGuru))
+                ->orWhere(fn (Builder $sudahDitutup): Builder => $sudahDitutup
+                    ->where('status', $jenis->value)
+                    ->where('asal_status', AsalStatusKehadiran::Penutupan->value)
+                    ->whereNotNull('penanda')))
+            ->update(['asal_status' => AsalStatusKehadiran::PembatalanIzinTidakHadir->value]);
+
+        $baris()
             ->where('status', $jenis->value)
             ->where(fn (Builder $kueri): Builder => $kueri
                 ->whereIn('asal_status', [AsalStatusKehadiran::Penutupan->value, AsalStatusKehadiran::PembatalanIzin->value])
-                ->orWhere(fn (Builder $dariGuru): Builder => $dariGuru
-                    ->where(fn (Builder $asal): Builder => $asal->whereNull('asal_status')->orWhere('asal_status', AsalStatusKehadiran::Guru->value))
-                    ->where('penanda', $jenis->value)))
-            ->whereIn('pertemuan_kelas_id', $this->pertemuanSemesterBerjalan($tanggal))
+                ->orWhere(fn (Builder $guru): Builder => $guru->where($dariGuru)->where('penanda', $jenis->value)))
             ->update(['asal_status' => AsalStatusKehadiran::PembatalanIzin->value]);
     }
 
@@ -358,7 +386,8 @@ class PenutupanJurnalService
      * - alpa, sakit, izin, atau dispensasi di gerbang menjadi status itu;
      * - hadir di gerbang menjadi Hadir, kecuali blok yang sudah berakhir saat
      *   siswa itu masuk (jam masuk pada atau sesudah jam selesai) menjadi
-     *   Alpa; hadir tanpa jam masuk menjadi Hadir;
+     *   Alpa; hadir tanpa jam masuk menjadi Hadir. Baris yang gurunya sendiri
+     *   menandai tidak hadir selalu menjadi Alpa;
      * - belum ada catatan gerbang: dibiarkan. Saat $saatPenutupan pada hari
      *   sekolah menjadi Alpa.
      * Tidak pernah menghasilkan bolos. Baris siswa yang diskors dan baris di
@@ -370,7 +399,7 @@ class PenutupanJurnalService
     public function betulkanPembatalanIzin(string $tanggal, ?int $siswaId = null, ?User $pelaku = null, bool $saatPenutupan = false): int
     {
         $bertanda = fn (): Builder => KehadiranKelas::query()
-            ->where('asal_status', AsalStatusKehadiran::PembatalanIzin->value)
+            ->whereIn('asal_status', [AsalStatusKehadiran::PembatalanIzin->value, AsalStatusKehadiran::PembatalanIzinTidakHadir->value])
             ->when($siswaId !== null, fn (Builder $kueri): Builder => $kueri->where('siswa_id', $siswaId))
             ->whereIn('pertemuan_kelas_id', $this->pertemuanSemesterBerjalan($tanggal));
 
@@ -400,7 +429,8 @@ class PenutupanJurnalService
                 }
 
                 $lama = $satu->status;
-                $baru = self::statusSesudahIzinDibatalkan($gerbang[$idSiswa] ?? null, $alpaTanpaCatatan, (string) $satu->pertemuan->selesai);
+                $tidakHadirDariGuru = $satu->asal_status === AsalStatusKehadiran::PembatalanIzinTidakHadir;
+                $baru = self::statusSesudahIzinDibatalkan($gerbang[$idSiswa] ?? null, $alpaTanpaCatatan, (string) $satu->pertemuan->selesai, $tidakHadirDariGuru);
 
                 if ($baru === null || $baru === $lama) {
                     continue;
@@ -590,11 +620,13 @@ class PenutupanJurnalService
     /**
      * Status kehadiran kelas sesudah izin dibatalkan, dari catatan gerbang
      * ($masuk) untuk blok yang berakhir pukul $selesai; null berarti baris
-     * itu dibiarkan. Tidak pernah bolos.
+     * itu dibiarkan. $tidakHadirDariGuru: guru sendiri menandai siswa itu
+     * tidak hadir, sehingga hadir di gerbang pun menjadi alpa. Tidak pernah
+     * bolos.
      *
      * @param  array{status: StatusPresensi, jam_masuk: string|null}|null  $masuk
      */
-    private static function statusSesudahIzinDibatalkan(?array $masuk, bool $alpaTanpaCatatan, string $selesai): ?StatusKehadiranKelas
+    private static function statusSesudahIzinDibatalkan(?array $masuk, bool $alpaTanpaCatatan, string $selesai, bool $tidakHadirDariGuru): ?StatusKehadiranKelas
     {
         if ($masuk === null) {
             return $alpaTanpaCatatan ? StatusKehadiranKelas::Alpa : null;
@@ -605,7 +637,7 @@ class PenutupanJurnalService
             StatusPresensi::Sakit => StatusKehadiranKelas::Sakit,
             StatusPresensi::Izin => StatusKehadiranKelas::Izin,
             StatusPresensi::Dispensasi => StatusKehadiranKelas::Dispensasi,
-            StatusPresensi::Hadir => $masuk['jam_masuk'] !== null && self::jam($masuk['jam_masuk']) >= self::jam($selesai)
+            StatusPresensi::Hadir => $tidakHadirDariGuru || ($masuk['jam_masuk'] !== null && self::jam($masuk['jam_masuk']) >= self::jam($selesai))
                 ? StatusKehadiranKelas::Alpa
                 : StatusKehadiranKelas::Hadir,
             default => null,
