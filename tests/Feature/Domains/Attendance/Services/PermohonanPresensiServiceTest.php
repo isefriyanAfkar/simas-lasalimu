@@ -196,7 +196,7 @@ class PermohonanPresensiServiceTest extends TestCase
             [StatusPermohonanHari::Gagal, 'Gagal diterapkan karena galat sistem. Dicoba lagi otomatis.'],
             [$hari->status, $hari->alasan_lewat],
         );
-        Log::shouldHaveReceived('error')->once()->with('Penerapan permohonan gagal.', ['permohonan_id' => $permohonan->id, 'galat' => RuntimeException::class]);
+        Log::shouldHaveReceived('error')->once()->with('Penerapan permohonan gagal.', ['permohonan_id' => $permohonan->id, 'galat' => RuntimeException::class, 'kode' => 0]);
     }
 
     public function test_hari_yang_gagal_bisa_diterapkan_lagi(): void

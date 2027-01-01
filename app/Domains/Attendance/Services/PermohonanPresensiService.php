@@ -22,6 +22,7 @@ use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -31,6 +32,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use PDOException;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -47,6 +50,8 @@ class PermohonanPresensiService
     public const int MUNDUR_MAKS_HARI = 7;
 
     public const string PESAN_GAGAL = 'Gagal diterapkan karena galat sistem. Dicoba lagi otomatis.';
+
+    public const string PESAN_GAGAL_SIMPAN = 'Permohonan gagal disimpan karena galat sistem. Coba lagi; bila berulang, hubungi operator.';
 
     private const int ATTEMPTS = 3;
 
@@ -153,34 +158,36 @@ class PermohonanPresensiService
         $tanggal = self::tanggalDalam($data['tanggal_mulai'], $data['tanggal_selesai']);
         $this->pastikanTanggalBebas((int) $siswa->getKey(), $tanggal);
 
-        try {
-            $permohonan = DB::transaction(function () use ($pelaku, $siswa, $rombel, $data, $tanggal, $bukti): PermohonanPresensi {
-                $permohonan = PermohonanPresensi::query()->create([
-                    'siswa_id' => $siswa->getKey(),
-                    'tahun_ajaran_id' => $rombel->tahun_ajaran_id,
-                    'rombel_id' => $rombel->getKey(),
-                    'jenis' => $data['jenis'],
-                    'tanggal_mulai' => $data['tanggal_mulai'],
-                    'tanggal_selesai' => $data['tanggal_selesai'],
-                    'alasan' => $data['alasan'],
-                    'bukti_path' => $bukti,
-                    'diajukan_oleh' => $pelaku->getKey(),
-                ]);
+        $permohonan = $this->tanpaIsiGalat(null, 'alasan', function () use ($pelaku, $siswa, $rombel, $data, $tanggal, $bukti): PermohonanPresensi {
+            try {
+                return DB::transaction(function () use ($pelaku, $siswa, $rombel, $data, $tanggal, $bukti): PermohonanPresensi {
+                    $permohonan = PermohonanPresensi::query()->create([
+                        'siswa_id' => $siswa->getKey(),
+                        'tahun_ajaran_id' => $rombel->tahun_ajaran_id,
+                        'rombel_id' => $rombel->getKey(),
+                        'jenis' => $data['jenis'],
+                        'tanggal_mulai' => $data['tanggal_mulai'],
+                        'tanggal_selesai' => $data['tanggal_selesai'],
+                        'alasan' => $data['alasan'],
+                        'bukti_path' => $bukti,
+                        'diajukan_oleh' => $pelaku->getKey(),
+                    ]);
 
-                foreach ($tanggal as $satu) {
-                    $permohonan->hari()->create(['siswa_id' => $siswa->getKey(), 'tanggal' => $satu]);
-                }
+                    foreach ($tanggal as $satu) {
+                        $permohonan->hari()->create(['siswa_id' => $siswa->getKey(), 'tanggal' => $satu]);
+                    }
 
-                $this->catatLog($pelaku, $permohonan, AksiPresensi::PermohonanDicatat, ['jumlah_hari' => count($tanggal)]);
+                    $this->catatLog($pelaku, $permohonan, AksiPresensi::PermohonanDicatat, ['jumlah_hari' => count($tanggal)]);
 
-                return $permohonan;
-            }, self::ATTEMPTS);
-        } catch (UniqueConstraintViolationException $exception) {
-            // Kiriman lain masuk di antara pemeriksaan dan tulisan.
-            $this->pastikanTanggalBebas((int) $siswa->getKey(), $tanggal);
+                    return $permohonan;
+                }, self::ATTEMPTS);
+            } catch (UniqueConstraintViolationException $exception) {
+                // Kiriman lain masuk di antara pemeriksaan dan tulisan.
+                $this->pastikanTanggalBebas((int) $siswa->getKey(), $tanggal);
 
-            throw $exception;
-        }
+                throw $exception;
+            }
+        });
 
         foreach ($permohonan->hari()->get() as $hari) {
             $this->terapkanHari($hari);
@@ -195,7 +202,8 @@ class PermohonanPresensiService
      * jadi aman dipanggil berkali-kali. Belum ada catatan: dicatat izin atau
      * sakit. Alpa dari penutupan: dikoreksi. Selain itu tanggalnya Dilewati
      * dengan alasan. Galat tak terduga menjadi status Gagal dan tidak
-     * dilempar; log hanya memuat nomor permohonan dan jenis galat.
+     * dilempar; log hanya memuat nomor permohonan, kelas galat, dan kode
+     * galat.
      */
     public function terapkanHari(PermohonanPresensiHari $hari): void
     {
@@ -210,7 +218,7 @@ class PermohonanPresensiService
             $this->tandaiBelumDiterapkan($hari, StatusPermohonanHari::Dilewati, (string) collect($exception->errors())->flatten()->first());
         } catch (Throwable $exception) {
             $this->tandaiBelumDiterapkan($hari, StatusPermohonanHari::Gagal, self::PESAN_GAGAL);
-            Log::error('Penerapan permohonan gagal.', ['permohonan_id' => $hari->permohonan_presensi_id, 'galat' => $exception::class]);
+            Log::error('Penerapan permohonan gagal.', ['permohonan_id' => $hari->permohonan_presensi_id, 'galat' => $exception::class, 'kode' => $exception->getCode()]);
         }
     }
 
@@ -334,12 +342,12 @@ class PermohonanPresensiService
     {
         $this->pastikanPemeriksa($pelaku);
 
-        DB::transaction(function () use ($pelaku, $permohonan): void {
+        $this->tanpaIsiGalat((int) $permohonan->getKey(), 'permohonan', fn () => DB::transaction(function () use ($pelaku, $permohonan): void {
             $terkunci = $this->kunciPermohonan($permohonan);
             $this->pastikanBisaDiperiksa($terkunci);
             $this->tandaiDiperiksa($pelaku, $terkunci, PemeriksaanPermohonan::Dikonfirmasi);
             $this->catatLog($pelaku, $terkunci, AksiPresensi::PermohonanDikonfirmasi);
-        }, self::ATTEMPTS);
+        }, self::ATTEMPTS));
     }
 
     /**
@@ -354,13 +362,13 @@ class PermohonanPresensiService
      * @throws AuthorizationException
      * @throws ValidationException
      */
-    public function tolak(User $pelaku, PermohonanPresensi $permohonan, string $alasan): array
+    public function tolak(User $pelaku, PermohonanPresensi $permohonan, #[SensitiveParameter] string $alasan): array
     {
         $this->pastikanPemeriksa($pelaku);
         $alasan = self::rapikan($alasan);
         Validator::make(['alasan' => $alasan], ['alasan' => ['required', 'string', 'max:500']], [], ['alasan' => 'alasan penolakan'])->validate();
 
-        return DB::transaction(function () use ($pelaku, $permohonan, $alasan): array {
+        return $this->tanpaIsiGalat((int) $permohonan->getKey(), 'alasan', fn (): array => DB::transaction(function () use ($pelaku, $permohonan, $alasan): array {
             $terkunci = $this->kunciPermohonan($permohonan);
             $this->pastikanBisaDiperiksa($terkunci);
             $hari = $terkunci->hari()->lockForUpdate()->get()->where('status', '!=', StatusPermohonanHari::Dibatalkan);
@@ -375,7 +383,7 @@ class PermohonanPresensiService
             $this->catatLog($pelaku, $terkunci, AksiPresensi::PermohonanDitolak, ['jumlah_hari' => count($hasil)]);
 
             return $hasil;
-        }, self::ATTEMPTS);
+        }, self::ATTEMPTS));
     }
 
     /**
@@ -388,7 +396,7 @@ class PermohonanPresensiService
     {
         $sebagaiOperator = $this->pastikanBolehMembatalkan($pelaku, $permohonan);
 
-        return DB::transaction(function () use ($pelaku, $permohonan, $tanggalMasuk, $sebagaiOperator): array {
+        return $this->tanpaIsiGalat((int) $permohonan->getKey(), 'permohonan', fn (): array => DB::transaction(function () use ($pelaku, $permohonan, $tanggalMasuk, $sebagaiOperator): array {
             $terkunci = $this->kunciPermohonan($permohonan);
             $this->pastikanBelumDibatalkan($terkunci);
             $mulaiDari = $tanggalMasuk === null ? null : $this->mulaiDibatalkan($terkunci, $tanggalMasuk);
@@ -411,7 +419,7 @@ class PermohonanPresensiService
             );
 
             return $hasil;
-        }, self::ATTEMPTS);
+        }, self::ATTEMPTS));
     }
 
     /**
@@ -641,7 +649,7 @@ class PermohonanPresensiService
         $this->pastikanBelumDibatalkan($permohonan);
     }
 
-    private function tandaiDiperiksa(User $pelaku, PermohonanPresensi $permohonan, PemeriksaanPermohonan $hasil, ?string $alasanPenolakan = null): void
+    private function tandaiDiperiksa(User $pelaku, PermohonanPresensi $permohonan, PemeriksaanPermohonan $hasil, #[SensitiveParameter] ?string $alasanPenolakan = null): void
     {
         $permohonan->update([
             'pemeriksaan' => $hasil,
@@ -678,7 +686,31 @@ class PermohonanPresensiService
         return CarbonImmutable::parse($this->waktuSekolah->hariIni())->subDays(self::MUNDUR_MAKS_HARI)->toDateString();
     }
 
-    private static function rapikan(string $teks): string
+    /**
+     * Menjalankan satu tulisan permohonan. Pesan galat database memuat isi
+     * query, termasuk alasan izin atau alasan penolakan, jadi tidak pernah
+     * diteruskan: yang dicatat hanya nomor permohonan, kelas galat, dan kode
+     * galat, dan pelaku menerima pesan umum pada kolom $kolom.
+     *
+     * @template TNilai
+     *
+     * @param  Closure(): TNilai  $tulis
+     * @return TNilai
+     *
+     * @throws ValidationException
+     */
+    private function tanpaIsiGalat(?int $permohonanId, string $kolom, Closure $tulis): mixed
+    {
+        try {
+            return $tulis();
+        } catch (PDOException $galat) {
+            Log::error('Penulisan permohonan gagal.', ['permohonan_id' => $permohonanId, 'galat' => $galat::class, 'kode' => $galat->getCode()]);
+
+            throw ValidationException::withMessages([$kolom => self::PESAN_GAGAL_SIMPAN]);
+        }
+    }
+
+    private static function rapikan(#[SensitiveParameter] string $teks): string
     {
         return trim((string) preg_replace('/[\s\p{Z}]+/u', ' ', $teks));
     }
