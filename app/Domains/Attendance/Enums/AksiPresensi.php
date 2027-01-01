@@ -30,6 +30,7 @@ enum AksiPresensi: string
     case KehadiranKelasDisesuaikanSkorsing = 'kehadiran_kelas_disesuaikan_skorsing';
     case CatatanIzinDitarik = 'catatan_izin_ditarik';
     case PresensiDikembalikan = 'presensi_dikembalikan';
+    case PermohonanDicatat = 'permohonan_dicatat';
 
     public function label(): string
     {
@@ -56,6 +57,7 @@ enum AksiPresensi: string
             self::KehadiranKelasDisesuaikanSkorsing => 'Kehadiran kelas disesuaikan dengan skorsing',
             self::CatatanIzinDitarik => 'Catatan izin ditarik',
             self::PresensiDikembalikan => 'Presensi dikembalikan karena izin dibatalkan',
+            self::PermohonanDicatat => 'Permohonan izin dicatat',
         };
     }
 }

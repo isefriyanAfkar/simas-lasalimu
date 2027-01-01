@@ -64,6 +64,15 @@ class PermohonanPresensi extends Model
     ];
 
     /**
+     * "Permohonan #12": keterangan yang ditulis ke presensi gerbang dan log.
+     * Sengaja tanpa alasan izin.
+     */
+    public function penanda(): string
+    {
+        return "Permohonan #{$this->getKey()}";
+    }
+
+    /**
      * @return HasMany<PermohonanPresensiHari, $this>
      */
     public function hari(): HasMany
