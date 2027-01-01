@@ -22,6 +22,8 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\AturanPoinSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use RuntimeException;
@@ -29,6 +31,7 @@ use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\Domains\Attendance\JadwalMengajarContoh;
 use Tests\Feature\Domains\Attendance\TapKios;
 use Tests\TestCase;
+use Throwable;
 
 /**
  * Permohonan izin dan sakit terhadap kehadiran kelas dan poin otomatis.
@@ -278,13 +281,26 @@ class PermohonanKelasTest extends TestCase
         $this->assertSame(['hadir'], $this->statusKelas($this->andi));
     }
 
-    public function test_galat_pembetulan_kelas_tidak_menggagalkan_tap(): void
+    public function test_galat_pembetulan_kelas_tidak_menggagalkan_tap_dan_masuk_log_tanpa_alasan_izin(): void
     {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        app(PermohonanPresensiService::class)->batalkan($this->sari->user, $permohonan);
         $this->partialMock(PenutupanJurnalService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('betulkanPembatalanIzin')->once()->andThrow(new RuntimeException('Basis data sibuk.'));
         });
+        $log = [];
+        Event::listen(MessageLogged::class, function (MessageLogged $pesan) use (&$log): void {
+            $konteks = array_map(fn (mixed $nilai): string => $nilai instanceof Throwable ? $nilai->getMessage() : (string) json_encode($nilai), $pesan->context);
+            $log[] = $pesan->message.' '.implode(' ', $konteks);
+        });
 
         $this->assertTrue($this->tapKios($this->andi, '2026-12-07 07:10:00')->diterima);
+
+        $this->assertSame(1, PresensiHarian::query()->where('siswa_id', $this->andi->id)->count());
+        $semua = implode("\n", $log);
+        $this->assertStringContainsString('Kehadiran kelas sesudah izin dibatalkan gagal dibetulkan.', $semua);
+        $this->assertStringNotContainsString('Acara keluarga', $semua);
     }
 
     private function catat(Siswa $siswa, string $jenis = 'izin'): PermohonanPresensi
