@@ -36,7 +36,10 @@ sebagai temuan.
    menurut roster mengajar rombel itu pada hari uji; satu guru lain yang bukan
    wali kelas; satu akun Petugas Presensi; kepala sekolah; operator; super
    admin. Siswa A sampai D, F, dan G belum punya presensi pada hari uji;
-   **Siswa H** sudah tap di Kios Presensi pada hari uji.
+   **Siswa H** sudah tap di Kios Presensi pada hari uji. Dua siswa lagi di
+   rombel yang sama: **Siswa I** (belum punya presensi pada hari uji) dan
+   **Siswa J**, yang "Tanggal masuk"-nya di data siswa diisi dengan hari uji
+   (isi **sebelum** prasyarat 5).
 5. Jalankan `php artisan simas:tutup-presensi` sekali, lalu pastikan **Siswa E**
    berstatus Alpa pada "kemarin" di Presensi Harian.
 6. Masuk memakai jendela samaran terpisah untuk tiap peran.
@@ -94,6 +97,18 @@ sebagai temuan.
   Harian Siswa C menjadi Hadir atau Terlambat; di jurnal Guru M siswa itu tetap
   "Tidak hadir" (di Rekap Kelas terhitung Alpa, **bukan** Bolos), dan tidak ada
   poin bolos.
+- [ ] 11a. **Halaman jurnal yang sudah terbuka:** catat izin hari ini untuk
+  **Siswa I**. Sebagai **Guru M**, buka Isi jurnal rombel itu, isi materi,
+  **jangan simpan**. Sebagai wali kelas, **Batalkan** izin Siswa I. Kembali ke
+  halaman Guru M tanpa memuat ulang, klik "Simpan jurnal". **Hasil:** ditolak:
+  "Izin atau sakit (nama Siswa I) dibatalkan sejak halaman ini dibuka. Muat
+  ulang halaman, lalu simpan lagi." **Simpan tangkapan layarnya.** Muat ulang.
+  **Hasil:** isian lama tidak dipulihkan (materi diisi lagi), Siswa I tidak lagi
+  berstatus Izin, dan simpan berhasil.
+- [ ] 11b. **Sebelum siswa masuk sekolah:** catat izin untuk **Siswa J** dari
+  "kemarin" sampai hari ini, lalu **Batalkan**. **Hasil:** dialog menyebut
+  "Catatan izin dihapus; belum ada presensi." untuk "kemarin" (**bukan**
+  "Menjadi Alpa."), dan Presensi Harian "kemarin" tidak punya catatan Siswa J.
 
 ### E. Masuk lebih cepat
 
@@ -175,7 +190,11 @@ SELECT '7 dikonfirmasi', COUNT(*) FROM permohonan_presensi WHERE pemeriksaan = '
 UNION ALL
 SELECT '8 ditolak', COUNT(*) FROM permohonan_presensi WHERE pemeriksaan = 'ditolak' AND dibatalkan_pada IS NOT NULL
 UNION ALL
-SELECT '9 ada bukti', COUNT(*) FROM permohonan_presensi WHERE bukti_path IS NOT NULL;
+SELECT '9 ada bukti', COUNT(*) FROM permohonan_presensi WHERE bukti_path IS NOT NULL
+UNION ALL
+SELECT '10 dibatalkan pada hari sebelum siswa masuk', COUNT(*)
+  FROM permohonan_presensi_hari h JOIN siswa s ON s.id = h.siswa_id
+ WHERE h.status = 'dibatalkan' AND h.diterapkan_pada IS NOT NULL AND h.tanggal < s.tanggal_masuk;
 ```
 
 **Setiap baris di hasil kedua harus berjumlah 0:**
@@ -196,11 +215,24 @@ SELECT 'tanggal yang ditolak dicatat ulang', COUNT(*)
 UNION ALL
 SELECT 'catatan permohonan aktif sudah dikoreksi', COUNT(*)
   FROM permohonan_presensi_hari h JOIN presensi_harian r ON r.id = h.presensi_harian_id
- WHERE h.status = 'diterapkan' AND (r.keterangan IS NULL OR r.keterangan <> CONCAT('Permohonan #', h.permohonan_presensi_id));
+ WHERE h.status = 'diterapkan' AND (r.keterangan IS NULL OR r.keterangan <> CONCAT('Permohonan #', h.permohonan_presensi_id))
+UNION ALL
+SELECT 'alpa pada hari sebelum siswa masuk', COUNT(*)
+  FROM permohonan_presensi_hari h
+  JOIN siswa s ON s.id = h.siswa_id
+  JOIN presensi_harian r ON r.siswa_id = h.siswa_id AND r.tanggal = h.tanggal
+ WHERE h.status = 'dibatalkan' AND h.tanggal < s.tanggal_masuk AND r.status = 'alpa'
+UNION ALL
+SELECT 'kelas masih izin padahal izin dibatalkan dan gerbang hadir', COUNT(*)
+  FROM permohonan_presensi_hari h
+  JOIN presensi_harian r ON r.siswa_id = h.siswa_id AND r.tanggal = h.tanggal AND r.status = 'hadir'
+  JOIN pertemuan_kelas t ON t.tanggal = h.tanggal
+  JOIN kehadiran_kelas k ON k.pertemuan_kelas_id = t.id AND k.siswa_id = h.siswa_id
+ WHERE h.status = 'dibatalkan' AND k.status IN ('izin', 'sakit');
 ```
 
-**Yang tidak bisa dibuktikan dari data.** Penolakan di langkah 16, 17, dan 18
-tidak menulis apa pun ke basis data, jadi SELECT hanya bisa menunjukkan tidak
+**Yang tidak bisa dibuktikan dari data.** Penolakan di langkah 11a, 16, 17, dan
+18 tidak menulis apa pun ke basis data, jadi SELECT hanya bisa menunjukkan tidak
 ada yang lolos (hasil kedua). Bahwa percobaannya benar dilakukan dibuktikan
 dengan tangkapan layar yang disimpan di langkah itu.
 
