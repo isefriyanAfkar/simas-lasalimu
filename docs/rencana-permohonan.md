@@ -71,18 +71,22 @@ Memendekkan = membatalkan mulai tanggal siswa masuk. Satu jalur untuk batal, pen
 
 Jurnal yang disimpan saat siswa berstatus Izin menulis Izin dengan asal Guru (A/Services/JurnalMengajarService.php:763), dan `sesuaikanDenganGerbang` hanya menyentuh baris penutupan. Dua tahap di `PenutupanJurnalService`:
 
-1. **Sebelum** gerbang diubah, baris yang masih sama dengan penanda gerbang ditandai `asal_status = pembatalan_izin`. Baris yang memenuhi: asal penutupan, atau asal guru yang `penanda`-nya sama dengan jenis izin (bawaan yang tidak diubah guru). Semester belum berakhir.
-2. **Sesudah** gerbang berubah, baris bertanda yang masih berstatus Izin/Sakit dibetulkan:
+1. **Sebelum** gerbang diubah, baris yang akan mengikuti gerbang ditandai (semester belum berakhir, bukan hari skorsing):
+   - `batal_izin_absen`: guru sendiri menandai "Tidak hadir" (belum ditutup: status tidak hadir dari guru; sudah ditutup: hasil penutupannya yang `penanda`-nya terisi);
+   - `pembatalan_izin`: statusnya masih sama dengan jenis izin, dari penutupan atau bawaan yang tidak diubah guru (`penanda` sama).
+2. **Sesudah** gerbang berubah, baris bertanda **terus mengikuti gerbang** (juga sesudah koreksi berikutnya) sampai guru mengubah statusnya:
 
 | Status gerbang | Kehadiran kelas |
 |---|---|
 | Alpa | Alpa |
+| Hadir atau Terlambat, guru menandai "Tidak hadir" | Alpa, tanpa poin bolos |
 | Hadir, blok berakhir sesudah jam tap (atau tanpa jam masuk) | Hadir |
-| Hadir, blok sudah berakhir saat siswa masuk | Alpa (aturan terlambat yang ada, A/Services/PenutupanJurnalService.php:461-473) |
+| Hadir, blok sudah berakhir saat siswa masuk | Alpa |
 | Sakit, Izin, Dispensasi | Status itu |
 | Belum ada | Dibiarkan; dibetulkan saat siswa tap atau saat penutupan |
 
-- "Saat tap atau penutupan": pendengar `PresensiTercatat` (scan, alpa penutupan gerbang, catat manual, koreksi), dengan penutupan jurnal sebagai cadangan.
+- "Saat tap atau penutupan": pendengar `PresensiTercatat` (scan, alpa penutupan gerbang, catat manual, koreksi), dengan penutupan jurnal sebagai cadangan. Tidak pernah menghasilkan Bolos.
+- Form guru menampilkan Alpa sebagai "Tidak hadir"; disimpan ulang apa adanya, statusnya tetap Alpa dan tetap bertanda.
 - Baris yang diubah guru tidak disentuh. Setiap baris yang dibetulkan masuk log tanpa alasan.
 
 ## 6. Hari mendatang
