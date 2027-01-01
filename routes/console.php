@@ -39,6 +39,17 @@ Schedule::command('simas:bersihkan-import')
     ->withoutOverlapping(10);
 
 /*
+ * Penerapan izin dan sakit dari wali kelas: setiap 15 menit, supaya tanggal
+ * mendatang menjadi presensi pada harinya dan yang gagal dicoba lagi.
+ * simas:tutup-presensi juga memanggilnya sebelum menutup. Aman diulang:
+ * hanya tanggal yang belum diterapkan yang diproses, di bawah kunci barisnya.
+ * Mutex-nya kedaluwarsa sesudah 10 menit.
+ */
+Schedule::command('simas:terapkan-permohonan')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(10);
+
+/*
  * Closing the attendance days: every 15 minutes, so a day closes soon after
  * its leaving limit (which differs per group and per date), and days missed
  * while the cron was down are caught up. A run takes seconds; its mutex

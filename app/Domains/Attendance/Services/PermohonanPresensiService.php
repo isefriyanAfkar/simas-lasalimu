@@ -10,6 +10,7 @@ use App\Domains\Attendance\Enums\AksiPresensi;
 use App\Domains\Attendance\Enums\JenisPermohonan;
 use App\Domains\Attendance\Enums\KeadaanAwal;
 use App\Domains\Attendance\Enums\KelompokPresensi;
+use App\Domains\Attendance\Enums\PemeriksaanPermohonan;
 use App\Domains\Attendance\Enums\StatusPermohonanHari;
 use App\Domains\Attendance\Enums\StatusPresensi;
 use App\Domains\Attendance\Enums\SumberPresensi;
@@ -21,6 +22,7 @@ use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\People\Models\Siswa;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -156,6 +158,40 @@ class PermohonanPresensiService
             $this->tandaiBelumDiterapkan($hari, StatusPermohonanHari::Gagal, self::PESAN_GAGAL);
             Log::error('Penerapan permohonan gagal.', ['permohonan_id' => $hari->permohonan_presensi_id, 'galat' => $exception::class]);
         }
+    }
+
+    /**
+     * Menerapkan setiap tanggal Menunggu atau Gagal yang sudah tiba, dari
+     * permohonan yang tidak dibatalkan dan tidak ditolak operator. Dipakai
+     * perintah simas:terapkan-permohonan dan sebelum penutupan presensi,
+     * supaya tanggal yang sudah berizin tidak sempat menjadi alpa.
+     *
+     * @return array{diterapkan: int, dilewati: int, gagal: int}
+     */
+    public function terapkanYangJatuhTempo(): array
+    {
+        $jatuhTempo = PermohonanPresensiHari::query()
+            ->whereIn('status', [StatusPermohonanHari::Menunggu->value, StatusPermohonanHari::Gagal->value])
+            ->where('tanggal', '<=', $this->waktuSekolah->hariIni())
+            ->whereHas('permohonan', fn (Builder $permohonan): Builder => $permohonan
+                ->whereNull('dibatalkan_pada')
+                ->where('pemeriksaan', '!=', PemeriksaanPermohonan::Ditolak->value))
+            ->orderBy('tanggal')
+            ->orderBy('id')
+            ->get();
+
+        $hasil = ['diterapkan' => 0, 'dilewati' => 0, 'gagal' => 0];
+
+        foreach ($jatuhTempo as $hari) {
+            $this->terapkanHari($hari);
+            $status = $hari->refresh()->status->value;
+
+            if (array_key_exists($status, $hasil)) {
+                $hasil[$status]++;
+            }
+        }
+
+        return $hasil;
     }
 
     private function terapkanDalamTransaksi(int $hariId): void
