@@ -10,6 +10,12 @@ sungguhan, unggah foto dari kamera, dan alur lintas layar dengan data dev.
 berbeda, langkah itu **tidak dicentang**; catat teks yang tampil apa adanya
 sebagai temuan.
 
+**Tangkapan layar bukti** (langkah 11a, 12b, 16, 17, dan 18) harus
+memperlihatkan dua hal: **siapa yang masuk** (menu profil di kanan atas
+terbuka sehingga nama akun terbaca) dan **pesan penolakan** secara utuh. Bila
+keduanya tidak bisa satu layar, taruh dua jendela berdampingan. Nama berkas
+`<nomor langkah>-<peran>.png`, disimpan di luar folder repo.
+
 ## Prasyarat
 
 1. Backup database dev ke luar folder repo, lalu migrate (satu migration baru:
@@ -39,7 +45,9 @@ sebagai temuan.
    **Siswa H** sudah tap di Kios Presensi pada hari uji. Dua siswa lagi di
    rombel yang sama: **Siswa I** (belum punya presensi pada hari uji) dan
    **Siswa J**, yang "Tanggal masuk"-nya di data siswa diisi dengan hari uji
-   (isi **sebelum** prasyarat 5).
+   (isi **sebelum** prasyarat 5). Untuk langkah 12a dan 12b, dua siswa lagi,
+   **Siswa K** dan **Siswa L**; tanggal tepat 7 hari sebelum hari uji harus
+   masih di semester berjalan dan tidak sebelum "Mulai berlaku".
 5. Jalankan `php artisan simas:tutup-presensi` sekali, lalu pastikan **Siswa E**
    berstatus Alpa pada "kemarin" di Presensi Harian.
 6. Masuk memakai jendela samaran terpisah untuk tiap peran.
@@ -102,7 +110,8 @@ sebagai temuan.
   **jangan simpan**. Sebagai wali kelas, **Batalkan** izin Siswa I. Kembali ke
   halaman Guru M tanpa memuat ulang, klik "Simpan jurnal". **Hasil:** ditolak:
   "Izin atau sakit (nama Siswa I) dibatalkan sejak halaman ini dibuka. Muat
-  ulang halaman, lalu simpan lagi." **Simpan tangkapan layarnya.** Muat ulang.
+  ulang halaman, lalu simpan lagi." **Tangkapan layar:** akun Guru M dan pesan
+  itu. Muat ulang.
   **Hasil:** isian lama tidak dipulihkan (materi diisi lagi), Siswa I tidak lagi
   berstatus Izin, dan simpan berhasil.
 - [ ] 11b. **Sebelum siswa masuk sekolah:** catat izin untuk **Siswa J** dari
@@ -117,6 +126,20 @@ sebagai temuan.
   dialog menyebut hasil tiap tanggal mulai hari ini; "Ya, pendekkan" memberi
   "Izin dipendekkan". Tanggal "kemarin" tetap "Diterapkan"; hari ini dan
   sesudahnya "Dibatalkan".
+- [ ] 12a. **Awal permohonan sudah lewat 7 hari (dua hari).** Hari ini, sebagai
+  wali kelas, catat izin **Siswa K** mulai tanggal tepat 7 hari yang lalu
+  sampai 5 hari ke depan, dan izin **Siswa L** hanya untuk tanggal 7 hari yang
+  lalu itu. **Pada hari sekolah berikutnya** (tanggal awal kini sudah lebih
+  dari 7 hari), jalankan `php artisan simas:terapkan-permohonan`, lalu pada
+  kartu Siswa K klik **Masuk lebih cepat** dan pilih tanggal hari itu.
+  **Hasil:** "Izin dipendekkan" (tidak ditolak); dialog dan notifikasi hanya
+  menyebut tanggal mulai hari itu; semua tanggal sebelumnya, termasuk tanggal
+  awal, tetap "Diterapkan" dan Presensi Harian-nya tetap Izin; hari itu dan
+  sesudahnya "Dibatalkan".
+- [ ] 12b. Pada hari yang sama, klik **Batalkan** pada kartu Siswa L, lalu "Ya,
+  batalkan". **Hasil:** ditolak: "Tidak ada tanggal yang bisa dibatalkan: sudah
+  lewat batas 7 hari. Hubungi operator." (tanpa saran "Masuk lebih cepat").
+  **Tangkapan layar:** akun wali kelas W dan pesan itu.
 
 ### F. Operator
 
@@ -135,19 +158,24 @@ sebagai temuan.
   melihat "Ditolak" dan "Alasan ditolak: ...".
 - [ ] 16. **Ajukan ulang sesudah ditolak:** wali kelas mencatat izin Siswa G
   untuk tanggal yang sama. **Hasil:** ditolak: "Tanggal ... pernah ditolak
-  operator. Hubungi operator." **Simpan tangkapan layarnya.**
+  operator. Hubungi operator." **Tangkapan layar:** akun wali kelas W dan pesan
+  itu.
 - [ ] 17. **Koreksi Presensi Harian ditolak:** sebagai operator, di Presensi
   Harian klik **Koreksi** pada baris Siswa A, ubah ke Sakit, isi alasan, simpan.
   **Hasil:** "Catatan ini berasal dari Permohonan #n. Batalkan permohonannya
   lebih dulu; bila Anda tidak berwenang, hubungi operator."; status tetap Izin.
-  Ulangi sebagai Petugas Presensi. **Simpan tangkapan layarnya.**
+  Ulangi sebagai Petugas Presensi. **Tangkapan layar, dua berkas:** akun
+  operator dan pesan itu; akun Petugas Presensi dan pesan itu.
 
 ### G. Bukti
 
 - [ ] 18. Salin alamat "Lihat bukti" Siswa A, lalu buka sebagai: wali kelas W,
   operator, super admin (**berkas terbuka**); guru lain, Petugas Presensi, dan
   kepala sekolah (**403**); jendela yang belum masuk (**diarahkan ke halaman
-  masuk**). **Simpan tangkapan layarnya.**
+  masuk**). **Tangkapan layar, empat berkas:** untuk guru lain, Petugas
+  Presensi, dan kepala sekolah, halaman "403" beserta alamatnya berdampingan
+  dengan panel akun itu yang menu profilnya terbuka; untuk yang belum masuk,
+  halaman masuk beserta alamatnya.
 
 ### H. HP
 
@@ -194,7 +222,13 @@ SELECT '9 ada bukti', COUNT(*) FROM permohonan_presensi WHERE bukti_path IS NOT 
 UNION ALL
 SELECT '10 dibatalkan pada hari sebelum siswa masuk', COUNT(*)
   FROM permohonan_presensi_hari h JOIN siswa s ON s.id = h.siswa_id
- WHERE h.status = 'dibatalkan' AND h.diterapkan_pada IS NOT NULL AND h.tanggal < s.tanggal_masuk;
+ WHERE h.status = 'dibatalkan' AND h.diterapkan_pada IS NOT NULL AND h.tanggal < s.tanggal_masuk
+UNION ALL
+SELECT '11 masuk lebih cepat, awal sudah lewat 7 hari', COUNT(*)
+  FROM permohonan_presensi_hari a
+  JOIN permohonan_presensi_hari b ON b.permohonan_presensi_id = a.permohonan_presensi_id
+ WHERE a.status = 'diterapkan' AND b.status = 'dibatalkan'
+   AND a.tanggal < DATE_SUB(DATE(b.dibatalkan_pada), INTERVAL 7 DAY);
 ```
 
 **Setiap baris di hasil kedua harus berjumlah 0:**
@@ -231,10 +265,11 @@ SELECT 'kelas masih izin padahal izin dibatalkan dan gerbang hadir', COUNT(*)
  WHERE h.status = 'dibatalkan' AND k.status IN ('izin', 'sakit');
 ```
 
-**Yang tidak bisa dibuktikan dari data.** Penolakan di langkah 11a, 16, 17, dan
-18 tidak menulis apa pun ke basis data, jadi SELECT hanya bisa menunjukkan tidak
-ada yang lolos (hasil kedua). Bahwa percobaannya benar dilakukan dibuktikan
-dengan tangkapan layar yang disimpan di langkah itu.
+**Yang tidak bisa dibuktikan dari data.** Penolakan di langkah 11a, 12b, 16, 17,
+dan 18 tidak menulis apa pun ke basis data, jadi SELECT hanya bisa menunjukkan
+tidak ada yang lolos (hasil kedua). Bahwa percobaannya benar dilakukan
+dibuktikan dengan tangkapan layar yang disimpan di langkah itu, yang
+memperlihatkan peran dan pesan penolakannya.
 
 ## Di server (staging)
 
