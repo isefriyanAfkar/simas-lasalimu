@@ -1,0 +1,333 @@
+<?php
+
+namespace App\Domains\HalamanDepan\Services;
+
+use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Services\CalonKepalaSekolah;
+use App\Domains\Foundation\Services\WaktuSekolah;
+use App\Domains\Foundation\Settings\PengaturanHalamanDepan;
+use App\Domains\Foundation\Settings\PengaturanSekolah;
+use App\Domains\HalamanDepan\Enums\AlasanSambutanDisembunyikan;
+use App\Domains\HalamanDepan\Enums\StatusPendaftaran;
+use App\Domains\People\Models\Ptk;
+use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Satu-satunya penulis Pengaturan Halaman Depan.
+ *
+ * - Yang boleh menyimpan: pemegang Update:PengaturanHalamanDepan (operator
+ *   dan super admin) yang akunnya aktif.
+ * - Isian yang tidak dikirim tidak berubah. Teks dirapikan: karakter kendali
+ *   dan spasi tepi dibuang, isian satu baris dijadikan satu baris, teks
+ *   kosong menjadi null. Isinya disimpan sebagai teks biasa apa adanya.
+ * - Syarat antarisian dinilai atas gabungan nilai tersimpan dan yang dikirim:
+ *   judul wajib bila slide punya teks, foto, atau tombol; foto wajib
+ *   berketerangan; tulisan dan tautan tombol berpasangan; pendaftaran aktif
+ *   wajib punya tanggal mulai dan selesai.
+ * - Tautan hanya http atau https; peta hanya alamat Google Maps berskema
+ *   https.
+ * - Teks dan foto sambutan masing-masing mengingat kepala sekolah saat isian
+ *   itu terakhir diubah.
+ * - Log "halaman-depan": tanggal, tautan, dan isian pendek dicatat lama dan
+ *   barunya; teks panjang hanya "diubah" atau "dihapus".
+ */
+class PengaturanHalamanDepanService
+{
+    public const string IZIN = 'Update:PengaturanHalamanDepan';
+
+    public const string LOG_NAME = 'halaman-depan';
+
+    private const int PANJANG_TAUTAN = 2048;
+
+    private const array ISIAN_BERPARAGRAF = ['sambutan_teks', 'pendaftaran_keterangan'];
+
+    private const array ISIAN_HANYA_PENANDA = [
+        'slide1_teks', 'slide2_teks', 'slide3_teks',
+        'slide1_foto_keterangan', 'slide2_foto_keterangan', 'slide3_foto_keterangan',
+        'sambutan_teks', 'pendaftaran_keterangan', 'pendaftaran_foto_keterangan',
+    ];
+
+    private const array HOST_PETA = ['maps.app.goo.gl', 'maps.google.com'];
+
+    private const array HOST_PETA_BERAWALAN_MAPS = ['goo.gl', 'google.com', 'www.google.com', 'google.co.id', 'www.google.co.id'];
+
+    public function __construct(private WaktuSekolah $waktuSekolah, private CalonKepalaSekolah $calonKepalaSekolah) {}
+
+    public function bolehMengelola(User $pelaku): bool
+    {
+        return $pelaku->status_aktif && $pelaku->can(self::IZIN);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     */
+    public function simpan(User $pelaku, array $data): PengaturanHalamanDepan
+    {
+        if (! $this->bolehMengelola($pelaku)) {
+            throw new AuthorizationException('Anda tidak boleh mengubah halaman depan.');
+        }
+
+        $data = $this->rapikan(array_intersect_key($data, $this->isian()));
+
+        return DB::transaction(function () use ($pelaku, $data): PengaturanHalamanDepan {
+            $pengaturan = $this->pengaturan();
+            $pengaturan->refresh();
+            $sebelum = $pengaturan->toArray();
+            $sesudah = array_merge($sebelum, $data);
+
+            $this->validasi($sesudah);
+            $sesudah['pendaftaran_diaktifkan'] = (bool) $sesudah['pendaftaran_diaktifkan'];
+
+            $berubah = array_filter(
+                array_keys($data),
+                fn (string $isian): bool => $sesudah[$isian] !== $sebelum[$isian],
+            );
+
+            if ($berubah === []) {
+                return $pengaturan;
+            }
+
+            $kepala = app(PengaturanSekolah::class)->kepala_sekolah_ptk_id;
+
+            foreach (array_intersect($berubah, ['sambutan_teks', 'sambutan_foto']) as $isian) {
+                $sesudah["{$isian}_kepsek_ptk_id"] = $sesudah[$isian] === null ? null : $kepala;
+            }
+
+            $pengaturan->fill($sesudah);
+            $pengaturan->save();
+
+            $this->catat($pelaku, $berubah, $sebelum, $sesudah);
+
+            return $pengaturan;
+        });
+    }
+
+    public function statusPendaftaran(): StatusPendaftaran
+    {
+        $pengaturan = $this->pengaturan();
+        $mulai = $pengaturan->pendaftaran_tanggal_mulai;
+        $selesai = $pengaturan->pendaftaran_tanggal_selesai;
+
+        if (! $pengaturan->pendaftaran_diaktifkan || $mulai === null || $selesai === null) {
+            return StatusPendaftaran::Tersembunyi;
+        }
+
+        $hariIni = $this->waktuSekolah->hariIni();
+
+        return match (true) {
+            $hariIni < $mulai => StatusPendaftaran::AkanDibuka,
+            $hariIni <= $selesai => StatusPendaftaran::Dibuka,
+            default => StatusPendaftaran::Ditutup,
+        };
+    }
+
+    /**
+     * Sambutan yang boleh ditampilkan, dan sebab bila isian yang sudah ada
+     * tidak ditampilkan.
+     *
+     * @return array{teks: ?string, foto: ?string, nama_kepala_sekolah: ?string, alasan_teks: ?string, alasan_foto: ?string}
+     */
+    public function sambutan(): array
+    {
+        $pengaturan = $this->pengaturan();
+        $kepala = app(PengaturanSekolah::class)->kepala_sekolah_ptk_id;
+        $aktif = $kepala !== null && $this->calonKepalaSekolah->aktif($kepala);
+
+        $hasil = [
+            'teks' => null,
+            'foto' => null,
+            'nama_kepala_sekolah' => $aktif ? Ptk::query()->find($kepala)?->nama_lengkap : null,
+            'alasan_teks' => null,
+            'alasan_foto' => null,
+        ];
+
+        foreach (['teks', 'foto'] as $bagian) {
+            $isi = $pengaturan->{"sambutan_{$bagian}"};
+
+            if ($isi === null) {
+                continue;
+            }
+
+            $alasan = match (true) {
+                ! $aktif => AlasanSambutanDisembunyikan::TanpaKepalaSekolah,
+                $pengaturan->{"sambutan_{$bagian}_kepsek_ptk_id"} !== $kepala => AlasanSambutanDisembunyikan::KepalaSekolahBerganti,
+                default => null,
+            };
+
+            if ($alasan === null) {
+                $hasil[$bagian] = $isi;
+            } else {
+                $hasil["alasan_{$bagian}"] = $alasan->pesan();
+            }
+        }
+
+        return $hasil;
+    }
+
+    private function pengaturan(): PengaturanHalamanDepan
+    {
+        return app(PengaturanHalamanDepan::class);
+    }
+
+    /**
+     * Isian yang boleh dikirim form, beserta namanya di pesan galat dan log.
+     *
+     * @return array<string, string>
+     */
+    private function isian(): array
+    {
+        $isian = [];
+
+        foreach ([1, 2, 3] as $slide) {
+            $isian += [
+                "slide{$slide}_judul" => "Judul slide {$slide}",
+                "slide{$slide}_teks" => "Teks slide {$slide}",
+                "slide{$slide}_foto_keterangan" => "Keterangan foto slide {$slide}",
+                "slide{$slide}_tombol_teks" => "Tulisan tombol slide {$slide}",
+                "slide{$slide}_tombol_tautan" => "Tautan tombol slide {$slide}",
+            ];
+        }
+
+        return $isian + [
+            'sambutan_teks' => 'Teks sambutan',
+            'pendaftaran_diaktifkan' => 'Pendaftaran diaktifkan',
+            'pendaftaran_tanggal_mulai' => 'Tanggal mulai pendaftaran',
+            'pendaftaran_tanggal_selesai' => 'Tanggal selesai pendaftaran',
+            'pendaftaran_keterangan' => 'Keterangan pendaftaran',
+            'pendaftaran_tautan' => 'Tautan pendaftaran',
+            'pendaftaran_foto_keterangan' => 'Keterangan foto pendaftaran',
+            'tautan_peta' => 'Tautan Google Maps',
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function rapikan(array $data): array
+    {
+        foreach ($data as $isian => $nilai) {
+            if (! is_string($nilai)) {
+                continue;
+            }
+
+            $bersih = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', str_replace(["\r\n", "\r"], "\n", mb_scrub($nilai)));
+
+            if (! in_array($isian, self::ISIAN_BERPARAGRAF, true)) {
+                $bersih = (string) preg_replace('/\s+/u', ' ', $bersih);
+            }
+
+            $bersih = trim($bersih);
+            $data[$isian] = $bersih === '' ? null : $bersih;
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $nilai
+     *
+     * @throws ValidationException
+     */
+    private function validasi(array $nilai): void
+    {
+        $teks = fn (int $maksimum, string ...$syarat): array => [...$syarat, 'nullable', 'string', "max:{$maksimum}"];
+        $tautan = fn (string ...$syarat): array => [...$syarat, 'nullable', 'string', 'max:'.self::PANJANG_TAUTAN, 'url:http,https'];
+        $tanggal = ['required_if_accepted:pendaftaran_diaktifkan', 'nullable', 'date_format:Y-m-d'];
+
+        $aturan = [
+            'sambutan_teks' => $teks(2000),
+            'pendaftaran_diaktifkan' => ['boolean'],
+            'pendaftaran_tanggal_mulai' => $tanggal,
+            'pendaftaran_tanggal_selesai' => filled($nilai['pendaftaran_tanggal_mulai'])
+                ? [...$tanggal, 'after_or_equal:pendaftaran_tanggal_mulai']
+                : $tanggal,
+            'pendaftaran_keterangan' => $teks(1000),
+            'pendaftaran_tautan' => $tautan(),
+            'pendaftaran_foto_keterangan' => $teks(150, 'required_with:pendaftaran_foto'),
+            'tautan_peta' => ['nullable', 'string', 'max:'.self::PANJANG_TAUTAN, 'url:https', $this->alamatGoogleMaps()],
+        ];
+
+        foreach ([1, 2, 3] as $slide) {
+            $s = "slide{$slide}";
+            $aturan += [
+                "{$s}_judul" => $teks(80, "required_with:{$s}_teks,{$s}_foto,{$s}_tombol_teks,{$s}_tombol_tautan"),
+                "{$s}_teks" => $teks(200),
+                "{$s}_foto_keterangan" => $teks(150, "required_with:{$s}_foto"),
+                "{$s}_tombol_teks" => $teks(30, "required_with:{$s}_tombol_tautan"),
+                "{$s}_tombol_tautan" => $tautan("required_with:{$s}_tombol_teks"),
+            ];
+        }
+
+        Validator::make($nilai, $aturan, [
+            'required_with' => ':attribute wajib diisi.',
+            'required_if_accepted' => ':attribute wajib diisi selama pendaftaran diaktifkan.',
+            'max.string' => ':attribute paling banyak :max huruf.',
+            'url' => ':attribute harus alamat lengkap berawalan http:// atau https://.',
+            'date_format' => ':attribute harus berupa tanggal yang sah.',
+            'after_or_equal' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
+            'string' => ':attribute tidak sah.',
+        ], $this->isian())->validate();
+    }
+
+    /**
+     * Hanya alamat Google Maps. Alamat lain di google.com (misalnya /url)
+     * ditolak karena bisa mengalihkan ke situs lain; begitu juga ".." yang
+     * dipakai browser untuk keluar dari /maps.
+     */
+    private function alamatGoogleMaps(): Closure
+    {
+        return function (string $atribut, mixed $nilai, Closure $gagal): void {
+            $bagian = is_string($nilai) && preg_match('/[\\\\\s]/', $nilai) !== 1 ? parse_url($nilai) : false;
+            $host = strtolower($bagian['host'] ?? '');
+            $path = rawurldecode($bagian['path'] ?? '');
+
+            $sah = is_array($bagian)
+                && strtolower($bagian['scheme'] ?? '') === 'https'
+                && ! isset($bagian['user']) && ! isset($bagian['pass']) && ! isset($bagian['port'])
+                && ! in_array('..', preg_split('#[/\\\\]#', $path) ?: [], true)
+                && (in_array($host, self::HOST_PETA, true)
+                    || (in_array($host, self::HOST_PETA_BERAWALAN_MAPS, true) && ($path === '/maps' || str_starts_with($path, '/maps/'))));
+
+            if (! $sah) {
+                $gagal('Tautan peta harus alamat Google Maps berawalan https, misalnya https://maps.app.goo.gl/…');
+            }
+        };
+    }
+
+    /**
+     * @param  array<int, string>  $berubah
+     * @param  array<string, mixed>  $sebelum
+     * @param  array<string, mixed>  $sesudah
+     */
+    private function catat(User $pelaku, array $berubah, array $sebelum, array $sesudah): void
+    {
+        $label = $this->isian();
+        $baru = [];
+        $lama = [];
+
+        foreach ($berubah as $isian) {
+            if (in_array($isian, self::ISIAN_HANYA_PENANDA, true)) {
+                $baru[$label[$isian]] = $sesudah[$isian] === null ? 'dihapus' : 'diubah';
+
+                continue;
+            }
+
+            $baru[$label[$isian]] = $sesudah[$isian];
+            $lama[$label[$isian]] = $sebelum[$isian];
+        }
+
+        activity(self::LOG_NAME)
+            ->causedBy($pelaku)
+            ->event('pengaturan_halaman_depan_diubah')
+            ->withChanges(['attributes' => $baru, 'old' => $lama])
+            ->log('Pengaturan halaman depan diubah');
+    }
+}
