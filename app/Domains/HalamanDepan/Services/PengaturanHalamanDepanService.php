@@ -5,6 +5,7 @@ namespace App\Domains\HalamanDepan\Services;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
 use App\Domains\Foundation\Services\FotoTidakSah;
+use App\Domains\Foundation\Services\UserService;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanHalamanDepan;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
@@ -53,12 +54,12 @@ class PengaturanHalamanDepanService
 
     public const array ISIAN_FOTO = ['slide1_foto', 'slide2_foto', 'slide3_foto', 'sambutan_foto', 'pendaftaran_foto'];
 
-    private const array ISIAN_BERPARAGRAF = ['sambutan_teks', 'pendaftaran_keterangan'];
+    private const array ISIAN_BERPARAGRAF = ['sambutan_teks', 'pendaftaran_keterangan', 'jam_layanan'];
 
     private const array ISIAN_HANYA_PENANDA = [
         'slide1_teks', 'slide2_teks', 'slide3_teks',
         'slide1_foto_keterangan', 'slide2_foto_keterangan', 'slide3_foto_keterangan',
-        'sambutan_teks', 'pendaftaran_keterangan', 'pendaftaran_foto_keterangan',
+        'sambutan_teks', 'pendaftaran_keterangan', 'pendaftaran_foto_keterangan', 'jam_layanan',
     ];
 
     private const array HOST_PETA = ['maps.app.goo.gl', 'maps.google.com'];
@@ -195,6 +196,13 @@ class PengaturanHalamanDepanService
         };
     }
 
+    public function tautanWhatsapp(): ?string
+    {
+        $nomor = $this->pengaturan()->whatsapp;
+
+        return $nomor === null ? null : "https://wa.me/{$nomor}";
+    }
+
     /**
      * Sambutan yang boleh ditampilkan, dan sebab bila isian yang sudah ada
      * tidak ditampilkan.
@@ -274,6 +282,8 @@ class PengaturanHalamanDepanService
             'pendaftaran_tautan' => 'Tautan pendaftaran',
             'pendaftaran_foto_keterangan' => 'Keterangan foto pendaftaran',
             'tautan_peta' => 'Tautan Google Maps',
+            'whatsapp' => 'Nomor WhatsApp',
+            'jam_layanan' => 'Jam layanan',
         ];
     }
 
@@ -301,6 +311,11 @@ class PengaturanHalamanDepanService
             }
 
             $bersih = trim($bersih);
+
+            if ($isian === 'whatsapp' && $bersih !== '') {
+                $bersih = UserService::normalisasiNoHp($bersih);
+            }
+
             $data[$isian] = $bersih === '' ? null : $bersih;
         }
 
@@ -329,6 +344,8 @@ class PengaturanHalamanDepanService
             'pendaftaran_tautan' => $tautan(),
             'pendaftaran_foto_keterangan' => $teks(150, 'required_with:pendaftaran_foto'),
             'tautan_peta' => ['nullable', 'string', 'max:'.self::PANJANG_TAUTAN, 'url:https', $this->alamatGoogleMaps()],
+            'whatsapp' => ['nullable', 'string', 'regex:/\A62[1-9]\d{7,12}\z/'],
+            'jam_layanan' => $teks(150),
         ];
 
         foreach ([1, 2, 3] as $slide) {
@@ -349,6 +366,7 @@ class PengaturanHalamanDepanService
             'url' => ':attribute harus alamat lengkap berawalan http:// atau https://.',
             'date_format' => ':attribute harus berupa tanggal yang sah.',
             'after_or_equal' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
+            'whatsapp.regex' => 'Nomor WhatsApp harus diawali 08, 62, atau +62 dan berisi 10 sampai 15 angka.',
             'string' => ':attribute tidak sah.',
         ], $this->isian())->validate();
     }

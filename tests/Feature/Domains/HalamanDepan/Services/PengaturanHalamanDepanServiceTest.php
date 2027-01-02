@@ -49,7 +49,7 @@ class PengaturanHalamanDepanServiceTest extends TestCase
 
         $this->assertFalse($nilai['pendaftaran_diaktifkan']);
         unset($nilai['pendaftaran_diaktifkan']);
-        $this->assertCount(29, $nilai);
+        $this->assertCount(31, $nilai);
         $this->assertSame([], array_filter($nilai, fn (mixed $isi): bool => $isi !== null));
     }
 
@@ -126,6 +126,7 @@ class PengaturanHalamanDepanServiceTest extends TestCase
             'sambutan' => ['sambutan_teks', 2000, []],
             'keterangan pendaftaran' => ['pendaftaran_keterangan', 1000, []],
             'keterangan foto pendaftaran' => ['pendaftaran_foto_keterangan', 150, []],
+            'jam layanan' => ['jam_layanan', 150, []],
         ];
     }
 
@@ -229,6 +230,7 @@ class PengaturanHalamanDepanServiceTest extends TestCase
             'google.com' => ['https://google.com/maps/place/SMA'],
             'www.google.com' => ['https://www.google.com/maps/place/SMA/@-5.3,122.9,17z'],
             'google.co.id' => ['https://www.google.co.id/maps?q=sma'],
+            'bagikan dari HP' => ['https://maps.app.goo.gl/AbC123xyz?g_st=aw'],
         ];
     }
 
@@ -259,6 +261,9 @@ class PengaturanHalamanDepanServiceTest extends TestCase
             'naik folder tersandi' => ['https://google.com/maps/%2e%2e/url?q=https://penipu.id'],
             'port lain' => ['https://maps.google.com:8443/maps'],
             'skrip' => ['javascript:alert(1)'],
+            'mirip tautan HP' => ['https://maps.app.goo.gl.penipu.id/AbC123'],
+            'mirip goo.gl' => ['https://maps.app.g00.gl/AbC123'],
+            'tanda hubung' => ['https://maps-google.com/maps'],
         ];
     }
 
@@ -267,6 +272,81 @@ class PengaturanHalamanDepanServiceTest extends TestCase
     {
         $this->assertDitolak(['tautan_peta' => $tautan], 'tautan_peta');
         $this->assertNull($this->pengaturan()->tautan_peta);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function nomorWhatsappSah(): array
+    {
+        return [
+            'awalan 0 berspasi' => ['0812 3456 7890', '6281234567890'],
+            'awalan +62' => ['+62 812-3456-7890', '6281234567890'],
+            'paling pendek' => ['081234567', '6281234567'],
+            'paling panjang' => ['628123456789012', '628123456789012'],
+        ];
+    }
+
+    #[DataProvider('nomorWhatsappSah')]
+    public function test_nomor_whatsapp_diseragamkan_dan_tautannya_dibentuk_sistem(string $diketik, string $tersimpan): void
+    {
+        $this->service()->simpan($this->operator, ['whatsapp' => $diketik]);
+
+        $this->assertSame($tersimpan, $this->pengaturan()->whatsapp);
+        $this->assertSame("https://wa.me/{$tersimpan}", $this->service()->tautanWhatsapp());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function nomorWhatsappSalah(): array
+    {
+        return [
+            'tautan' => ['https://wa.me/6281234567890'],
+            'skrip' => ['javascript:alert(1)'],
+            'terlalu pendek' => ['08123456'],
+            'terlalu panjang' => ['6281234567890123'],
+            'luar negeri' => ['+1 415 555 0100'],
+            'huruf' => ['nol delapan satu dua'],
+        ];
+    }
+
+    #[DataProvider('nomorWhatsappSalah')]
+    public function test_nomor_whatsapp_yang_salah_ditolak(string $diketik): void
+    {
+        try {
+            $this->service()->simpan($this->operator, ['whatsapp' => $diketik]);
+            $this->fail('Seharusnya ditolak.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['Nomor WhatsApp harus diawali 08, 62, atau +62 dan berisi 10 sampai 15 angka.'], $exception->errors()['whatsapp']);
+        }
+
+        $this->assertNull($this->pengaturan()->whatsapp);
+    }
+
+    public function test_kontak_boleh_kosong_dan_jam_layanan_boleh_beberapa_baris(): void
+    {
+        $this->service()->simpan($this->operator, ['whatsapp' => '081234567890', 'jam_layanan' => "Senin-Kamis  07.00-14.00\r\nJumat 07.00-11.00 <b>WITA</b>  "]);
+        $this->assertSame("Senin-Kamis  07.00-14.00\nJumat 07.00-11.00 <b>WITA</b>", $this->pengaturan()->jam_layanan);
+
+        $this->service()->simpan($this->operator, ['whatsapp' => '  ', 'jam_layanan' => '']);
+
+        $this->assertNull($this->pengaturan()->whatsapp);
+        $this->assertNull($this->pengaturan()->jam_layanan);
+        $this->assertNull($this->service()->tautanWhatsapp());
+    }
+
+    public function test_log_mencatat_nomor_lama_dan_baru_tanpa_isi_jam_layanan(): void
+    {
+        $this->service()->simpan($this->operator, ['whatsapp' => '081234567890']);
+        $this->service()->simpan($this->operator, ['whatsapp' => '081111111111', 'jam_layanan' => 'Layanan Pagi Saja']);
+
+        $perubahan = Activity::query()->where('log_name', PengaturanHalamanDepanService::LOG_NAME)->latest('id')->firstOrFail()->attribute_changes;
+
+        $this->assertSame('6281111111111', $perubahan['attributes']['Nomor WhatsApp']);
+        $this->assertSame('6281234567890', $perubahan['old']['Nomor WhatsApp']);
+        $this->assertSame('diubah', $perubahan['attributes']['Jam layanan']);
+        $this->assertStringNotContainsString('Pagi Saja', (string) json_encode(Activity::query()->get()->toArray()));
     }
 
     public function test_sambutan_tampil_beserta_nama_kepala_sekolah(): void

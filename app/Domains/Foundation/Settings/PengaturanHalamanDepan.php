@@ -16,6 +16,8 @@ use Spatie\LaravelSettings\Settings;
  *   berbeda dengan yang sekarang, isian itu tidak ditampilkan.
  * - pendaftaran_tanggal_mulai dan _selesai: teks Y-m-d, dibandingkan dengan
  *   tanggal menurut zona waktu sekolah.
+ * - whatsapp: nomor WhatsApp sekolah berbentuk 62…, terpisah dari telepon di
+ *   PengaturanSekolah; tautan wa.me dibentuk sistem.
  *
  * Docblock pada properti akan membuat spatie/laravel-settings berhenti
  * meng-cast menurut tipe properti, jadi catatan ditulis di sini.
@@ -81,6 +83,10 @@ class PengaturanHalamanDepan extends Settings
     public ?string $pendaftaran_foto_keterangan;
 
     public ?string $tautan_peta;
+
+    public ?string $whatsapp;
+
+    public ?string $jam_layanan;
 
     public static function group(): string
     {
