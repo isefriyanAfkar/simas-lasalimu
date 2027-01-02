@@ -18,7 +18,7 @@
     <meta property="og:description" content="{{ $deskripsi }}">
     <meta property="og:url" content="{{ url('/') }}">
     @if ($gambarBagikan)
-        <meta property="og:image" content="{{ $gambarBagikan }}">
+        <meta property="og:image" content="{{ url($gambarBagikan) }}">
     @endif
     @include('halaman-depan.gaya')
 </head>

@@ -339,7 +339,8 @@ class HalamanAwalTest extends TestCase
             [$disk->url('halaman-depan/dua.jpg'), 'Siswa berbaris', 'lazy'],
         ], $foto);
         $this->assertSame([false, false, false], array_column($this->slide($html), 'ilustrasi'));
-        $this->assertSame($disk->url('halaman-depan/satu.jpg'), $this->meta($html, 'og:image'));
+        // WhatsApp hanya memuat gambar pratinjau dari alamat lengkap.
+        $this->assertSame(url('/storage/halaman-depan/satu.jpg'), $this->meta($html, 'og:image'));
     }
 
     public function test_pendaftaran_tampil_dan_hilang_bersamaan_menurut_statusnya(): void
