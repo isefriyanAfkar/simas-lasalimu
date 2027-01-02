@@ -365,8 +365,11 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   tidak ada poin otomatis (catatan aktif dibatalkan dengan
   PoinService::ALASAN_SKORSING). Mencatat dan membatalkan skorsing
   menyesuaikan hari yang sudah ditutup di gerbang dan kelas; saat batal,
-  siswa yang hari itu Hadir di gerbang menjadi Hadir di kelas, yang lain
-  diproses ulang lewat logika penutupan. Fakta dan tanggal skorsing tidak
+  siswa yang hari itu Hadir di gerbang menjadi Hadir di kelas, kecuali baris
+  yang sebelum skorsing sudah ditandai Tidak hadir oleh guru, yang kembali
+  Tidak hadir atau Bolos; baris bekas skorsing tidak menjadi Bolos karena
+  penyesuaian gerbang; yang lain diproses ulang lewat logika penutupan.
+  Fakta dan tanggal skorsing tidak
   rahasia (dibaca lewat PoinSiswa menurut penonton); dasar, catatan, dan
   alasan batal hanya untuk BK dan kepala sekolah, operator tidak melihat
   apa pun, dan log aktivitas hanya memuat id, siswa, dan rentang.
@@ -556,9 +559,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
     dan database/).
   - Paratest penuh (`php artisan test --parallel --processes=4 --compact`)
     sekali di akhir setiap putaran, dijalankan di latar belakang selama
-    laporan disusun. Bawaan 4 proses (ukuran di ac339a2 sesudah penyetelan
-    MariaDB laptop, buffer pool 1G dan flush 2: 6 proses 1099 dtk, 4 proses
-    825 dtk; sebelum penyetelan 1835 dtk di 3e175ce).
+    laporan disusun. Bawaan 4 proses (acuan: sekitar 1.450–2.200 detik untuk
+    ±4.750 test, bisa lebih lama bila laptop sibuk; MariaDB laptop sudah
+    disetel, buffer pool 1G dan flush 2).
   - Kalau paratest akhir putaran gagal: cari commit penyebabnya dengan
     menjalankan HANYA test yang gagal per commit (git bisect), bukan
     paratest penuh berulang.
