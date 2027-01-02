@@ -169,14 +169,15 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   tanggungan, kunjungan, denda, dan rekap bulanan, dengan Petugas Perpustakaan dari
   pengaturan di panel /guru), dan Buku Tamu (formulir publik /tamu,
   daftar tamu untuk operator dan kepala sekolah, rekap bulanan, dan poster
-  QR).
+  QR), dan Halaman Depan (beranda publik `/`, isinya dari Pengaturan
+  Halaman Depan).
   Jangan membuat tabel atau kode
   untuk presensi kegiatan, notifikasi (termasuk pengiriman
   ke orang tua atau WA Gateway; E-POIN hanya menyediakan titik sambung),
   halaman jurnal publik, disposisi surat, templat surat keterangan, surat
   tugas, templat surat yang bisa diubah sekolah, klasifikasi arsip lengkap,
   atau ekspor register.
-- Struktur: app/Domains/{Foundation,Academic,People,Attendance,Kesiswaan,Persuratan,Perpustakaan,BukuTamu}/{Models,Services,Enums}.
+- Struktur: app/Domains/{Foundation,Academic,People,Attendance,Kesiswaan,Persuratan,Perpustakaan,BukuTamu,HalamanDepan}/{Models,Services,Enums}.
   Kelas pengaturan (spatie/laravel-settings) di app/Domains/Foundation/Settings;
   settings migration di database/settings.
   Tampilan Filament di app/Filament. Policy di app/Domains/{Domain}/Policies.
@@ -520,6 +521,17 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
   denda hilang wajib lebih dari 0. Nominal disalin dan dibekukan saat
   tagihan dibuat; mengubah pengaturan tidak mengubah tagihan lama. Batal
   kembali ditolak bila pinjaman sudah punya tagihan. Tanpa pembukuan kas.
+- Halaman depan. Isinya (PengaturanHalamanDepan) hanya ditulis lewat
+  App\Domains\HalamanDepan\Services\PengaturanHalamanDepanService dan dibaca
+  lewat IsiHalamanDepan; angkanya lewat StatistikSekolah. Tidak pernah
+  menampilkan nama, foto, atau data siswa. Isian operator selalu teks biasa,
+  tautan hanya http/https (peta hanya alamat Google Maps), tautan wa.me
+  dibentuk sistem dari nomor WhatsApp, dan foto selalu lewat FotoHalamanDepan
+  (PemrosesFoto) ke folder halaman-depan di disk public; berkas asli tidak
+  pernah masuk folder publik. Teks dan foto sambutan masing-masing
+  disembunyikan bila kepala sekolah berganti sesudah isian itu terakhir
+  diubah. Mesin pencari ditolak sampai SIMAS_IZINKAN_MESIN_PENCARI "true".
+  Rute / tanpa sesi dan tetap terbuka bila pengaturan belum ada.
 - Penghapusan:
   - Data yang punya riwayat dan dirujuk data lain tidak dihapus, tetapi
     diganti statusnya (nonaktifkan dan aktifkan), seperti mata pelajaran dan
