@@ -5,19 +5,22 @@ use App\Http\Controllers\FormulirTamuController;
 use App\Http\Controllers\FotoJurnalController;
 use App\Http\Controllers\FotoPenggunaController;
 use App\Http\Controllers\FotoPresensiController;
+use App\Http\Controllers\HalamanDepanController;
 use App\Http\Controllers\PindaianSuratMasukController;
 use App\Http\Controllers\PosterBukuTamuController;
 use App\Http\Controllers\RekapBukuTamuPdfController;
 use App\Http\Controllers\RekapPerpustakaanPdfController;
 use App\Http\Controllers\VerifikasiDokumenController;
 use App\Http\Controllers\VerifikasiLaporanLamaController;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
-Route::get('/', fn () => redirect(Filament::getPanel('admin')->getLoginUrl()));
+// Halaman depan publik: tanpa sesi, supaya setiap pengunjung dan bot tidak menambah baris di tabel sesi.
+Route::get('/', HalamanDepanController::class)
+    ->withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class])
+    ->name('halaman-depan');
 
 // Buku tamu publik (tanpa login). Dua alamat lama tetap berfungsi.
 Route::get('/tamu', [FormulirTamuController::class, 'tampil'])->name('tamu');

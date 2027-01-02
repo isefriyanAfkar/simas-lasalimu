@@ -172,7 +172,7 @@ class FormulirTamuTest extends TestCase
     public function test_halaman_terima_kasih_tidak_bergantung_pada_sesi(): void
     {
         $this->post('/tamu', $this->isian())->assertRedirect('/tamu/terima-kasih');
-        $this->get('/');
+        $this->get('/admin/login');
         $this->flushSession();
 
         $this->get('/tamu/terima-kasih')->assertOk()->assertSee('Kunjungan Anda sudah tercatat');
@@ -369,7 +369,8 @@ class FormulirTamuTest extends TestCase
             return $jawaban;
         }
 
-        $this->get('/');
+        // Halaman bersesi; "/" tanpa sesi sehingga tidak menggeser data flash.
+        $this->get('/admin/login');
 
         return $this->get((string) $jawaban->headers->get('Location'));
     }
