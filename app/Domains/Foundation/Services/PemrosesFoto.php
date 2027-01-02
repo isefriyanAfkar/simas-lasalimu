@@ -6,8 +6,8 @@ use finfo;
 use GdImage;
 
 /**
- * Satu-satunya pemroses foto unggahan (bukti mengajar, kelak juga foto
- * siswa hasil migrasi). Menerima isi berkas JPG, PNG, atau WebP dan
+ * Satu-satunya pemroses foto unggahan (bukti mengajar, foto halaman depan,
+ * kelak juga foto siswa hasil migrasi). Menerima isi berkas JPG, PNG, atau WebP dan
  * menghasilkan JPEG baru lewat GD:
  *
  * - ditolak (FotoTidakSah, pesan aman ditampilkan) kalau lebih dari
@@ -27,7 +27,9 @@ use GdImage;
  *   komentar yang ikut.
  *
  * Tidak menyimpan apa pun; pemakainya yang menyimpan hasilnya di folder
- * privat miliknya.
+ * miliknya. Memorinya sekitar 4 MB per megapiksel foto asli, ditambah hasil
+ * dan isi berkasnya; pemakai yang berjalan bersama beban lain boleh menolak
+ * resolusi yang lebih kecil daripada MAKS_PIKSEL.
  */
 class PemrosesFoto
 {
@@ -79,7 +81,8 @@ class PemrosesFoto
             throw new FotoTidakSah('Foto tidak bisa dibaca. Ambil atau pilih foto lagi.');
         }
 
-        $gambar = $this->kecilkan($this->putar($gambar, $orientasi));
+        // Kecilkan dulu: memutar membuat salinan kedua seukuran gambar.
+        $gambar = $this->putar($this->kecilkan($gambar), $orientasi);
 
         ob_start();
         imagejpeg($gambar, null, self::KUALITAS);

@@ -85,6 +85,25 @@ class PemrosesFotoTest extends TestCase
         $this->assertSame([$lebarHasil, $tinggiHasil], [imagesx($gambar), imagesy($gambar)]);
     }
 
+    /**
+     * Foto 3000 × 2000 memakan sekitar 23 MB saat dibuka. Memutarnya sebelum
+     * dikecilkan butuh dua salinan ukuran penuh; foto 40 MP lalu melewati
+     * memory_limit 256 MB dan berakhir sebagai galat fatal.
+     */
+    public function test_foto_yang_perlu_diputar_tidak_disalin_dua_kali_dalam_ukuran_penuh(): void
+    {
+        $masuk = $this->denganMetadata($this->jpegEmpatWarna(3000, 2000), 6);
+        $pemroses = app(PemrosesFoto::class);
+
+        memory_reset_peak_usage();
+        $sebelum = memory_get_usage();
+        $hasil = $pemroses->proses($masuk);
+        $tambahan = memory_get_peak_usage() - $sebelum;
+
+        $this->assertLessThan(40 * 1024 * 1024, $tambahan, sprintf('memori tambahan %.0f MB', $tambahan / 1048576));
+        $this->assertSame([853, 1280], array_slice((array) getimagesizefromstring($hasil), 0, 2));
+    }
+
     public function test_png_transparan_menjadi_jpeg_berlatar_putih_dan_webp_diterima(): void
     {
         $png = imagecreatetruecolor(40, 40);

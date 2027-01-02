@@ -4,6 +4,7 @@ namespace App\Domains\HalamanDepan\Services;
 
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
+use App\Domains\Foundation\Services\FotoTidakSah;
 use App\Domains\Foundation\Services\WaktuSekolah;
 use App\Domains\Foundation\Settings\PengaturanHalamanDepan;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
@@ -12,9 +13,12 @@ use App\Domains\HalamanDepan\Enums\StatusPendaftaran;
 use App\Domains\People\Models\Ptk;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Spatie\LaravelSettings\Models\SettingsProperty;
+use Throwable;
 
 /**
  * Satu-satunya penulis Pengaturan Halaman Depan.
@@ -32,8 +36,12 @@ use Illuminate\Validation\ValidationException;
  *   https.
  * - Teks dan foto sambutan masing-masing mengingat kepala sekolah saat isian
  *   itu terakhir diubah.
+ * - Foto: nilainya unggahan baru, kosong (hapus), atau path yang sekarang
+ *   tersimpan; berkasnya lewat FotoHalamanDepan. Berkas lama dihapus hanya
+ *   sesudah commit, dan berkas baru dihapus bila penyimpanan gagal.
  * - Log "halaman-depan": tanggal, tautan, dan isian pendek dicatat lama dan
- *   barunya; teks panjang hanya "diubah" atau "dihapus".
+ *   barunya; teks panjang hanya "diubah" atau "dihapus", foto "diubah",
+ *   "diganti", atau "dihapus".
  */
 class PengaturanHalamanDepanService
 {
@@ -42,6 +50,8 @@ class PengaturanHalamanDepanService
     public const string LOG_NAME = 'halaman-depan';
 
     private const int PANJANG_TAUTAN = 2048;
+
+    public const array ISIAN_FOTO = ['slide1_foto', 'slide2_foto', 'slide3_foto', 'sambutan_foto', 'pendaftaran_foto'];
 
     private const array ISIAN_BERPARAGRAF = ['sambutan_teks', 'pendaftaran_keterangan'];
 
@@ -55,7 +65,7 @@ class PengaturanHalamanDepanService
 
     private const array HOST_PETA_BERAWALAN_MAPS = ['goo.gl', 'google.com', 'www.google.com', 'google.co.id', 'www.google.co.id'];
 
-    public function __construct(private WaktuSekolah $waktuSekolah, private CalonKepalaSekolah $calonKepalaSekolah) {}
+    public function __construct(private WaktuSekolah $waktuSekolah, private CalonKepalaSekolah $calonKepalaSekolah, private FotoHalamanDepan $foto) {}
 
     public function bolehMengelola(User $pelaku): bool
     {
@@ -75,38 +85,95 @@ class PengaturanHalamanDepanService
         }
 
         $data = $this->rapikan(array_intersect_key($data, $this->isian()));
+        $fotoBaru = [];
 
-        return DB::transaction(function () use ($pelaku, $data): PengaturanHalamanDepan {
-            $pengaturan = $this->pengaturan();
-            $pengaturan->refresh();
-            $sebelum = $pengaturan->toArray();
-            $sesudah = array_merge($sebelum, $data);
+        try {
+            return DB::transaction(function () use ($pelaku, $data, &$fotoBaru): PengaturanHalamanDepan {
+                // Dikunci supaya dua operator tidak saling menimpa foto.
+                SettingsProperty::query()->where('group', PengaturanHalamanDepan::group())->lockForUpdate()->get();
 
-            $this->validasi($sesudah);
-            $sesudah['pendaftaran_diaktifkan'] = (bool) $sesudah['pendaftaran_diaktifkan'];
+                $pengaturan = $this->pengaturan();
+                $pengaturan->refresh();
+                $sebelum = $pengaturan->toArray();
+                $sesudah = array_merge($sebelum, $data);
 
-            $berubah = array_filter(
-                array_keys($data),
-                fn (string $isian): bool => $sesudah[$isian] !== $sebelum[$isian],
-            );
+                $this->pastikanFotoSah($data, $sebelum);
+                $this->validasi($sesudah);
+                $sesudah['pendaftaran_diaktifkan'] = (bool) $sesudah['pendaftaran_diaktifkan'];
 
-            if ($berubah === []) {
+                foreach (self::ISIAN_FOTO as $isian) {
+                    if ($sesudah[$isian] instanceof UploadedFile) {
+                        $sesudah[$isian] = $fotoBaru[] = $this->simpanFoto($isian, $sesudah[$isian]);
+                    }
+                }
+
+                $berubah = array_filter(
+                    array_keys($data),
+                    fn (string $isian): bool => $sesudah[$isian] !== $sebelum[$isian],
+                );
+
+                if ($berubah === []) {
+                    return $pengaturan;
+                }
+
+                $kepala = app(PengaturanSekolah::class)->kepala_sekolah_ptk_id;
+
+                foreach (array_intersect($berubah, ['sambutan_teks', 'sambutan_foto']) as $isian) {
+                    $sesudah["{$isian}_kepsek_ptk_id"] = $sesudah[$isian] === null ? null : $kepala;
+                }
+
+                $pengaturan->fill($sesudah);
+                $pengaturan->save();
+
+                $this->catat($pelaku, $berubah, $sebelum, $sesudah);
+
+                foreach (array_intersect($berubah, self::ISIAN_FOTO) as $isian) {
+                    $lama = $sebelum[$isian];
+
+                    if ($lama !== null) {
+                        // Galat di sini dilaporkan saja: foto baru sudah tersimpan dan tidak boleh ikut dihapus.
+                        DB::afterCommit(fn () => rescue(fn () => $this->foto->hapus($lama)));
+                    }
+                }
+
                 return $pengaturan;
+            });
+        } catch (Throwable $galat) {
+            foreach ($fotoBaru as $path) {
+                $this->foto->hapus($path);
             }
 
-            $kepala = app(PengaturanSekolah::class)->kepala_sekolah_ptk_id;
+            throw $galat;
+        }
+    }
 
-            foreach (array_intersect($berubah, ['sambutan_teks', 'sambutan_foto']) as $isian) {
-                $sesudah["{$isian}_kepsek_ptk_id"] = $sesudah[$isian] === null ? null : $kepala;
+    private function simpanFoto(string $isian, UploadedFile $unggahan): string
+    {
+        try {
+            return $this->foto->simpan($unggahan);
+        } catch (FotoTidakSah $galat) {
+            throw ValidationException::withMessages([$isian => $galat->getMessage()]);
+        }
+    }
+
+    /**
+     * Nilai isian foto hanya boleh: unggahan baru, kosong (hapus), atau path
+     * yang sekarang tersimpan di isian itu.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $sebelum
+     *
+     * @throws ValidationException
+     */
+    private function pastikanFotoSah(array $data, array $sebelum): void
+    {
+        foreach (array_intersect(self::ISIAN_FOTO, array_keys($data)) as $isian) {
+            $nilai = $data[$isian];
+
+            if ($nilai !== null && ! $nilai instanceof UploadedFile && $nilai !== $sebelum[$isian]) {
+                throw ValidationException::withMessages([$isian => 'Foto ini sudah berubah. Muat ulang halaman lalu ulangi.']);
             }
-
-            $pengaturan->fill($sesudah);
-            $pengaturan->save();
-
-            $this->catat($pelaku, $berubah, $sebelum, $sesudah);
-
-            return $pengaturan;
-        });
+        }
     }
 
     public function statusPendaftaran(): StatusPendaftaran
@@ -189,6 +256,7 @@ class PengaturanHalamanDepanService
             $isian += [
                 "slide{$slide}_judul" => "Judul slide {$slide}",
                 "slide{$slide}_teks" => "Teks slide {$slide}",
+                "slide{$slide}_foto" => "Foto slide {$slide}",
                 "slide{$slide}_foto_keterangan" => "Keterangan foto slide {$slide}",
                 "slide{$slide}_tombol_teks" => "Tulisan tombol slide {$slide}",
                 "slide{$slide}_tombol_tautan" => "Tautan tombol slide {$slide}",
@@ -197,6 +265,8 @@ class PengaturanHalamanDepanService
 
         return $isian + [
             'sambutan_teks' => 'Teks sambutan',
+            'sambutan_foto' => 'Foto sambutan',
+            'pendaftaran_foto' => 'Foto pendaftaran',
             'pendaftaran_diaktifkan' => 'Pendaftaran diaktifkan',
             'pendaftaran_tanggal_mulai' => 'Tanggal mulai pendaftaran',
             'pendaftaran_tanggal_selesai' => 'Tanggal selesai pendaftaran',
@@ -214,6 +284,12 @@ class PengaturanHalamanDepanService
     private function rapikan(array $data): array
     {
         foreach ($data as $isian => $nilai) {
+            if (in_array($isian, self::ISIAN_FOTO, true)) {
+                $data[$isian] = $nilai === '' ? null : $nilai;
+
+                continue;
+            }
+
             if (! is_string($nilai)) {
                 continue;
             }
@@ -314,6 +390,16 @@ class PengaturanHalamanDepanService
         $lama = [];
 
         foreach ($berubah as $isian) {
+            if (in_array($isian, self::ISIAN_FOTO, true)) {
+                $baru[$label[$isian]] = match (true) {
+                    $sesudah[$isian] === null => 'dihapus',
+                    $sebelum[$isian] === null => 'diubah',
+                    default => 'diganti',
+                };
+
+                continue;
+            }
+
             if (in_array($isian, self::ISIAN_HANYA_PENANDA, true)) {
                 $baru[$label[$isian]] = $sesudah[$isian] === null ? 'dihapus' : 'diubah';
 
