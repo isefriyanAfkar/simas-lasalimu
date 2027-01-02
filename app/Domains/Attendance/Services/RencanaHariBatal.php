@@ -3,6 +3,7 @@
 namespace App\Domains\Attendance\Services;
 
 use App\Domains\Attendance\Enums\TindakanPembatalan;
+use Carbon\CarbonImmutable;
 
 /**
  * Nasib satu tanggal bila permohonan dibatalkan: dipakai untuk pratinjau
@@ -17,6 +18,54 @@ final readonly class RencanaHariBatal
         public ?string $jamTap = null,
         public ?int $menitTerlambat = null,
     ) {}
+
+    /**
+     * Tanggal yang tetap berlaku, per sebab, urut kemunculan. Kuncinya nilai
+     * TindakanPembatalan; hanya kelompok LewatBatas yang masih bisa
+     * dibatalkan operator.
+     *
+     * @param  list<self>  $rencana  urut tanggal
+     * @return array<string, array{rentang: string, sebab: string}>
+     */
+    public static function tertahan(array $rencana): array
+    {
+        $tanggal = [];
+
+        foreach ($rencana as $satu) {
+            if (! $satu->tindakan->membatalkanHari()) {
+                $tanggal[$satu->tindakan->value][] = $satu->tanggal;
+            }
+        }
+
+        $hasil = [];
+
+        foreach ($tanggal as $tindakan => $daftar) {
+            $hasil[$tindakan] = [
+                'rentang' => self::rentangSingkat($daftar[0], $daftar[count($daftar) - 1]),
+                'sebab' => $tindakan === TindakanPembatalan::LewatBatas->value
+                    ? 'sudah lewat batas '.PermohonanPresensiService::MUNDUR_MAKS_HARI.' hari'
+                    : 'semesternya sudah berakhir',
+            ];
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * "13–25 Januari": bulan dan tahun hanya ditulis ulang bila berbeda.
+     */
+    public static function rentangSingkat(string $mulai, string $selesai): string
+    {
+        $awal = CarbonImmutable::parse($mulai);
+        $akhir = CarbonImmutable::parse($selesai);
+
+        return match (true) {
+            $mulai === $selesai => $awal->translatedFormat('j F'),
+            $awal->format('Y-m') === $akhir->format('Y-m') => $awal->format('j').'–'.$akhir->translatedFormat('j F'),
+            $awal->year === $akhir->year => $awal->translatedFormat('j F').'–'.$akhir->translatedFormat('j F'),
+            default => $awal->translatedFormat('j F Y').'–'.$akhir->translatedFormat('j F Y'),
+        };
+    }
 
     /**
      * Kalimat untuk wali kelas dan operator.

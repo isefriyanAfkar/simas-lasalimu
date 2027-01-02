@@ -11,12 +11,12 @@ use App\Domains\Attendance\Models\PermohonanPresensi;
 use App\Domains\Attendance\Models\PermohonanPresensiHari;
 use App\Domains\Attendance\Models\PresensiHarian;
 use App\Domains\Attendance\Services\PermohonanPresensiService;
+use App\Domains\Attendance\Services\RencanaHariBatal;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Guru\Pages\IzinSiswa;
-use App\Filament\Support\TampilanPermohonan;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -336,15 +336,68 @@ class IzinSiswaPageTest extends TestCase
             ->assertMountedActionModalDontSee('Bila siswa sudah masuk lebih cepat');
     }
 
+    public function test_tanggal_semester_berakhir_disebut_sebabnya_tanpa_mengarahkan_ke_operator(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 07:10:00', 'Asia/Jakarta'));
+        $permohonan = $this->catat($this->andi, tambahan: ['tanggal_mulai' => '2026-12-31', 'tanggal_selesai' => '2026-12-31']);
+        // Sudah lewat 7 hari dan semesternya juga sudah berakhir.
+        $this->travelTo(CarbonImmutable::parse('2027-01-11 07:10:00', 'Asia/Jakarta'));
+
+        $this->halaman()
+            ->mountAction(TestAction::make('batalkan')->table($permohonan))
+            ->assertMountedActionModalSee([
+                'Tetap tercatat Izin: 31 Desember, karena semesternya sudah berakhir.',
+                'Kamis, 31 Des 2026: Semester sudah berakhir, tetap berlaku.',
+            ])
+            ->assertMountedActionModalDontSee('Hubungi operator')
+            ->assertMountedActionModalDontSee('lewat batas')
+            ->callMountedAction()
+            ->assertNotified(Notification::make()->danger()->persistent()->title('Tidak ada tanggal yang bisa dibatalkan: semesternya sudah berakhir.'));
+
+        $this->assertNull($permohonan->refresh()->dibatalkan_pada);
+    }
+
+    public function test_batal_sebagian_dengan_dua_sebab_mengarahkan_ke_operator_hanya_untuk_yang_lewat_batas(): void
+    {
+        $permohonan = $this->catatMelintasiSemester('2027-01-05');
+        $ringkasan = 'Dibatalkan: 4–5 Januari. Tetap tercatat Izin: 31 Desember, karena semesternya sudah berakhir; 1 Januari, karena sudah lewat batas 7 hari. Hubungi operator bila 1 Januari perlu diubah.';
+
+        $this->halaman()
+            ->mountAction(TestAction::make('batalkan')->table($permohonan))
+            ->assertMountedActionModalSee($ringkasan)
+            ->callMountedAction()
+            ->assertNotified(Notification::make()->success()->persistent()->title('Izin dibatalkan')->body(implode('<br>', [
+                $ringkasan,
+                '',
+                'Kamis, 31 Des 2026: Semester sudah berakhir, tetap berlaku.',
+                'Jumat, 1 Jan 2027: Lebih dari 7 hari yang lalu, tetap berlaku. Hubungi operator.',
+                'Senin, 4 Jan 2027: Catatan izin dihapus; belum ada presensi.',
+                'Selasa, 5 Jan 2027: Dibatalkan sebelum berlaku.',
+            ])));
+    }
+
+    public function test_penolakan_batal_dengan_dua_sebab_menyebut_sebab_per_kelompok_tanggal(): void
+    {
+        $permohonan = $this->catatMelintasiSemester('2027-01-01');
+
+        $this->halaman()
+            ->mountAction(TestAction::make('batalkan')->table($permohonan))
+            ->assertMountedActionModalSee('Tetap tercatat Izin: 31 Desember, karena semesternya sudah berakhir; 1 Januari, karena sudah lewat batas 7 hari. Hubungi operator bila 1 Januari perlu diubah.')
+            ->callMountedAction()
+            ->assertNotified(Notification::make()->danger()->persistent()->title('Tidak ada tanggal yang bisa dibatalkan: 31 Desember karena semesternya sudah berakhir; 1 Januari karena sudah lewat batas 7 hari. Hubungi operator bila 1 Januari perlu diubah.'));
+
+        $this->assertNull($permohonan->refresh()->dibatalkan_pada);
+    }
+
     public function test_rentang_ringkas_menyebut_bulan_dan_tahun_seperlunya(): void
     {
         $this->assertSame(
             ['13 Januari', '13–25 Januari', '28 Januari–3 Februari', '28 Desember 2026–3 Januari 2027'],
             [
-                TampilanPermohonan::rentangSingkat('2027-01-13', '2027-01-13'),
-                TampilanPermohonan::rentangSingkat('2027-01-13', '2027-01-25'),
-                TampilanPermohonan::rentangSingkat('2027-01-28', '2027-02-03'),
-                TampilanPermohonan::rentangSingkat('2026-12-28', '2027-01-03'),
+                RencanaHariBatal::rentangSingkat('2027-01-13', '2027-01-13'),
+                RencanaHariBatal::rentangSingkat('2027-01-13', '2027-01-25'),
+                RencanaHariBatal::rentangSingkat('2027-01-28', '2027-02-03'),
+                RencanaHariBatal::rentangSingkat('2026-12-28', '2027-01-03'),
             ],
         );
     }
@@ -362,6 +415,24 @@ class IzinSiswaPageTest extends TestCase
     private function halaman(): Testable
     {
         return Livewire::test(IzinSiswa::class);
+    }
+
+    /**
+     * Izin Andi dari 31 Desember (hari terakhir semester Ganjil), diterapkan
+     * sampai 4 Januari, lalu dilihat pada 11 Januari: 31 Desember tertahan
+     * karena semesternya berakhir, 1 Januari karena lewat 7 hari, dan mulai 4
+     * Januari masih bisa dibatalkan wali kelas.
+     */
+    private function catatMelintasiSemester(string $selesai): PermohonanPresensi
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 07:10:00', 'Asia/Jakarta'));
+        $permohonan = $this->catat($this->andi, tambahan: ['tanggal_mulai' => '2026-12-31', 'tanggal_selesai' => $selesai]);
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-04 07:10:00', 'Asia/Jakarta'));
+        app(PermohonanPresensiService::class)->terapkanYangJatuhTempo();
+        $this->travelTo(CarbonImmutable::parse('2027-01-11 07:10:00', 'Asia/Jakarta'));
+
+        return $permohonan;
     }
 
     /**

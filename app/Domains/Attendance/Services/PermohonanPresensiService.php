@@ -404,11 +404,7 @@ class PermohonanPresensiService
             $jumlah = count(array_filter($hasil, fn (RencanaHariBatal $satu): bool => $satu->tindakan->membatalkanHari()));
 
             if ($hasil !== [] && $jumlah === 0) {
-                $lewatBatas = array_filter($hasil, fn (RencanaHariBatal $satu): bool => $satu->tindakan === TindakanPembatalan::LewatBatas) !== [];
-
-                throw ValidationException::withMessages(['permohonan' => $lewatBatas
-                    ? 'Tidak ada tanggal yang bisa dibatalkan: sudah lewat batas '.self::MUNDUR_MAKS_HARI.' hari. Hubungi operator.'
-                    : 'Tidak ada tanggal yang bisa dibatalkan: semesternya sudah berakhir.']);
+                throw ValidationException::withMessages(['permohonan' => self::pesanSemuaTertahan($hasil)]);
             }
 
             $this->catatLog(
@@ -420,6 +416,32 @@ class PermohonanPresensiService
 
             return $hasil;
         }, self::ATTEMPTS));
+    }
+
+    /**
+     * Penolakan bila tidak ada satu tanggal pun yang bisa dibatalkan. Saran
+     * menghubungi operator hanya untuk tanggal yang lewat batas; tanggal di
+     * semester yang berakhir tidak bisa dibatalkan siapa pun.
+     *
+     * @param  list<RencanaHariBatal>  $hasil
+     */
+    private static function pesanSemuaTertahan(array $hasil): string
+    {
+        $tetap = RencanaHariBatal::tertahan($hasil);
+        $lewatBatas = $tetap[TindakanPembatalan::LewatBatas->value] ?? null;
+        $satuSebab = count($tetap) === 1;
+
+        $sebab = $satuSebab
+            ? reset($tetap)['sebab']
+            : implode('; ', array_map(fn (array $kelompok): string => "{$kelompok['rentang']} karena {$kelompok['sebab']}", $tetap));
+
+        $saran = match (true) {
+            $lewatBatas === null => '',
+            $satuSebab => ' Hubungi operator.',
+            default => " Hubungi operator bila {$lewatBatas['rentang']} perlu diubah.",
+        };
+
+        return "Tidak ada tanggal yang bisa dibatalkan: {$sebab}.{$saran}";
     }
 
     /**
