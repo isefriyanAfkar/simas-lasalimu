@@ -6,6 +6,7 @@ use App\Domains\Foundation\Services\PengaturanSekolahService;
 use App\Domains\Foundation\Settings\PengaturanBukuTamu;
 use App\Domains\Foundation\Settings\PengaturanHalamanDepan;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
+use App\Domains\HalamanDepan\Services\StatistikSekolah;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use Database\Seeders\PeranDanIzinSeeder;
@@ -15,6 +16,7 @@ use DOMNode;
 use DOMXPath;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
@@ -281,6 +283,187 @@ class HalamanAwalTest extends TestCase
         $this->get('/')->assertOk()->assertSee('Masuk SIMAS')->assertSee('Layanan digital');
 
         Exceptions::assertReported(RuntimeException::class);
+    }
+
+    public function test_slide_pertama_tanpa_isian_memakai_nama_sekolah_dan_ilustrasi(): void
+    {
+        $html = $this->halaman();
+
+        $this->assertSame(
+            [['judul' => 'SMA Negeri Uji', 'foto' => null, 'ilustrasi' => true, 'tombol' => ['Lihat layanan' => '#layanan']]],
+            $this->slide($html),
+        );
+        $this->assertSame(1, $this->xpath($html)->query('//h1')->length);
+        $this->assertStringNotContainsString('id="profil"', $html);
+        $this->assertStringNotContainsString('id="pendaftaran"', $html);
+    }
+
+    public function test_slide_operator_tampil_hanya_yang_berjudul(): void
+    {
+        $this->setel([
+            'slide1_judul' => 'Selamat datang', 'slide1_teks' => 'Teks pertama',
+            'slide2_judul' => 'Slide kedua', 'slide2_tombol_teks' => 'Buka formulir', 'slide2_tombol_tautan' => 'https://sekolah.sch.id/form',
+            'slide3_teks' => 'Teks tanpa judul',
+        ]);
+
+        $html = $this->halaman();
+
+        $this->assertSame(['Selamat datang', 'Slide kedua'], array_column($this->slide($html), 'judul'));
+        $this->assertSame(['Buka formulir' => 'https://sekolah.sch.id/form'], $this->slide($html)[1]['tombol']);
+        $this->assertSame('Selamat datang', $this->teks($html, '//h1'));
+        $this->assertStringContainsString('Teks pertama', $this->teks($html));
+        $this->assertStringNotContainsString('Teks tanpa judul', $this->teks($html));
+    }
+
+    public function test_foto_slide_berketerangan_dan_hanya_yang_pertama_dimuat_langsung(): void
+    {
+        Storage::disk('public')->put('halaman-depan/satu.jpg', 'isi');
+        Storage::disk('public')->put('halaman-depan/dua.jpg', 'isi');
+        $this->setel([
+            'slide1_judul' => 'Satu', 'slide1_foto' => 'halaman-depan/satu.jpg', 'slide1_foto_keterangan' => 'Gedung sekolah',
+            'slide2_judul' => 'Dua', 'slide2_foto' => 'halaman-depan/dua.jpg', 'slide2_foto_keterangan' => 'Siswa berbaris',
+            'slide3_judul' => 'Tiga', 'slide3_foto' => 'halaman-depan/hilang.jpg', 'slide3_foto_keterangan' => 'Hilang',
+        ]);
+
+        $html = $this->halaman();
+        $foto = [];
+
+        foreach ($this->xpath($html)->query('//section[contains(@class, "hero")]//img') as $gambar) {
+            $this->assertInstanceOf(DOMElement::class, $gambar);
+            $foto[] = [$gambar->getAttribute('src'), $gambar->getAttribute('alt'), $gambar->getAttribute('loading')];
+        }
+
+        $disk = Storage::disk('public');
+        $this->assertSame([
+            [$disk->url('halaman-depan/satu.jpg'), 'Gedung sekolah', 'eager'],
+            [$disk->url('halaman-depan/dua.jpg'), 'Siswa berbaris', 'lazy'],
+        ], $foto);
+        $this->assertSame([false, false, false], array_column($this->slide($html), 'ilustrasi'));
+        $this->assertSame($disk->url('halaman-depan/satu.jpg'), $this->meta($html, 'og:image'));
+    }
+
+    public function test_pendaftaran_tampil_dan_hilang_bersamaan_menurut_statusnya(): void
+    {
+        $tanpa = function (string $html): void {
+            $this->assertNotContains('Pendaftaran siswa baru', array_column($this->slide($html), 'judul'));
+            $this->assertArrayNotHasKey('Pendaftaran', $this->tautanDi($html, '//header'));
+            $this->assertArrayNotHasKey('Pendaftaran siswa baru', $this->kartuAkses($html));
+            $this->assertSame(['Lihat layanan' => '#layanan'], $this->slide($html)[0]['tombol']);
+            $this->assertJangkarBersasaran($html);
+        };
+
+        $this->setel(['pendaftaran_tanggal_mulai' => '2027-06-01', 'pendaftaran_tanggal_selesai' => '2027-06-30', 'pendaftaran_keterangan' => 'Bawa rapor asli.', 'pendaftaran_tautan' => 'https://sekolah.sch.id/daftar']);
+        $mati = $this->halaman();
+        $tanpa($mati);
+        $this->assertStringNotContainsString('id="pendaftaran"', $mati);
+
+        $this->setel(['pendaftaran_diaktifkan' => true]);
+
+        foreach (['2027-01-02 09:00:00' => 'Dibuka 1 Juni 2027', '2027-06-15 09:00:00' => 'Dibuka sampai 30 Juni 2027'] as $jam => $status) {
+            $this->travelTo($jam);
+            $html = $this->halaman();
+
+            $this->assertContains('Pendaftaran siswa baru', array_column($this->slide($html), 'judul'), $status);
+            $this->assertSame(['Info pendaftaran' => '#pendaftaran'], $this->slide($html)[0]['tombol']);
+            $this->assertSame('#pendaftaran', $this->tautanDi($html, '//header')['Pendaftaran']);
+            $this->assertSame('#pendaftaran', $this->kartuAkses($html)['Pendaftaran siswa baru']);
+
+            $bagian = $this->teks($html, '//*[@id="pendaftaran"]');
+            $this->assertStringContainsString($status, $bagian);
+            $this->assertStringContainsString('Bawa rapor asli.', $bagian);
+            $this->assertStringContainsString('href="https://sekolah.sch.id/daftar"', $html);
+            $this->assertJangkarBersasaran($html);
+        }
+
+        $this->travelTo('2027-07-01 09:00:00');
+        $ditutup = $this->halaman();
+        $tanpa($ditutup);
+        $this->assertStringContainsString('Sudah ditutup', $this->teks($ditutup, '//*[@id="pendaftaran"]'));
+        $this->assertStringNotContainsString('Bawa rapor asli.', $ditutup);
+        $this->assertStringNotContainsString('https://sekolah.sch.id/daftar', $ditutup);
+    }
+
+    public function test_sambutan_memuat_nama_kepala_sekolah_dan_hilang_bila_kepala_sekolah_berganti(): void
+    {
+        $kepala = Ptk::factory()->create();
+        Storage::disk('public')->put('halaman-depan/kepsek.jpg', 'isi');
+        $this->setel([
+            'sambutan_teks' => "Paragraf satu.\n\nParagraf dua.", 'sambutan_teks_kepsek_ptk_id' => (int) $kepala->getKey(),
+            'sambutan_foto' => 'halaman-depan/kepsek.jpg', 'sambutan_foto_kepsek_ptk_id' => (int) $kepala->getKey(),
+        ]);
+
+        $this->assertStringNotContainsString('Paragraf satu.', $this->halaman());
+
+        $this->aturSekolah(['kepala_sekolah_ptk_id' => (int) $kepala->getKey()]);
+        $html = $this->halaman();
+        $bagian = $this->teks($html, '//*[@id="profil"]');
+
+        foreach (['Sambutan kepala sekolah', "Paragraf satu.\n\nParagraf dua.", $kepala->nama_lengkap, 'Kepala SMA Negeri Uji'] as $ada) {
+            $this->assertStringContainsString($ada, $bagian);
+        }
+
+        $this->assertStringContainsString(Storage::disk('public')->url('halaman-depan/kepsek.jpg'), $html);
+        $this->assertSame('#profil', $this->tautanDi($html, '//header')['Profil']);
+        $this->assertSame('Paragraf satu. Paragraf dua.', $this->meta($html, 'og:description'));
+
+        $this->aturSekolah(['kepala_sekolah_ptk_id' => (int) Ptk::factory()->create()->getKey()]);
+        $berganti = $this->halaman();
+
+        $this->assertStringNotContainsString('Paragraf satu.', $berganti);
+        $this->assertStringNotContainsString('halaman-depan/kepsek.jpg', $berganti);
+        $this->assertStringNotContainsString($kepala->user->name, $berganti);
+    }
+
+    public function test_statistik_hilang_bila_nol_dan_tetap_tampil_tanpa_sambutan(): void
+    {
+        $this->assertStringNotContainsString('id="profil"', $this->halaman());
+
+        Siswa::factory()->count(2)->create();
+        Cache::forget(StatistikSekolah::KUNCI_CACHE);
+        $html = $this->halaman();
+        $angka = $this->teks($html, '//*[@id="profil"]');
+
+        $this->assertMatchesRegularExpression('/siswa\s*2/', $angka);
+        $this->assertStringNotContainsString('guru', $angka);
+        $this->assertStringNotContainsString('Sambutan kepala sekolah', $angka);
+        $this->assertSame('#profil', $this->tautanDi($html, '//header')['Profil']);
+    }
+
+    public function test_tetap_terbuka_bila_statistik_gagal_dihitung(): void
+    {
+        Exceptions::fake();
+        Cache::shouldReceive('remember')->andThrow(new RuntimeException('cache gagal'));
+
+        $this->get('/')->assertOk()->assertSee('Layanan digital')->assertDontSee('id="profil"', false);
+
+        Exceptions::assertReported(RuntimeException::class);
+    }
+
+    /**
+     * @return list<array{judul: string, foto: ?string, ilustrasi: bool, tombol: array<string, string>}>
+     */
+    private function slide(string $html): array
+    {
+        $xpath = $this->xpath($html);
+        $hasil = [];
+
+        foreach ($xpath->query('//section[contains(@class, "hero")]//*[contains(concat(" ", @class, " "), " slide ")]') as $slide) {
+            $tombol = [];
+
+            foreach ($xpath->query('.//a', $slide) as $tautan) {
+                $this->assertInstanceOf(DOMElement::class, $tautan);
+                $tombol[trim($tautan->textContent)] = $tautan->getAttribute('href');
+            }
+
+            $hasil[] = [
+                'judul' => trim((string) $xpath->query('.//h1|.//h2', $slide)->item(0)?->textContent),
+                'foto' => $xpath->query('.//img/@src', $slide)->item(0)?->nodeValue,
+                'ilustrasi' => $xpath->query('.//*[local-name() = "svg"]', $slide)->length > 0,
+                'tombol' => $tombol,
+            ];
+        }
+
+        return $hasil;
     }
 
     private function halaman(): string

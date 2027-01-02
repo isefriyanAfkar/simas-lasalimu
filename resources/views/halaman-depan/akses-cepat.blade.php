@@ -2,7 +2,7 @@
     <ul>
         @foreach ($aksesCepat as $kartu)
             <li>
-                <a href="{{ $kartu['tautan'] }}">
+                <a href="{{ $kartu['tautan'] }}" @class(['utama' => $kartu['tautan'] === '#pendaftaran'])>
                     <strong>{{ $kartu['judul'] }}</strong>
                     <span>{{ $kartu['teks'] }}</span>
                 </a>

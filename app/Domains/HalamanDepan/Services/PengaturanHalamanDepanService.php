@@ -267,7 +267,8 @@ class PengaturanHalamanDepanService
         $sambutan = $this->sambutan();
         $hasil = [];
 
-        foreach ([1, 2, 3] as $slide) {
+        // Slide 1 selalu tampil: tanpa judul diisi nama sekolah.
+        foreach ([2, 3] as $slide) {
             if ($pengaturan->{"slide{$slide}_judul"} === null) {
                 $hasil[] = "Slide {$slide}: judul belum diisi.";
             }

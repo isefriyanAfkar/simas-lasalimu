@@ -435,7 +435,6 @@ class PengaturanHalamanDepanServiceTest extends TestCase
     public function test_bagian_yang_tidak_tampil_disebut_beserta_sebabnya(): void
     {
         $this->assertSame([
-            'Slide 1: judul belum diisi.',
             'Slide 2: judul belum diisi.',
             'Slide 3: judul belum diisi.',
             'Sambutan: teks belum diisi, jadi seluruh bagiannya tidak tampil.',

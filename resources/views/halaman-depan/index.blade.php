@@ -26,7 +26,14 @@
     <a class="lompat" href="#isi">Langsung ke isi</a>
     @include('halaman-depan.header')
     <main id="isi">
+        @include('halaman-depan.hero')
         @include('halaman-depan.akses-cepat')
+        @if ($profil !== null)
+            @include('halaman-depan.sambutan')
+        @endif
+        @if ($pendaftaran !== null)
+            @include('halaman-depan.pendaftaran')
+        @endif
         @include('halaman-depan.layanan')
     </main>
     @include('halaman-depan.kontak')

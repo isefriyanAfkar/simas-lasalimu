@@ -169,7 +169,8 @@ class KelolaHalamanDepanTest extends TestCase
 
         config(['simas.izinkan_mesin_pencari' => false]);
         Livewire::test(KelolaHalamanDepan::class)
-            ->assertSee('Slide 1: judul belum diisi.')
+            ->assertSee('Slide 2: judul belum diisi.')
+            ->assertDontSee('Slide 1: judul belum diisi.')
             ->assertSee('Pendaftaran: dimatikan atau tanggalnya belum lengkap.')
             ->assertSee($peringatan);
 
