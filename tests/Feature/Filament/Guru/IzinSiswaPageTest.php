@@ -16,6 +16,7 @@ use App\Domains\Foundation\Settings\PengaturanPresensi;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\People\Models\Siswa;
 use App\Filament\Guru\Pages\IzinSiswa;
+use App\Filament\Support\TampilanPermohonan;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -278,6 +279,74 @@ class IzinSiswaPageTest extends TestCase
             ->assertNotified(Notification::make()->danger()->persistent()->title('Tidak ada tanggal yang bisa dibatalkan: sudah lewat batas 7 hari. Hubungi operator.'));
 
         $this->assertNull($permohonan->refresh()->dibatalkan_pada);
+    }
+
+    public function test_dialog_batal_sebagian_menyebut_yang_dibatalkan_yang_tetap_dan_sebabnya(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2027-01-13 07:10:00', 'Asia/Jakarta'));
+        $permohonan = $this->catat($this->andi, tambahan: ['tanggal_mulai' => '2027-01-11', 'tanggal_selesai' => '2027-01-15']);
+        $this->travelTo(CarbonImmutable::parse('2027-01-20 07:10:00', 'Asia/Jakarta'));
+        $ringkasan = 'Dibatalkan: 13–15 Januari. Tetap tercatat Izin: 11–12 Januari, karena sudah lewat batas 7 hari. Hubungi operator bila perlu diubah.';
+
+        $this->halaman()
+            ->mountAction(TestAction::make('batalkan')->table($permohonan))
+            ->assertMountedActionModalSee([
+                $ringkasan,
+                'Bila siswa sudah masuk lebih cepat, pakai Masuk lebih cepat, paling awal 13 Januari.',
+                'Senin, 11 Jan 2027: Lebih dari 7 hari yang lalu, tetap berlaku.',
+            ])
+            ->callMountedAction()
+            ->assertNotified(Notification::make()->success()->persistent()->title('Izin dibatalkan')->body(implode('<br>', [
+                $ringkasan,
+                '',
+                'Senin, 11 Jan 2027: Lebih dari 7 hari yang lalu, tetap berlaku. Hubungi operator.',
+                'Selasa, 12 Jan 2027: Lebih dari 7 hari yang lalu, tetap berlaku. Hubungi operator.',
+                'Rabu, 13 Jan 2027: Catatan izin dihapus; belum ada presensi.',
+                'Kamis, 14 Jan 2027: Dibatalkan sebelum berlaku.',
+                'Jumat, 15 Jan 2027: Dibatalkan sebelum berlaku.',
+            ])));
+
+        $this->assertSame(
+            [StatusPermohonanHari::Diterapkan, StatusPermohonanHari::Diterapkan, StatusPermohonanHari::Dibatalkan, StatusPermohonanHari::Dibatalkan, StatusPermohonanHari::Dibatalkan],
+            $permohonan->hari()->get()->pluck('status')->all(),
+        );
+    }
+
+    public function test_dialog_batal_yang_semua_tanggalnya_tertahan_tanpa_saran_masuk_lebih_cepat(): void
+    {
+        $permohonan = $this->catat($this->andi, tambahan: ['tanggal_mulai' => '2026-12-01', 'tanggal_selesai' => '2026-12-01']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-10 09:00:00', 'Asia/Jakarta'));
+
+        $this->halaman()
+            ->mountAction(TestAction::make('batalkan')->table($permohonan))
+            ->assertMountedActionModalSee('Tetap tercatat Izin: 1 Desember, karena sudah lewat batas 7 hari. Hubungi operator bila perlu diubah.')
+            ->assertMountedActionModalDontSee('Dibatalkan: ')
+            ->assertMountedActionModalDontSee('Bila siswa sudah masuk lebih cepat');
+    }
+
+    public function test_dialog_batal_tanpa_tanggal_tertahan_tidak_menambah_kalimat_soal_batas(): void
+    {
+        $permohonan = $this->catat($this->andi, tambahan: ['tanggal_selesai' => '2026-12-08']);
+
+        $this->halaman()
+            ->mountAction(TestAction::make('batalkan')->table($permohonan))
+            ->assertMountedActionModalSee('Senin, 7 Des 2026: Catatan izin dihapus; belum ada presensi.')
+            ->assertMountedActionModalDontSee('Tetap tercatat')
+            ->assertMountedActionModalDontSee('lewat batas')
+            ->assertMountedActionModalDontSee('Bila siswa sudah masuk lebih cepat');
+    }
+
+    public function test_rentang_ringkas_menyebut_bulan_dan_tahun_seperlunya(): void
+    {
+        $this->assertSame(
+            ['13 Januari', '13–25 Januari', '28 Januari–3 Februari', '28 Desember 2026–3 Januari 2027'],
+            [
+                TampilanPermohonan::rentangSingkat('2027-01-13', '2027-01-13'),
+                TampilanPermohonan::rentangSingkat('2027-01-13', '2027-01-25'),
+                TampilanPermohonan::rentangSingkat('2027-01-28', '2027-02-03'),
+                TampilanPermohonan::rentangSingkat('2026-12-28', '2027-01-03'),
+            ],
+        );
     }
 
     public function test_permohonan_yang_sudah_dibatalkan_tidak_punya_tombol_batal(): void

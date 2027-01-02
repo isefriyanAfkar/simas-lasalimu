@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use App\Domains\Attendance\Enums\JenisPermohonan;
 use App\Domains\Attendance\Models\PermohonanPresensi;
 use App\Domains\Attendance\Services\PermohonanPresensiService;
 use App\Domains\Attendance\Services\RencanaHariBatal;
@@ -33,7 +34,11 @@ final class AksiPermohonan
             ->openUrlInNewTab();
     }
 
-    public static function batalkan(): Action
+    /**
+     * $adaMasukLebihCepat: layar pemanggil menyediakan aksi Masuk lebih cepat
+     * untuk baris yang sama, sehingga dialognya boleh menyarankannya.
+     */
+    public static function batalkan(bool $adaMasukLebihCepat = false): Action
     {
         return Action::make('batalkan')
             ->label('Batalkan')
@@ -42,11 +47,12 @@ final class AksiPermohonan
             ->visible(fn (PermohonanPresensi $record): bool => $record->dibatalkan_pada === null)
             ->requiresConfirmation()
             ->modalHeading(fn (PermohonanPresensi $record): string => 'Batalkan '.self::sebutan($record).'?')
-            ->modalDescription(fn (PermohonanPresensi $record): string|HtmlString => self::pratinjau($record))
+            ->modalDescription(fn (PermohonanPresensi $record): string|HtmlString => self::pratinjau($record, sarankanMasukLebihCepat: $adaMasukLebihCepat))
             ->modalSubmitActionLabel('Ya, batalkan')
             ->action(function (PermohonanPresensi $record, Action $action): void {
                 self::jalankanPembatalan(
                     fn (): array => app(PermohonanPresensiService::class)->batalkan(self::pelaku(), $record),
+                    $record->jenis,
                     "{$record->jenis->label()} dibatalkan",
                     $action,
                 );
@@ -63,9 +69,11 @@ final class AksiPermohonan
 
     /**
      * Hasil tiap tanggal bila dibatalkan (atau dipendekkan mulai
-     * $tanggalMasuk), atau pesan penolakan Service.
+     * $tanggalMasuk), atau pesan penolakan Service. Bila ada tanggal yang
+     * tetap berlaku, ringkasannya didahulukan ($denganRingkasan), dan bila
+     * $sarankanMasukLebihCepat, disarankan aksi Masuk lebih cepat.
      */
-    public static function pratinjau(PermohonanPresensi $permohonan, ?string $tanggalMasuk = null): string|HtmlString
+    public static function pratinjau(PermohonanPresensi $permohonan, ?string $tanggalMasuk = null, bool $denganRingkasan = true, bool $sarankanMasukLebihCepat = false): string|HtmlString
     {
         try {
             $rencana = app(PermohonanPresensiService::class)->rencanaPembatalan(self::pelaku(), $permohonan, $tanggalMasuk);
@@ -75,7 +83,13 @@ final class AksiPermohonan
             return $exception->getMessage();
         }
 
-        return $rencana === [] ? 'Tidak ada tanggal yang masih berlaku.' : TampilanPermohonan::gabung(TampilanPermohonan::barisRencana($rencana));
+        if ($rencana === []) {
+            return 'Tidak ada tanggal yang masih berlaku.';
+        }
+
+        $ringkasan = $denganRingkasan ? TampilanPermohonan::ringkasanPembatalan($permohonan->jenis, $rencana, $sarankanMasukLebihCepat) : [];
+
+        return self::susun($ringkasan, $rencana);
     }
 
     /**
@@ -85,7 +99,7 @@ final class AksiPermohonan
      *
      * @param  Closure(): list<RencanaHariBatal>  $kerja
      */
-    public static function jalankanPembatalan(Closure $kerja, string $judul, Action $action): void
+    public static function jalankanPembatalan(Closure $kerja, JenisPermohonan $jenis, string $judul, Action $action): void
     {
         try {
             $hasil = $kerja();
@@ -103,22 +117,34 @@ final class AksiPermohonan
             return;
         }
 
-        self::beritahuHasil($judul, $hasil);
+        self::beritahuHasil($jenis, $judul, $hasil);
     }
 
     /**
-     * Notifikasi tetap berisi hasil tiap tanggal.
+     * Notifikasi tetap berisi tanggal yang tetap berlaku (bila ada) dan hasil
+     * tiap tanggal.
      *
      * @param  list<RencanaHariBatal>  $hasil
      */
-    public static function beritahuHasil(string $judul, array $hasil): void
+    public static function beritahuHasil(JenisPermohonan $jenis, string $judul, array $hasil): void
     {
         Notification::make()
             ->success()
             ->persistent()
             ->title($judul)
-            ->body(TampilanPermohonan::gabung(TampilanPermohonan::barisRencana($hasil))->toHtml())
+            ->body(self::susun(TampilanPermohonan::ringkasanPembatalan($jenis, $hasil), $hasil)->toHtml())
             ->send();
+    }
+
+    /**
+     * @param  list<string>  $ringkasan
+     * @param  list<RencanaHariBatal>  $rencana
+     */
+    private static function susun(array $ringkasan, array $rencana): HtmlString
+    {
+        $rinci = TampilanPermohonan::barisRencana($rencana);
+
+        return TampilanPermohonan::gabung($ringkasan === [] ? $rinci : [...$ringkasan, '', ...$rinci]);
     }
 
     public static function beritahuPenolakan(string $pesan): void

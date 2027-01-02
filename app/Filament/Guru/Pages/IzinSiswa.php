@@ -209,11 +209,12 @@ class IzinSiswa extends Page implements HasTable
                     ->action(function (PermohonanPresensi $record, array $data, Action $action): void {
                         AksiPermohonan::jalankanPembatalan(
                             fn (): array => app(PermohonanPresensiService::class)->pendekkan(self::pelaku(), $record, substr((string) $data['tanggal_masuk'], 0, 10)),
+                            $record->jenis,
                             "{$record->jenis->label()} dipendekkan",
                             $action,
                         );
                     }),
-                AksiPermohonan::batalkan(),
+                AksiPermohonan::batalkan(adaMasukLebihCepat: true),
             ]);
     }
 

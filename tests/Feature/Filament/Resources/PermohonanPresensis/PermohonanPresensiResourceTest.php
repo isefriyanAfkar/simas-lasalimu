@@ -187,6 +187,28 @@ class PermohonanPresensiResourceTest extends TestCase
         $this->assertSame([$this->operator->id, PemeriksaanPermohonan::BelumDiperiksa], [$permohonan->refresh()->dibatalkan_oleh, $permohonan->pemeriksaan]);
     }
 
+    public function test_dialog_batal_operator_menyebut_yang_tetap_tanpa_batas_tujuh_hari_dan_tanpa_masuk_lebih_cepat(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 07:10:00', 'Asia/Jakarta'));
+        $permohonan = $this->catat($this->andi, tambahan: ['tanggal_mulai' => '2026-12-31', 'tanggal_selesai' => '2027-01-01']);
+        $this->travelTo(CarbonImmutable::parse('2027-01-11 09:00:00', 'Asia/Jakarta'));
+        $ringkasan = 'Dibatalkan: 1 Januari. Tetap tercatat Izin: 31 Desember, karena semesternya sudah berakhir.';
+
+        $this->halaman()
+            ->mountAction(TestAction::make('batalkan')->table($permohonan))
+            ->assertMountedActionModalSee([$ringkasan, 'Kamis, 31 Des 2026: Semester sudah berakhir, tetap berlaku.'])
+            ->assertMountedActionModalDontSee('lewat batas')
+            ->assertMountedActionModalDontSee('Hubungi operator')
+            ->assertMountedActionModalDontSee('Bila siswa sudah masuk lebih cepat')
+            ->callMountedAction()
+            ->assertNotified(Notification::make()->success()->persistent()->title('Izin dibatalkan')->body(implode('<br>', [
+                $ringkasan,
+                '',
+                'Kamis, 31 Des 2026: Semester sudah berakhir, tetap berlaku.',
+                'Jumat, 1 Jan 2027: Dibatalkan sebelum berlaku.',
+            ])));
+    }
+
     public function test_tombol_mengikuti_keadaan_permohonan(): void
     {
         $belum = $this->catat($this->andi);

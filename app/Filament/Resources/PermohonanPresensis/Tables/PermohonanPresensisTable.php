@@ -179,7 +179,7 @@ class PermohonanPresensisTable
                 TextEntry::make('pratinjau')
                     ->label('Yang akan terjadi')
                     ->html()
-                    ->state(fn (PermohonanPresensi $record): string|HtmlString => AksiPermohonan::pratinjau($record)),
+                    ->state(fn (PermohonanPresensi $record): string|HtmlString => AksiPermohonan::pratinjau($record, denganRingkasan: false)),
                 Textarea::make('alasan')
                     ->label('Alasan penolakan')
                     ->helperText('Terlihat oleh wali kelas.')
@@ -204,7 +204,7 @@ class PermohonanPresensisTable
                     return;
                 }
 
-                AksiPermohonan::beritahuHasil('Permohonan ditolak', $hasil);
+                AksiPermohonan::beritahuHasil($record->jenis, 'Permohonan ditolak', $hasil);
             });
     }
 
