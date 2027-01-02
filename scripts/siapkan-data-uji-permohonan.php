@@ -11,8 +11,14 @@
  * persis simas_lasalimu_dev. Semua tulisan lewat Service, tidak menghapus
  * apa pun, dan aman dijalankan ulang.
  *
+ * --coba menjalankan seluruh jalur tulis di dalam satu transaksi, lalu selalu
+ * membatalkannya, juga saat galat. Semua yang ditulis Service (termasuk log
+ * aktivitas, cache, dan antrean) memakai koneksi database yang sama, sehingga
+ * ikut batal; yang tidak kembali hanya penomoran AUTO_INCREMENT.
+ *
  * Pemakaian:
  *     php scripts/siapkan-data-uji-permohonan.php             (hanya rencana)
+ *     php scripts/siapkan-data-uji-permohonan.php --coba      (menulis, lalu batal)
  *     php scripts/siapkan-data-uji-permohonan.php --jalankan  (menulis)
  */
 
@@ -36,6 +42,7 @@ use App\Domains\Attendance\Services\HariLiburService;
 use App\Domains\Attendance\Services\KartuPresensiService;
 use App\Domains\Attendance\Services\PresensiGerbang;
 use App\Domains\Foundation\Enums\Hari;
+use App\Domains\Foundation\Enums\JenisKelamin;
 use App\Domains\Foundation\Enums\Peran;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\UserService;
@@ -66,6 +73,8 @@ const NAMA_SISWA = [
     'E' => 'Elok Contoh', 'F' => 'Fajar Contoh', 'G' => 'Gilang Contoh', 'H' => 'Hana Contoh',
     'I' => 'Irfan Contoh', 'J' => 'Jihan Contoh', 'K' => 'Kirana Contoh', 'L' => 'Lutfi Contoh',
 ];
+// Huruf di luar daftar ini perempuan.
+const HURUF_LAKI_LAKI = ['B', 'D', 'F', 'G', 'I', 'L'];
 
 require __DIR__.'/../vendor/autoload.php';
 
@@ -79,7 +88,16 @@ if (! app()->environment('local') || $database !== DATABASE_DEV) {
     exit(1);
 }
 
-$jalankan = in_array('--jalankan', $argv, true);
+if (in_array('--coba', $argv, true) && in_array('--jalankan', $argv, true)) {
+    fwrite(STDERR, "Ditolak: pilih salah satu, --coba atau --jalankan.\n");
+    exit(1);
+}
+
+$mode = match (true) {
+    in_array('--jalankan', $argv, true) => 'jalankan',
+    in_array('--coba', $argv, true) => 'coba',
+    default => 'rencana',
+};
 
 function catat(string $teks): void
 {
@@ -87,13 +105,19 @@ function catat(string $teks): void
 }
 
 /**
- * Satu perubahan: ditulis bila $jalankan, selain itu hanya disebut.
+ * Satu perubahan: hanya disebut pada mode rencana, selain itu ditulis.
  */
-function ubah(bool $jalankan, string $teks, Closure $tulis): mixed
+function ubah(string $mode, string $teks, Closure $tulis): mixed
 {
-    catat(($jalankan ? '  [dibuat]  ' : '  [rencana] ').$teks);
+    $label = match ($mode) {
+        'jalankan' => '  [dibuat]  ',
+        'coba' => '  [dicoba]  ',
+        default => '  [rencana] ',
+    };
 
-    return $jalankan ? $tulis() : null;
+    catat($label.$teks);
+
+    return $mode === 'rencana' ? null : $tulis();
 }
 
 function ada(string $teks): void
@@ -106,8 +130,18 @@ function nisContoh(string $huruf): string
     return '992700'.str_pad((string) (ord($huruf) - ord('A') + 1), 2, '0', STR_PAD_LEFT);
 }
 
+$kodeKeluar = 0;
+
+if ($mode === 'coba') {
+    DB::beginTransaction();
+}
+
 try {
-    catat($jalankan ? "MENJALANKAN di {$database}" : "RENCANA saja di {$database} (tambahkan --jalankan untuk menulis)");
+    catat(match ($mode) {
+        'jalankan' => "MENJALANKAN di {$database}",
+        'coba' => "COBA di {$database}: semua ditulis dalam satu transaksi, lalu dibatalkan",
+        default => "RENCANA saja di {$database} (--coba untuk mencoba tanpa menyimpan, --jalankan untuk menulis)",
+    });
 
     $pelaku = User::role(Peran::SuperAdmin->value)->where('status_aktif', true)->orderBy('id')->first()
         ?? throw new RuntimeException('Tidak ada akun super admin aktif.');
@@ -123,7 +157,7 @@ try {
     if ($genap->status_aktif) {
         ada('Genap '.TAHUN_AJARAN.' aktif');
     } else {
-        ubah($jalankan, 'aktifkan semester Genap '.TAHUN_AJARAN, fn (): Semester => app(SemesterService::class)->activate($pelaku, $genap));
+        ubah($mode, 'aktifkan semester Genap '.TAHUN_AJARAN, fn (): Semester => app(SemesterService::class)->activate($pelaku, $genap));
         $genap->refresh();
     }
 
@@ -149,7 +183,7 @@ try {
         catat('  [rencana] tetapkan wali kelas (guru dipilih sesudah semester aktif)');
     } else {
         $wali = $calon->first() ?? throw new RuntimeException('Tidak ada guru yang bisa menjadi wali kelas.');
-        ubah($jalankan, "tetapkan {$wali->user->name} sebagai wali kelas mulai ".$genap->tanggal_mulai->toDateString(), fn () => app(WaliKelasService::class)->tetapkan($pelaku, $rombel, [
+        ubah($mode, "tetapkan {$wali->user->name} sebagai wali kelas mulai ".$genap->tanggal_mulai->toDateString(), fn () => app(WaliKelasService::class)->tetapkan($pelaku, $rombel, [
             'ptk_id' => $wali->id,
             'tanggal_mulai' => $genap->tanggal_mulai->toDateString(),
         ]));
@@ -181,7 +215,7 @@ try {
             ?? throw new RuntimeException('Tidak ada guru lain untuk menjadi Guru M.');
         $mapel = MataPelajaran::query()->where('status_aktif', true)->where('jenis', 'umum')->where('kode', 'INDO')->first()
             ?? throw new RuntimeException('Mata pelajaran berkode INDO tidak ditemukan.');
-        $penugasan = ubah($jalankan, "tugaskan {$guruM->user->name} mengajar {$mapel->nama} di ".ROMBEL_UJI.', 8 JP', fn (): PenugasanMengajar => app(PenugasanMengajarService::class)->tambah($pelaku, [
+        $penugasan = ubah($mode, "tugaskan {$guruM->user->name} mengajar {$mapel->nama} di ".ROMBEL_UJI.', 8 JP', fn (): PenugasanMengajar => app(PenugasanMengajarService::class)->tambah($pelaku, [
             'semester_id' => $genap->id,
             'rombel_id' => $rombel->id,
             'mata_pelajaran_id' => $mapel->id,
@@ -200,7 +234,7 @@ try {
         catat('  [dilewati] sudah ada draf roster Genap; terbitkan atau hapus lewat layar Roster Pelajaran');
     } else {
         $berlaku = $roster->tanggalTerbitTerawal($genap);
-        ubah($jalankan, ROMBEL_UJI." Senin dan Selasa jam ke-1 s.d. 2 dan 5 s.d. 6, terbit mulai {$berlaku}", fn () => DB::transaction(function () use ($roster, $pelaku, $genap, $penugasan, $berlaku): void {
+        ubah($mode, ROMBEL_UJI." Senin dan Selasa jam ke-1 s.d. 2 dan 5 s.d. 6, terbit mulai {$berlaku}", fn () => DB::transaction(function () use ($roster, $pelaku, $genap, $penugasan, $berlaku): void {
             $draf = $roster->buatDraf($pelaku, $genap);
 
             foreach ([Hari::from(1), Hari::from(2)] as $hari) {
@@ -252,8 +286,13 @@ try {
         $masuk = $huruf === 'J' ? null : TANGGAL_MASUK;
         $belumDitempatkan = Siswa::query()->with('user')->where('nis', nisContoh($huruf))->first();
 
-        $siswa[$huruf] = ubah($jalankan, "Siswa {$huruf}: {$nama}, NIS ".nisContoh($huruf).($masuk === null ? ', tanggal masuk dikosongkan' : ", masuk {$masuk}"), function () use ($pelaku, $rombel, $huruf, $nama, $masuk, $belumDitempatkan): Siswa {
-            $baru = $belumDitempatkan ?? app(SiswaService::class)->create($pelaku, ['name' => $nama, 'nis' => nisContoh($huruf), 'tanggal_masuk' => $masuk]);
+        $siswa[$huruf] = ubah($mode, "Siswa {$huruf}: {$nama}, NIS ".nisContoh($huruf).($masuk === null ? ', tanggal masuk dikosongkan' : ", masuk {$masuk}"), function () use ($pelaku, $rombel, $huruf, $nama, $masuk, $belumDitempatkan): Siswa {
+            $baru = $belumDitempatkan ?? app(SiswaService::class)->create($pelaku, [
+                'name' => $nama,
+                'nis' => nisContoh($huruf),
+                'tanggal_masuk' => $masuk,
+                'jenis_kelamin' => (in_array($huruf, HURUF_LAKI_LAKI, true) ? JenisKelamin::LakiLaki : JenisKelamin::Perempuan)->value,
+            ]);
             app(PenempatanRombelService::class)->tempatkan($pelaku, $baru, $rombel);
 
             return $baru->load('user');
@@ -273,7 +312,7 @@ try {
         }
 
         $kode = '99270000'.str_pad((string) (ord($huruf) - ord('A') + 1), 2, '0', STR_PAD_LEFT);
-        ubah($jalankan, "Siswa {$huruf}: rfid {$kode}", fn () => app(KartuPresensiService::class)->tambah($pelaku, [
+        ubah($mode, "Siswa {$huruf}: rfid {$kode}", fn () => app(KartuPresensiService::class)->tambah($pelaku, [
             'kelompok' => KelompokPresensi::Siswa->value,
             'jenis' => JenisKartu::Rfid->value,
             'pemegang_id' => $pemilik->id,
@@ -287,7 +326,7 @@ try {
     if ($petugas !== null) {
         ada("akun {$petugas->username}");
     } else {
-        ubah($jalankan, 'akun '.USERNAME_PETUGAS.' (kata sandi contoh seeder dev)', fn (): User => app(UserService::class)->create($pelaku, [
+        ubah($mode, 'akun '.USERNAME_PETUGAS.' (kata sandi contoh seeder dev)', fn (): User => app(UserService::class)->create($pelaku, [
             'name' => 'Petugas Presensi Contoh',
             'username' => USERNAME_PETUGAS,
             'password' => SANDI_CONTOH,
@@ -329,7 +368,7 @@ try {
     }
 
     foreach ($rentang as [$mulai, $selesai]) {
-        ubah($jalankan, "libur {$mulai} s.d. {$selesai}", fn (): HariLibur => app(HariLiburService::class)->tambah([
+        ubah($mode, "libur {$mulai} s.d. {$selesai}", fn (): HariLibur => app(HariLiburService::class)->tambah([
             'nama' => NAMA_LIBUR,
             'tanggal_mulai' => $mulai,
             'tanggal_selesai' => $selesai,
@@ -340,11 +379,23 @@ try {
     catat('  Wali kelas W : '.($wali?->user->username ?? '(belum ditentukan)').' ('.($wali?->user->name ?? '-').')');
     catat('  Guru M       : '.($guruM?->user->username ?? '(belum ditentukan)').' ('.($guruM?->user->name ?? '-').')');
     catat('  Guru BK      : '.($bk?->user->username ?? '(belum ditentukan)').' ('.($bk?->user->name ?? '-').')');
-    catat($jalankan ? "\nSelesai." : "\nTidak ada yang ditulis.");
+    catat(match ($mode) {
+        'jalankan' => "\nSelesai.",
+        'coba' => "\nSemua langkah lolos.",
+        default => "\nTidak ada yang ditulis.",
+    });
 } catch (ValidationException $galat) {
     fwrite(STDERR, 'Berhenti: '.collect($galat->errors())->flatten()->implode(' ')."\n");
-    exit(1);
+    $kodeKeluar = 1;
 } catch (Throwable $galat) {
     fwrite(STDERR, 'Berhenti: '.$galat->getMessage()."\n");
-    exit(1);
+    $kodeKeluar = 1;
+} finally {
+    // exit() di dalam blok try melewati finally, jadi keluar dilakukan sesudahnya.
+    if ($mode === 'coba') {
+        DB::rollBack(0);
+        catat("\nTransaksi dibatalkan; tidak ada yang disimpan.");
+    }
 }
+
+exit($kodeKeluar);
