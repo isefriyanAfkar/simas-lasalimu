@@ -65,8 +65,10 @@ berbeda, langkah itu **tidak dicentang**; catat teks yang tampil apa adanya.
   dan angka di ikon saringan ikut menghitungnya. Ganti tanggalnya ke bulan
   depan: pesannya "Tidak ada tamu yang cocok dengan saringan".
 - [ ] 9. Menu > "Ubah golongan" satu baris, lalu "Tandai sampah" satu baris
-  lain, lalu "Batalkan tanda sampah" baris itu. **Hasil:** ketiga dialog
-  menyebut nama tamu, tanggal, dan jam (WITA); golongan dan tanda berubah.
+  lain. Baris sampah hilang dari daftar; di saringan pilih "Tanda: Hanya
+  sampah", lalu "Batalkan tanda sampah" baris itu. **Hasil:** ketiga dialog
+  menyebut nama tamu, tanggal, dan jam (WITA); golongan dan tanda berubah, dan
+  baris yang dipulihkan kembali ke daftar biasa.
   Log Aktivitas (super admin) menampilkan `golongan: umum → khusus` (atau
   sebaliknya) pada objek `Tamu #…` yang sama dengan "Nomor tamu", tanpa nama,
   nomor HP, atau isi formulir.
@@ -96,3 +98,11 @@ berbeda, langkah itu **tidak dicentang**; catat teks yang tampil apa adanya.
   tamu, tekan "Kirim". **Hasil:** pesan "Halaman sudah terlalu lama
   terbuka…" dengan seluruh isian masih ada, dan belum ada baris baru di
   Daftar Tamu. Tekan "Kirim" lagi: halaman terima kasih, tepat **satu** baris.
+
+### D. Jebakan bot
+
+- [ ] 16. Di laptop, buka `/tamu`, isi lengkap, lalu di konsol browser (F12)
+  jalankan `document.querySelector('[name=situs_web]').value = 'x'` dan tekan
+  "Kirim". **Hasil:** halaman terima kasih seperti biasa; isian itu **tidak**
+  ada di Daftar Tamu maupun Rekap, tetapi ada di saringan "Tanda: Hanya
+  sampah" dan bisa dipulihkan. Log Aktivitas hanya menyebut `Tamu #…`.

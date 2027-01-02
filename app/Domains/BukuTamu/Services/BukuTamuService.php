@@ -25,6 +25,9 @@ use Illuminate\Validation\ValidationException;
  *   memilihnya), dan tanggal serta jam dari server (WaktuSekolah). Untuk
  *   orang tua/wali, nama siswa dan kelas diketik bebas, tanpa pencocokan
  *   data siswa.
+ * - jebakan bot: kiriman yang mengisi kolom jebakan melewati aturan yang
+ *   sama, lalu disimpan bertanda sampah tanpa penanda (bisa dipulihkan
+ *   operator) dan dicatat di log "buku-tamu" hanya dengan nomornya.
  * - kiriman ganda: isian yang sama persis dalam JENDELA_GANDA_MENIT tidak
  *   disimpan dua kali. Baris kunci per sidik isian dipastikan dengan
  *   insertOrIgnore di luar transaksi, lalu dikunci lewat primary key di
@@ -51,33 +54,40 @@ class BukuTamuService
 
     /**
      * @param  array<string, mixed>  $isian
+     * @param  bool  $dariJebakan  kolom jebakan bot terisi: disimpan bertanda sampah tanpa penanda
      * @return bool true bila disimpan; false bila kiriman ganda yang diabaikan
      *
      * @throws ValidationException
      */
-    public function catat(array $isian): bool
+    public function catat(array $isian, bool $dariJebakan = false): bool
     {
         if (! $this->formulirDibuka()) {
             throw ValidationException::withMessages(['formulir' => self::PESAN_DITUTUP]);
         }
 
         $data = $this->validasi($isian);
-        $sidik = $this->sidik($data);
+        $sidik = $this->sidik($data, $dariJebakan);
         $sekarang = $this->waktuSekolah->sekarang();
 
         DB::table('kunci_kiriman_tamu')->insertOrIgnore(['sidik' => $sidik]);
 
-        return DB::transaction(function () use ($data, $sidik, $sekarang): bool {
+        return DB::transaction(function () use ($data, $sidik, $sekarang, $dariJebakan): bool {
             $terakhir = DB::table('kunci_kiriman_tamu')->where('sidik', $sidik)->lockForUpdate()->value('waktu_terakhir');
 
             if ($terakhir !== null && CarbonImmutable::parse($terakhir, (string) config('app.timezone'))->addMinutes(self::JENDELA_GANDA_MENIT)->isAfter($sekarang)) {
                 return false;
             }
 
-            Tamu::query()->create($data + [
+            $tamu = Tamu::query()->create($data + [
                 'tanggal' => $sekarang->toDateString(),
                 'waktu' => $sekarang,
+                'ditandai_sampah_pada' => $dariJebakan ? $sekarang : null,
             ]);
+
+            if ($dariJebakan) {
+                activity(self::LOG_NAME)->causedByAnonymous()->performedOn($tamu)->event('tamu_jebakan_bot')
+                    ->log('Kiriman kolom jebakan ditandai sampah');
+            }
 
             DB::table('kunci_kiriman_tamu')->where('sidik', $sidik)->update(['waktu_terakhir' => $sekarang->toDateTimeString()]);
 
@@ -250,14 +260,21 @@ class BukuTamuService
     }
 
     /**
+     * Kiriman jebakan mendapat sidik tersendiri, supaya kiriman bot tidak
+     * membuat kiriman tamu asli yang isinya sama dianggap ganda.
+     *
      * @param  array<string, mixed>  $data
      */
-    private function sidik(array $data): string
+    private function sidik(array $data, bool $dariJebakan): string
     {
         $pokok = array_map(
             fn (mixed $nilai): mixed => is_string($nilai) ? mb_strtolower($nilai) : $nilai,
             [$data['jenis']->value, $data['nama'], $data['asal'], $data['nama_siswa'], $data['kelas'], $data['keperluan'], $data['nomor_hp'], $data['saran'], $data['jumlah_orang'], $data['nama_anggota']],
         );
+
+        if ($dariJebakan) {
+            $pokok[] = 'jebakan';
+        }
 
         return hash('sha256', (string) json_encode($pokok));
     }

@@ -4,9 +4,13 @@ namespace Tests\Feature\Routes;
 
 use App\Domains\BukuTamu\Models\Tamu;
 use App\Domains\BukuTamu\Services\BukuTamuService;
+use App\Domains\BukuTamu\Services\CetakBukuTamu;
 use App\Domains\BukuTamu\Services\PembatasKirimanTamu;
+use App\Domains\BukuTamu\Services\RekapBukuTamu;
+use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Settings\PengaturanBukuTamu;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
+use Database\Seeders\PeranDanIzinSeeder;
 use DOMDocument;
 use DOMXPath;
 use Illuminate\Database\QueryException;
@@ -19,6 +23,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
 use RuntimeException;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 /**
@@ -184,11 +189,77 @@ class FormulirTamuTest extends TestCase
             ->assertDontSee('Saya datang sebagai');
     }
 
-    public function test_kolom_jebakan_terisi_tampak_berhasil_tetapi_tidak_disimpan(): void
+    public function test_kolom_jebakan_terisi_tampak_berhasil_tetapi_disimpan_bertanda_sampah(): void
+    {
+        $this->travelTo('2026-12-21 08:15:00');
+
+        $this->post('/tamu', $this->isian(['situs_web' => 'http://spam.example']))->assertRedirect('/tamu/terima-kasih');
+
+        $tamu = Tamu::query()->sole();
+        $this->assertSame('2026-12-21 08:15:00', $tamu->ditandai_sampah_pada?->format('Y-m-d H:i:s'));
+        $this->assertNull($tamu->ditandai_sampah_oleh);
+        $this->assertSame('Rina Wati', $tamu->nama);
+    }
+
+    public function test_kiriman_jebakan_dicatat_hanya_nomornya(): void
     {
         $this->post('/tamu', $this->isian(['situs_web' => 'http://spam.example']))->assertRedirect('/tamu/terima-kasih');
 
+        $catatan = Activity::query()->where('log_name', BukuTamuService::LOG_NAME)->sole();
+        $this->assertSame('tamu_jebakan_bot', $catatan->event);
+        $this->assertSame((int) Tamu::query()->sole()->getKey(), (int) $catatan->subject_id);
+        $this->assertNull($catatan->causer_id);
+
+        $isi = (string) json_encode($catatan->toArray());
+
+        foreach (['Rina', 'Halu Oleo', 'Observasi', '081234567890', 'spam.example'] as $rahasia) {
+            $this->assertStringNotContainsString($rahasia, $isi);
+        }
+    }
+
+    public function test_kiriman_asli_sesudah_jebakan_berisi_sama_tetap_masuk_daftar(): void
+    {
+        $this->post('/tamu', $this->isian(['situs_web' => 'x']))->assertRedirect('/tamu/terima-kasih');
+        $this->post('/tamu', $this->isian(['situs_web' => 'x']))->assertRedirect('/tamu/terima-kasih');
+        $this->post('/tamu', $this->isian())->assertRedirect('/tamu/terima-kasih');
+
+        $this->assertSame(2, Tamu::query()->count());
+        $this->assertSame(1, Tamu::query()->whereNull('ditandai_sampah_pada')->count());
+    }
+
+    public function test_kiriman_jebakan_tetap_terhitung_dalam_batas_kiriman(): void
+    {
+        for ($i = 0; $i < PembatasKirimanTamu::BATAS; $i++) {
+            $this->post('/tamu', $this->isian(['nama' => "Bot {$i}", 'situs_web' => 'x']))->assertRedirect('/tamu/terima-kasih');
+        }
+
+        $this->post('/tamu', $this->isian(['situs_web' => 'x']))->assertStatus(429);
+        $this->assertSame(PembatasKirimanTamu::BATAS, Tamu::query()->count());
+        RateLimiter::clear('buku-tamu:127.0.0.1');
+    }
+
+    public function test_kiriman_jebakan_yang_tidak_lengkap_dijawab_seperti_kiriman_biasa(): void
+    {
+        $this->post('/tamu', $this->isian(['situs_web' => 'x', 'keperluan' => '']))
+            ->assertStatus(422)
+            ->assertSee('Keperluan wajib diisi.');
+
         $this->assertSame(0, Tamu::query()->count());
+    }
+
+    public function test_kiriman_jebakan_tidak_masuk_rekap_dan_pdf(): void
+    {
+        $this->travelTo('2026-12-21 08:15:00');
+        $this->post('/tamu', $this->isian(['nama' => 'Bot Iklan', 'situs_web' => 'x', 'jumlah_orang' => '40']));
+        $this->post('/tamu', $this->isian());
+        $this->seed(PeranDanIzinSeeder::class);
+        $operator = User::factory()->operator()->create();
+
+        $rekap = app(RekapBukuTamu::class)->bulan($operator, 2026, 12);
+
+        $this->assertSame(['kunjungan' => 1, 'orang' => 1], $rekap['total']);
+        $this->assertSame(['Rina Wati'], array_column($rekap['tamu'], 'nama'));
+        $this->assertStringNotContainsString('Bot Iklan', app(CetakBukuTamu::class)->htmlRekap($operator, 2026, 12));
     }
 
     public function test_kiriman_ganda_lewat_formulir_tidak_menambah_baris(): void
@@ -242,6 +313,7 @@ class FormulirTamuTest extends TestCase
         $this->get('/tamu')->assertOk()->assertSee('ditutup sementara')->assertDontSee('name="nama"', false);
 
         $this->post('/tamu', $this->isian())->assertStatus(403)->assertSee('ditutup sementara');
+        $this->post('/tamu', $this->isian(['situs_web' => 'x']))->assertStatus(403)->assertSee('ditutup sementara');
         $this->assertSame(0, Tamu::query()->count());
     }
 

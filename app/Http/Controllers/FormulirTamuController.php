@@ -29,7 +29,8 @@ use RuntimeException;
 class FormulirTamuController extends Controller
 {
     /**
-     * Kolom yang tidak terlihat manusia; bot yang mengisinya diabaikan.
+     * Kolom yang tidak terlihat manusia; kiriman yang mengisinya dijawab sama
+     * seperti biasa, tetapi disimpan bertanda sampah.
      */
     public const string KOLOM_JEBAKAN = 'situs_web';
 
@@ -56,12 +57,8 @@ class FormulirTamuController extends Controller
             return $this->tolak($request, ['formulir' => ['Terlalu banyak kiriman dari jaringan ini. Isian Anda belum tersimpan. Tunggu sekitar 10 menit lalu tekan Kirim lagi, atau hubungi petugas.']], 429);
         }
 
-        if (filled($request->input(self::KOLOM_JEBAKAN))) {
-            return redirect()->route('tamu.terima-kasih');
-        }
-
         try {
-            $bukuTamu->catat($request->only(self::KOLOM));
+            $bukuTamu->catat($request->only(self::KOLOM), filled($request->input(self::KOLOM_JEBAKAN)));
         } catch (ValidationException $exception) {
             return $this->tolak($request, $exception->errors(), 422);
         } catch (QueryException $exception) {

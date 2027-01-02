@@ -220,6 +220,35 @@ class BukuTamuPagesTest extends TestCase
             ->assertCanNotSeeTableRecords([$lama, $baru]);
     }
 
+    public function test_isian_sampah_tersembunyi_dari_daftar_bawaan_di_kedua_panel_tetapi_bisa_disaring(): void
+    {
+        $bersih = Tamu::factory()->create();
+        $sampah = Tamu::factory()->sampah()->create();
+
+        foreach ([['admin', DaftarTamu::class, User::factory()->operator()->create()], ['guru', GuruDaftarTamu::class, $this->kepala->user]] as [$panel, $kelas, $akun]) {
+            Filament::setCurrentPanel($panel);
+            $this->actingAs($akun);
+
+            Livewire::test($kelas)
+                ->assertCanSeeTableRecords([$bersih])
+                ->assertCanNotSeeTableRecords([$sampah])
+                ->filterTable('tanda', 'sampah')
+                ->assertCanSeeTableRecords([$sampah])
+                ->assertCanNotSeeTableRecords([$bersih])
+                ->filterTable('tanda', 'semua')
+                ->assertCanSeeTableRecords([$bersih, $sampah]);
+        }
+    }
+
+    public function test_bila_semua_isian_sampah_pesan_kosongnya_belum_ada_tamu(): void
+    {
+        Tamu::factory()->sampah()->create();
+        Filament::setCurrentPanel('admin');
+        $this->actingAs(User::factory()->operator()->create());
+
+        Livewire::test(DaftarTamu::class)->assertSee('Belum ada tamu');
+    }
+
     public function test_dialog_aksi_menyebut_nama_tanggal_dan_jam_sebagai_teks(): void
     {
         $tamu = Tamu::factory()->pada('2026-12-19', '14:05')->create(['nama' => '<b>Budi</b>']);
@@ -233,6 +262,7 @@ class BukuTamuPagesTest extends TestCase
                 : 'Tamu: <i>Sari</i>, 18/12/2026 pukul 07:30 WITA.';
 
             Livewire::test(DaftarTamu::class)
+                ->filterTable('tanda', 'semua')
                 ->mountTableAction($aksi, $baris)
                 ->assertMountedActionModalSee($keterangan)
                 ->assertMountedActionModalDontSeeHtml("Tamu: {$baris->nama}");
@@ -309,7 +339,9 @@ class BukuTamuPagesTest extends TestCase
         $this->assertSame(GolonganTamu::Khusus, $tamu->refresh()->golongan);
         $this->assertTrue($tamu->adalahSampah());
 
-        Livewire::test(DaftarTamu::class)->callTableAction('batalSampah', $tamu);
+        Livewire::test(DaftarTamu::class)
+            ->filterTable('tanda', 'sampah')
+            ->callTableAction('batalSampah', $tamu);
         $this->assertFalse($tamu->refresh()->adalahSampah());
     }
 

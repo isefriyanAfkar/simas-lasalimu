@@ -30,7 +30,8 @@ use Illuminate\Validation\ValidationException;
  * Daftar tamu di panel admin (operator) dan panel guru (kepala sekolah, baca
  * saja). Barisnya dari DaftarTamu; aksi ubah golongan dan tanda sampah hanya
  * tampil bagi yang boleh mengelola dan hanya memanggil BukuTamuService.
- * Isian tamu tampil sebagai teks biasa (tanpa html()). Tanpa hapus.
+ * Isian tamu tampil sebagai teks biasa (tanpa html()). Tanpa hapus. Isian
+ * bertanda sampah tidak tampil kecuali dipilih di saringan "Tanda".
  */
 final class TabelBukuTamu
 {
@@ -96,6 +97,15 @@ final class TabelBukuTamu
                 SelectFilter::make('golongan')
                     ->label('Golongan')
                     ->options(GolonganTamu::pilihan()),
+                SelectFilter::make('tanda')
+                    ->label('Tanda')
+                    ->placeholder('Tanpa sampah')
+                    ->options(['sampah' => 'Hanya sampah', 'semua' => 'Semua isian'])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'sampah' => $query->whereNotNull('ditandai_sampah_pada'),
+                        'semua' => $query,
+                        default => $query->whereNull('ditandai_sampah_pada'),
+                    }),
             ])
             ->recordActions([
                 ActionGroup::make([
@@ -153,7 +163,7 @@ final class TabelBukuTamu
                         }),
                 ])->label('Aksi'),
             ])
-            ->emptyStateHeading(fn (): string => app(DaftarTamu::class)->query(self::pelaku())->exists()
+            ->emptyStateHeading(fn (): string => app(DaftarTamu::class)->query(self::pelaku())->whereNull('ditandai_sampah_pada')->exists()
                 ? 'Tidak ada tamu yang cocok dengan saringan'
                 : 'Belum ada tamu');
     }
