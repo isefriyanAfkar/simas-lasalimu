@@ -20,6 +20,7 @@ use App\Domains\Attendance\Models\WaktuPresensi;
 use App\Domains\Attendance\Services\PresensiGerbangService;
 use App\Domains\Foundation\Enums\AksiPengguna;
 use App\Domains\Foundation\Models\User;
+use App\Domains\HalamanDepan\Services\PengaturanHalamanDepanService;
 use App\Domains\People\Models\Ptk;
 use App\Domains\People\Models\Siswa;
 use App\Domains\People\Models\StatusKepegawaian;
@@ -170,6 +171,10 @@ class ActivityLogsTable
 
         if ($activity->log_name === 'pengaturan') {
             return 'Pengaturan sekolah';
+        }
+
+        if ($activity->log_name === PengaturanHalamanDepanService::LOG_NAME) {
+            return 'Pengaturan halaman depan';
         }
 
         if ($activity->log_name === 'presensi' && $activity->subject_type === null) {

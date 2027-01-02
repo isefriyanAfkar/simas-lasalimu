@@ -34,4 +34,18 @@ return [
 
     'folder_sementara' => storage_path('app/private/tmp'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Search engines
+    |--------------------------------------------------------------------------
+    |
+    | Only the home page: it asks search engines to stay away (noindex) until
+    | SIMAS_IZINKAN_MESIN_PENCARI is exactly "true", so a staging server
+    | that never sets it stays out of search results. The guest book, the
+    | document verification, and the login pages are never indexed.
+    |
+    */
+
+    'izinkan_mesin_pencari' => env('SIMAS_IZINKAN_MESIN_PENCARI') === true,
+
 ];

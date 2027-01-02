@@ -15,6 +15,7 @@ use App\Filament\Pages\CatatanPrestasi;
 use App\Filament\Pages\DaftarTamu;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\KelolaBukuTamu;
+use App\Filament\Pages\KelolaHalamanDepan;
 use App\Filament\Pages\KelolaHariWajibPtk;
 use App\Filament\Pages\KelolaJadwalJamPelajaran;
 use App\Filament\Pages\KelolaPengaturanPerpustakaan;
@@ -292,6 +293,7 @@ return [
             DaftarTamu::class,
             LihatRekapBukuTamu::class,
             KelolaBukuTamu::class,
+            KelolaHalamanDepan::class,
             KelolaHariWajibPtk::class,
             KelolaJadwalJamPelajaran::class,
             KelolaRosterPelajaran::class,

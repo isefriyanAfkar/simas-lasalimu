@@ -71,7 +71,7 @@ class NavigasiPanelTest extends TestCase
             'Persuratan' => ['Daftar Kode Surat', 'Register Surat Keluar', 'Register Surat Masuk'],
             'Perpustakaan' => ['Pengaturan Perpustakaan'],
             'Buku Tamu' => [],
-            'Pengaturan' => ['Pengaturan Sekolah', 'Kelola Pengguna', 'Peran', 'Log Aktivitas', 'Kesehatan Server'],
+            'Pengaturan' => ['Pengaturan Sekolah', 'Kelola Pengguna', 'Peran', 'Log Aktivitas', 'Kesehatan Server', 'Halaman Depan'],
         ], array_merge(array_fill_keys(self::GRUP, []), $menu));
     }
 

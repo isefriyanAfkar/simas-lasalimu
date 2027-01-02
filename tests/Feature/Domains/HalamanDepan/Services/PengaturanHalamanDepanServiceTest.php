@@ -3,6 +3,7 @@
 namespace Tests\Feature\Domains\HalamanDepan\Services;
 
 use App\Domains\Foundation\Models\User;
+use App\Domains\Foundation\Settings\PengaturanBukuTamu;
 use App\Domains\Foundation\Settings\PengaturanHalamanDepan;
 use App\Domains\Foundation\Settings\PengaturanSekolah;
 use App\Domains\HalamanDepan\Enums\AlasanSambutanDisembunyikan;
@@ -418,6 +419,50 @@ class PengaturanHalamanDepanServiceTest extends TestCase
         $this->assertNull($this->pengaturan()->sambutan_teks_kepsek_ptk_id);
     }
 
+    public function test_bagian_yang_tidak_tampil_disebut_beserta_sebabnya(): void
+    {
+        $this->assertSame([
+            'Slide 1: judul belum diisi.',
+            'Slide 2: judul belum diisi.',
+            'Slide 3: judul belum diisi.',
+            'Sambutan: teks belum diisi, jadi seluruh bagiannya tidak tampil.',
+            'Pendaftaran: dimatikan atau tanggalnya belum lengkap.',
+            'Tombol WhatsApp: nomor belum diisi.',
+            'Jam layanan: belum diisi.',
+            'Tombol peta: tautan Google Maps belum diisi.',
+        ], $this->service()->bagianTersembunyi());
+
+        $this->isiLengkap();
+
+        $this->assertSame([], $this->service()->bagianTersembunyi());
+    }
+
+    public function test_kepala_sekolah_pendaftaran_lewat_dan_buku_tamu_tutup_dijelaskan(): void
+    {
+        $this->isiLengkap();
+        $this->setel(['sambutan_foto' => 'halaman-depan/a.jpg', 'sambutan_foto_kepsek_ptk_id' => (int) $this->kepala->getKey()]);
+
+        $this->aturKepala(Ptk::factory()->create());
+        $berganti = AlasanSambutanDisembunyikan::KepalaSekolahBerganti->pesan();
+        $this->assertSame(["Teks sambutan: {$berganti}", "Foto sambutan: {$berganti}"], $this->service()->bagianTersembunyi());
+
+        $this->aturKepala(null);
+        $tanpa = AlasanSambutanDisembunyikan::TanpaKepalaSekolah->pesan();
+        $this->assertSame(["Sambutan: {$tanpa}"], $this->service()->bagianTersembunyi());
+
+        $this->aturKepala($this->kepala);
+        $this->travelTo('2027-07-01 09:00:00');
+        $bukuTamu = app(PengaturanBukuTamu::class);
+        $bukuTamu->formulir_dibuka = false;
+        $bukuTamu->save();
+        app()->forgetInstance(PengaturanBukuTamu::class);
+
+        $this->assertSame([
+            'Pendaftaran: sudah lewat. Hanya bagiannya yang tampil bertuliskan "Sudah ditutup"; slide, menu, dan kartunya hilang. Matikan bila tidak diperlukan lagi.',
+            'Kartu Isi Buku Tamu: formulir buku tamu sedang ditutup.',
+        ], $this->service()->bagianTersembunyi());
+    }
+
     public function test_status_pendaftaran_menurut_tanggal_sekolah_sampai_hari_terakhir(): void
     {
         $this->service()->simpan($this->operator, ['pendaftaran_diaktifkan' => true, 'pendaftaran_tanggal_mulai' => '2027-06-01', 'pendaftaran_tanggal_selesai' => '2027-06-30']);
@@ -479,6 +524,16 @@ class PengaturanHalamanDepanServiceTest extends TestCase
         $this->service()->simpan($this->operator, ['slide1_judul' => ' Judul ', 'pendaftaran_diaktifkan' => false, 'sambutan_teks' => '']);
 
         $this->assertSame(1, Activity::query()->where('log_name', PengaturanHalamanDepanService::LOG_NAME)->count());
+    }
+
+    private function isiLengkap(): void
+    {
+        $this->service()->simpan($this->operator, [
+            'slide1_judul' => 'Satu', 'slide2_judul' => 'Dua', 'slide3_judul' => 'Tiga',
+            'sambutan_teks' => 'Selamat datang.',
+            'pendaftaran_diaktifkan' => true, 'pendaftaran_tanggal_mulai' => '2027-06-01', 'pendaftaran_tanggal_selesai' => '2027-06-30',
+            'whatsapp' => '081234567890', 'jam_layanan' => 'Senin-Jumat 07.00-14.00', 'tautan_peta' => 'https://maps.app.goo.gl/AbC123',
+        ]);
     }
 
     /**

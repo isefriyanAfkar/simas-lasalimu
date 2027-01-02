@@ -2,6 +2,7 @@
 
 namespace App\Domains\HalamanDepan\Services;
 
+use App\Domains\BukuTamu\Services\BukuTamuService;
 use App\Domains\Foundation\Models\User;
 use App\Domains\Foundation\Services\CalonKepalaSekolah;
 use App\Domains\Foundation\Services\FotoTidakSah;
@@ -66,7 +67,12 @@ class PengaturanHalamanDepanService
 
     private const array HOST_PETA_BERAWALAN_MAPS = ['goo.gl', 'google.com', 'www.google.com', 'google.co.id', 'www.google.co.id'];
 
-    public function __construct(private WaktuSekolah $waktuSekolah, private CalonKepalaSekolah $calonKepalaSekolah, private FotoHalamanDepan $foto) {}
+    public function __construct(
+        private WaktuSekolah $waktuSekolah,
+        private CalonKepalaSekolah $calonKepalaSekolah,
+        private FotoHalamanDepan $foto,
+        private BukuTamuService $bukuTamu,
+    ) {}
 
     public function bolehMengelola(User $pelaku): bool
     {
@@ -241,6 +247,65 @@ class PengaturanHalamanDepanService
             } else {
                 $hasil["alasan_{$bagian}"] = $alasan->pesan();
             }
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Bagian halaman depan yang sekarang tidak tampil, beserta sebabnya,
+     * untuk diberitahukan kepada operator.
+     *
+     * @return list<string>
+     */
+    public function bagianTersembunyi(): array
+    {
+        $pengaturan = $this->pengaturan();
+        $sambutan = $this->sambutan();
+        $hasil = [];
+
+        foreach ([1, 2, 3] as $slide) {
+            if ($pengaturan->{"slide{$slide}_judul"} === null) {
+                $hasil[] = "Slide {$slide}: judul belum diisi.";
+            }
+        }
+
+        if ($sambutan['nama_kepala_sekolah'] === null) {
+            $hasil[] = 'Sambutan: '.AlasanSambutanDisembunyikan::TanpaKepalaSekolah->pesan();
+        } elseif ($pengaturan->sambutan_teks === null) {
+            $hasil[] = 'Sambutan: teks belum diisi, jadi seluruh bagiannya tidak tampil.';
+        } else {
+            if ($sambutan['alasan_teks'] !== null) {
+                $hasil[] = "Teks sambutan: {$sambutan['alasan_teks']}";
+            }
+
+            if ($sambutan['alasan_foto'] !== null) {
+                $hasil[] = "Foto sambutan: {$sambutan['alasan_foto']}";
+            }
+        }
+
+        $status = $this->statusPendaftaran();
+
+        if ($status === StatusPendaftaran::Tersembunyi) {
+            $hasil[] = 'Pendaftaran: dimatikan atau tanggalnya belum lengkap.';
+        } elseif ($status === StatusPendaftaran::Ditutup) {
+            $hasil[] = 'Pendaftaran: sudah lewat. Hanya bagiannya yang tampil bertuliskan "Sudah ditutup"; slide, menu, dan kartunya hilang. Matikan bila tidak diperlukan lagi.';
+        }
+
+        if ($pengaturan->whatsapp === null) {
+            $hasil[] = 'Tombol WhatsApp: nomor belum diisi.';
+        }
+
+        if ($pengaturan->jam_layanan === null) {
+            $hasil[] = 'Jam layanan: belum diisi.';
+        }
+
+        if ($pengaturan->tautan_peta === null) {
+            $hasil[] = 'Tombol peta: tautan Google Maps belum diisi.';
+        }
+
+        if (! $this->bukuTamu->formulirDibuka()) {
+            $hasil[] = 'Kartu Isi Buku Tamu: formulir buku tamu sedang ditutup.';
         }
 
         return $hasil;
