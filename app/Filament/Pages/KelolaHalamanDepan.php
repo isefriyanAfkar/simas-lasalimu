@@ -158,19 +158,25 @@ class KelolaHalamanDepan extends SettingsPage
 
     private function bagianSlide(int $slide): Section
     {
+        $bertombol = in_array($slide, PengaturanHalamanDepanService::SLIDE_BERTOMBOL, true);
+
         return Section::make("Slide {$slide}")
             ->columnSpanFull()
             ->collapsible()
             ->columns(2)
             ->schema([
                 TextInput::make("slide{$slide}_judul")->label('Judul')->maxLength(80)->columnSpanFull()
-                    ->helperText('Slide tanpa judul tidak tampil.'),
+                    ->helperText($bertombol
+                        ? 'Slide tanpa judul tidak tampil.'
+                        : 'Bila slide ini kosong, nama sekolah yang tampil sebagai judul. Tombolnya diatur otomatis.'),
                 Textarea::make("slide{$slide}_teks")->label('Teks')->rows(2)->maxLength(200)->columnSpanFull(),
                 $this->foto("slide{$slide}_foto", 'Foto'),
                 TextInput::make("slide{$slide}_foto_keterangan")->label('Keterangan foto')->maxLength(150)
                     ->helperText('Wajib bila ada foto; dibacakan bagi pengunjung yang tidak melihat foto.'),
-                TextInput::make("slide{$slide}_tombol_teks")->label('Tulisan tombol')->maxLength(30),
-                TextInput::make("slide{$slide}_tombol_tautan")->label('Tautan tombol')->maxLength(2048),
+                ...($bertombol ? [
+                    TextInput::make("slide{$slide}_tombol_teks")->label('Tulisan tombol')->maxLength(30),
+                    TextInput::make("slide{$slide}_tombol_tautan")->label('Tautan tombol')->maxLength(2048),
+                ] : []),
             ]);
     }
 

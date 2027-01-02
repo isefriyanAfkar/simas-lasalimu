@@ -9,7 +9,9 @@ use Spatie\LaravelSettings\Settings;
  * App\Domains\HalamanDepan\Services\PengaturanHalamanDepanService. Nama,
  * logo, kontak, dan kepala sekolah dibaca dari PengaturanSekolah.
  *
- * - slide1..3: tiga tempat tetap di hero; slide tanpa judul tidak tampil.
+ * - slide1..3: tiga tempat tetap di hero. Slide 1 selalu tampil: tanpa judul
+ *   diisi nama sekolah, dan tombolnya ditentukan sistem sehingga tidak punya
+ *   isian tombol. Slide 2 dan 3 tanpa judul tidak tampil.
  * - *_foto: path di disk public, folder halaman-depan.
  * - sambutan_teks_kepsek_ptk_id dan sambutan_foto_kepsek_ptk_id bukan isian:
  *   kepala sekolah saat teks atau foto sambutan terakhir diubah. Bila
@@ -31,10 +33,6 @@ class PengaturanHalamanDepan extends Settings
     public ?string $slide1_foto;
 
     public ?string $slide1_foto_keterangan;
-
-    public ?string $slide1_tombol_teks;
-
-    public ?string $slide1_tombol_tautan;
 
     public ?string $slide2_judul;
 

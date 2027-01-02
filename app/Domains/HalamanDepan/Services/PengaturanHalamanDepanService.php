@@ -55,6 +55,9 @@ class PengaturanHalamanDepanService
 
     public const array ISIAN_FOTO = ['slide1_foto', 'slide2_foto', 'slide3_foto', 'sambutan_foto', 'pendaftaran_foto'];
 
+    /** Slide yang tombolnya diisi operator; tombol slide 1 ditentukan sistem. */
+    public const array SLIDE_BERTOMBOL = [2, 3];
+
     private const array ISIAN_BERPARAGRAF = ['sambutan_teks', 'pendaftaran_keterangan', 'jam_layanan'];
 
     private const array ISIAN_HANYA_PENANDA = [
@@ -331,6 +334,11 @@ class PengaturanHalamanDepanService
                 "slide{$slide}_teks" => "Teks slide {$slide}",
                 "slide{$slide}_foto" => "Foto slide {$slide}",
                 "slide{$slide}_foto_keterangan" => "Keterangan foto slide {$slide}",
+            ];
+        }
+
+        foreach (self::SLIDE_BERTOMBOL as $slide) {
+            $isian += [
                 "slide{$slide}_tombol_teks" => "Tulisan tombol slide {$slide}",
                 "slide{$slide}_tombol_tautan" => "Tautan tombol slide {$slide}",
             ];
@@ -415,12 +423,20 @@ class PengaturanHalamanDepanService
 
         foreach ([1, 2, 3] as $slide) {
             $s = "slide{$slide}";
+            $pengisi = ["{$s}_teks", "{$s}_foto"];
+
+            if (in_array($slide, self::SLIDE_BERTOMBOL, true)) {
+                array_push($pengisi, "{$s}_tombol_teks", "{$s}_tombol_tautan");
+                $aturan += [
+                    "{$s}_tombol_teks" => $teks(30, "required_with:{$s}_tombol_tautan"),
+                    "{$s}_tombol_tautan" => $tautan("required_with:{$s}_tombol_teks"),
+                ];
+            }
+
             $aturan += [
-                "{$s}_judul" => $teks(80, "required_with:{$s}_teks,{$s}_foto,{$s}_tombol_teks,{$s}_tombol_tautan"),
+                "{$s}_judul" => $teks(80, 'required_with:'.implode(',', $pengisi)),
                 "{$s}_teks" => $teks(200),
                 "{$s}_foto_keterangan" => $teks(150, "required_with:{$s}_foto"),
-                "{$s}_tombol_teks" => $teks(30, "required_with:{$s}_tombol_tautan"),
-                "{$s}_tombol_tautan" => $tautan("required_with:{$s}_tombol_teks"),
             ];
         }
 

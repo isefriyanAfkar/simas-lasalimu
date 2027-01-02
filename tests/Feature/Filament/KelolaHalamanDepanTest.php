@@ -150,6 +150,18 @@ class KelolaHalamanDepanTest extends TestCase
             ->assertFormFieldDoesNotExist('kepala_sekolah_ptk_id');
     }
 
+    public function test_slide_pertama_tanpa_isian_tombol_dan_keterangannya_lain(): void
+    {
+        $this->actingAs($this->operator);
+
+        Livewire::test(KelolaHalamanDepan::class)
+            ->assertFormFieldDoesNotExist('slide1_tombol_teks')
+            ->assertFormFieldDoesNotExist('slide1_tombol_tautan')
+            ->assertFormFieldExists('slide2_tombol_teks')
+            ->assertFormFieldExists('slide3_tombol_tautan')
+            ->assertSee('Bila slide ini kosong, nama sekolah yang tampil sebagai judul. Tombolnya diatur otomatis.');
+    }
+
     public function test_daftar_yang_tidak_tampil_dan_peringatan_mesin_pencari(): void
     {
         $this->actingAs($this->operator);

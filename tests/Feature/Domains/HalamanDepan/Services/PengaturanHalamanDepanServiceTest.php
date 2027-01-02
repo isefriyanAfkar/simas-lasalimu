@@ -50,8 +50,18 @@ class PengaturanHalamanDepanServiceTest extends TestCase
 
         $this->assertFalse($nilai['pendaftaran_diaktifkan']);
         unset($nilai['pendaftaran_diaktifkan']);
-        $this->assertCount(31, $nilai);
+        $this->assertCount(29, $nilai);
         $this->assertSame([], array_filter($nilai, fn (mixed $isi): bool => $isi !== null));
+    }
+
+    public function test_slide_pertama_tidak_punya_isian_tombol(): void
+    {
+        $nilai = $this->pengaturan()->toArray();
+
+        $this->assertArrayNotHasKey('slide1_tombol_teks', $nilai);
+        $this->assertArrayNotHasKey('slide1_tombol_tautan', $nilai);
+        $this->assertArrayHasKey('slide2_tombol_teks', $nilai);
+        $this->assertArrayHasKey('slide3_tombol_tautan', $nilai);
     }
 
     public function test_operator_dan_super_admin_boleh_menyimpan(): void
@@ -120,7 +130,10 @@ class PengaturanHalamanDepanServiceTest extends TestCase
             $kasus["slide {$slide} judul"] = ["slide{$slide}_judul", 80, []];
             $kasus["slide {$slide} teks"] = ["slide{$slide}_teks", 200, $judul];
             $kasus["slide {$slide} keterangan foto"] = ["slide{$slide}_foto_keterangan", 150, []];
-            $kasus["slide {$slide} tombol"] = ["slide{$slide}_tombol_teks", 30, $judul + ["slide{$slide}_tombol_tautan" => 'https://sekolah.sch.id']];
+
+            if ($slide > 1) {
+                $kasus["slide {$slide} tombol"] = ["slide{$slide}_tombol_teks", 30, $judul + ["slide{$slide}_tombol_tautan" => 'https://sekolah.sch.id']];
+            }
         }
 
         return $kasus + [
@@ -166,8 +179,8 @@ class PengaturanHalamanDepanServiceTest extends TestCase
 
     public function test_tulisan_dan_tautan_tombol_harus_berpasangan(): void
     {
-        $this->assertDitolak(['slide1_judul' => 'Judul', 'slide1_tombol_teks' => 'Buka'], 'slide1_tombol_tautan');
-        $this->assertDitolak(['slide1_judul' => 'Judul', 'slide1_tombol_tautan' => 'https://sekolah.sch.id'], 'slide1_tombol_teks');
+        $this->assertDitolak(['slide2_judul' => 'Judul', 'slide2_tombol_teks' => 'Buka'], 'slide2_tombol_tautan');
+        $this->assertDitolak(['slide2_judul' => 'Judul', 'slide2_tombol_tautan' => 'https://sekolah.sch.id'], 'slide2_tombol_teks');
     }
 
     public function test_mengaktifkan_pendaftaran_menuntut_kedua_tanggal_yang_sah(): void
@@ -204,7 +217,7 @@ class PengaturanHalamanDepanServiceTest extends TestCase
     public function test_tautan_selain_http_dan_https_ditolak(string $tautan): void
     {
         $this->assertDitolak(['pendaftaran_tautan' => $tautan], 'pendaftaran_tautan');
-        $this->assertDitolak(['slide1_judul' => 'Judul', 'slide1_tombol_teks' => 'Buka', 'slide1_tombol_tautan' => $tautan], 'slide1_tombol_tautan');
+        $this->assertDitolak(['slide3_judul' => 'Judul', 'slide3_tombol_teks' => 'Buka', 'slide3_tombol_tautan' => $tautan], 'slide3_tombol_tautan');
     }
 
     public function test_tautan_http_dan_https_diterima_sampai_2048_huruf(): void

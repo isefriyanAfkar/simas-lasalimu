@@ -9,7 +9,7 @@ use Spatie\LaravelSettings\Migrations\SettingsMigration;
 return new class extends SettingsMigration
 {
     private const array KOSONG = [
-        'slide1_judul', 'slide1_teks', 'slide1_foto', 'slide1_foto_keterangan', 'slide1_tombol_teks', 'slide1_tombol_tautan',
+        'slide1_judul', 'slide1_teks', 'slide1_foto', 'slide1_foto_keterangan',
         'slide2_judul', 'slide2_teks', 'slide2_foto', 'slide2_foto_keterangan', 'slide2_tombol_teks', 'slide2_tombol_tautan',
         'slide3_judul', 'slide3_teks', 'slide3_foto', 'slide3_foto_keterangan', 'slide3_tombol_teks', 'slide3_tombol_tautan',
         'sambutan_teks', 'sambutan_teks_kepsek_ptk_id', 'sambutan_foto', 'sambutan_foto_kepsek_ptk_id',

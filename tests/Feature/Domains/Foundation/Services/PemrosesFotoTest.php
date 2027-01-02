@@ -86,6 +86,42 @@ class PemrosesFotoTest extends TestCase
     }
 
     /**
+     * Foto HP yang lebih besar dari 1280 px dikecilkan dulu baru diputar;
+     * keempat sudutnya harus tetap di tempat yang benar (tegak, tidak
+     * tercermin).
+     *
+     * @return array<string, array{int, int, int, list<string>}>
+     */
+    public static function orientasiFotoBesar(): array
+    {
+        return [
+            '3 putar 180' => [3, 1280, 853, ['kuning', 'biru', 'hijau', 'merah']],
+            '6 putar 90 searah jarum jam' => [6, 853, 1280, ['biru', 'merah', 'kuning', 'hijau']],
+            '8 putar 90 berlawanan jarum jam' => [8, 853, 1280, ['hijau', 'kuning', 'merah', 'biru']],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $sudut  kiri atas, kanan atas, kiri bawah, kanan bawah
+     */
+    #[DataProvider('orientasiFotoBesar')]
+    public function test_foto_besar_dari_hp_tegak_dan_tidak_tercermin(int $orientasi, int $lebar, int $tinggi, array $sudut): void
+    {
+        $masuk = $this->denganMetadata($this->jpegEmpatWarna(3000, 2000), $orientasi);
+
+        $gambar = imagecreatefromstring(app(PemrosesFoto::class)->proses($masuk));
+
+        $this->assertInstanceOf(GdImage::class, $gambar);
+        $this->assertSame([$lebar, $tinggi], [imagesx($gambar), imagesy($gambar)]);
+        $this->assertSame($sudut, [
+            $this->warna($gambar, 20, 20),
+            $this->warna($gambar, $lebar - 21, 20),
+            $this->warna($gambar, 20, $tinggi - 21),
+            $this->warna($gambar, $lebar - 21, $tinggi - 21),
+        ]);
+    }
+
+    /**
      * Foto 3000 × 2000 memakan sekitar 23 MB saat dibuka. Memutarnya sebelum
      * dikecilkan butuh dua salinan ukuran penuh; foto 40 MP lalu melewati
      * memory_limit 256 MB dan berakhir sebagai galat fatal.
