@@ -162,6 +162,17 @@ class KelolaHalamanDepanTest extends TestCase
             ->assertSee('Bila slide ini kosong, nama sekolah yang tampil sebagai judul. Tombolnya diatur otomatis.');
     }
 
+    public function test_petunjuk_foto_sambutan_meminta_foto_tegak(): void
+    {
+        $this->actingAs($this->operator);
+
+        $html = Livewire::test(KelolaHalamanDepan::class)->html();
+
+        // Tiga slide dan pendaftaran mendatar; hanya sambutan yang tegak.
+        $this->assertSame(4, substr_count($html, 'Foto mendatar.'));
+        $this->assertSame(1, substr_count($html, 'Foto tegak.'));
+    }
+
     public function test_daftar_yang_tidak_tampil_dan_peringatan_mesin_pencari(): void
     {
         $this->actingAs($this->operator);

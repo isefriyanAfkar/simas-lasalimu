@@ -34,7 +34,7 @@ use UnitEnum;
  */
 class KelolaHalamanDepan extends SettingsPage
 {
-    private const string PETUNJUK_FOTO = 'Foto mendatar. Pastikan orang di dalam foto setuju fotonya tampil di internet. JPG, PNG, atau WebP, paling besar 15 MB dan 25 megapiksel.';
+    private const string PETUNJUK_FOTO = 'Pastikan orang di dalam foto setuju fotonya tampil di internet. JPG, PNG, atau WebP, paling besar 15 MB dan 25 megapiksel.';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedHome;
 
@@ -80,7 +80,7 @@ class KelolaHalamanDepan extends SettingsPage
                 ->columnSpanFull()
                 ->schema([
                     Textarea::make('sambutan_teks')->label('Teks sambutan')->rows(8)->maxLength(2000),
-                    $this->foto('sambutan_foto', 'Foto sambutan'),
+                    $this->foto('sambutan_foto', 'Foto sambutan', 'Foto tegak.'),
                 ]),
             Section::make('Pendaftaran siswa baru')
                 ->columnSpanFull()
@@ -180,7 +180,7 @@ class KelolaHalamanDepan extends SettingsPage
             ]);
     }
 
-    private function foto(string $isian, string $label): FileUpload
+    private function foto(string $isian, string $label, string $arah = 'Foto mendatar.'): FileUpload
     {
         return FileUpload::make($isian)
             ->label($label)
@@ -189,7 +189,7 @@ class KelolaHalamanDepan extends SettingsPage
             ->disk(FotoHalamanDepan::DISK)
             ->visibility('public')
             ->storeFiles(false)
-            ->helperText(self::PETUNJUK_FOTO);
+            ->helperText($arah.' '.self::PETUNJUK_FOTO);
     }
 
     /**

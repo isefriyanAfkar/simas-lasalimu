@@ -30,4 +30,19 @@
             </div>
         @endforeach
     </div>
+    @if (count($daftarSlide) > 1)
+        <div class="kendali" hidden>
+            <div class="wadah">
+                <button type="button" class="bulat" data-arah="-1" aria-label="Slide sebelumnya"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg></button>
+                <button type="button" class="bulat" data-arah="1" aria-label="Slide berikutnya"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></button>
+                <div class="deret-titik">
+                    @foreach ($daftarSlide as $slide)
+                        <button type="button" class="titik" aria-label="Slide {{ $loop->iteration }}" @if ($loop->first) aria-current="true" @endif><span></span></button>
+                    @endforeach
+                </div>
+                <button type="button" class="jeda">Jeda</button>
+            </div>
+        </div>
+        @include('halaman-depan.skrip-slide')
+    @endif
 </section>

@@ -37,13 +37,26 @@
     .slide > .wadah { position: relative; z-index: 1; width: 100%; }
     .slide .teks { max-width: 540px; padding: clamp(40px, 5vw, 72px) 0 32px; }
     .slide.berfoto .teks { max-width: min(540px, calc(50% - 24px)); }
-    .slide h1, .slide h2 { margin: 0; font-size: clamp(34px, 4.5vw, 58px); font-weight: 800; line-height: 1.08; letter-spacing: -0.03em; }
+    .slide h1, .slide h2 { margin: 0; font-size: clamp(34px, 4.5vw, 58px); font-weight: 800; line-height: 1.08; letter-spacing: -0.03em; text-wrap: balance; }
     .slide p { max-width: 42ch; margin: 20px 0 0; font-size: 19px; line-height: 1.55; white-space: pre-line; }
     .slide a.tombol-slide { display: inline-flex; align-items: center; min-height: 56px; margin-top: 28px; padding: 0 24px; border-radius: 12px; background: #fff; color: #9a1015; font-size: 17px; font-weight: 800; text-decoration: none; }
+    .berkendali .deretan { scrollbar-width: none; }
+    .kendali { background: #5f080d; }
+    .kendali > .wadah { display: flex; align-items: center; gap: 12px; padding-top: 14px; padding-bottom: 14px; }
+    .kendali button { border: 0; background: none; color: #fff; font: inherit; cursor: pointer; }
+    .kendali .bulat { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 48px; height: 48px; padding: 0; border: 2px solid #c98a8d; border-radius: 24px; }
+    .deret-titik { display: flex; margin-left: 4px; }
+    .kendali .titik { display: flex; align-items: center; height: 48px; padding: 0 5px; }
+    .titik span { display: block; width: 10px; height: 10px; border-radius: 5px; background: #d9a3a5; }
+    .titik[aria-current] span { width: 32px; background: #ffc83d; }
+    .kendali .jeda { min-height: 48px; margin-left: auto; padding: 0 4px; font-weight: 700; }
+    .kendali .jeda[hidden] { display: none; }
+    @media (max-width: 400px) { .kendali > .wadah { gap: 8px; padding-left: 16px; padding-right: 16px; } }
     @media (max-width: 860px) {
         .slide { display: flex; flex-direction: column; min-height: 0; }
         .slide.berfoto .teks { max-width: 540px; }
         .slide .gambar, .slide .ilus { position: static; width: 100%; height: 236px; margin-top: auto; flex-shrink: 0; order: 1; }
+        .slide .ilus { height: clamp(200px, 32.3vw, 300px); }
     }
 
     .akses { background: #5f080d; }
@@ -55,8 +68,9 @@
 
     .akses a.utama { background: #ffc83d; }
     .akses a.utama span { color: #2a1416; }
+    @media (min-width: 500px) and (max-width: 1019px) { .akses ul:has(> li:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-    .judul-bagian { margin: 0; font-size: clamp(30px, 3.6vw, 44px); font-weight: 800; line-height: 1.12; letter-spacing: -0.025em; }
+    .judul-bagian { margin: 0; font-size: clamp(30px, 3.6vw, 44px); font-weight: 800; line-height: 1.12; letter-spacing: -0.025em; text-wrap: balance; }
 
     .profil { display: flex; flex-wrap: wrap; align-items: center; gap: 32px 64px; padding-top: clamp(56px, 7vw, 96px); padding-bottom: clamp(56px, 7vw, 96px); }
     .potret { flex: 1 1 280px; max-width: 400px; min-width: 0; }
@@ -69,7 +83,7 @@
     .angka { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 20px 16px; margin: 32px 0 0; padding-top: 24px; border-top: 2px solid #b3161b; }
     .angka div { display: flex; flex-direction: column-reverse; justify-content: flex-end; min-width: 0; }
     .angka dt { color: #5a4043; }
-    .angka dd { font-size: clamp(30px, 2.8vw, 36px); font-weight: 800; color: #b3161b; }
+    .angka dd { margin: 0; font-size: clamp(30px, 2.8vw, 36px); font-weight: 800; color: #b3161b; }
     @media (max-width: 680px) {
         .potret { flex-basis: 100%; }
         .potret .panel { aspect-ratio: auto; min-height: 120px; }
@@ -81,7 +95,7 @@
     .pokok > div { flex: 1 1 280px; min-width: 0; }
     .status { margin: 12px 0 0; font-size: 19px; font-weight: 700; }
     .daftar a.tombol-daftar { display: inline-flex; align-items: center; min-height: 56px; padding: 0 24px; border-radius: 12px; background: #7d0c12; color: #fff; font-size: 17px; font-weight: 800; text-decoration: none; }
-    .keterangan { max-width: 70ch; margin: 28px 0 0; padding-top: 20px; border-top: 3px solid #2a1416; font-size: 18px; white-space: pre-line; }
+    .keterangan { margin: 28px 0 0; padding: 20px max(0px, calc(100% - 70ch)) 0 0; border-top: 3px solid #2a1416; font-size: 18px; white-space: pre-line; }
 
     .layanan { background: #fbf1f1; }
     .layanan > .wadah { padding-top: clamp(56px, 6vw, 88px); padding-bottom: clamp(56px, 6vw, 88px); }

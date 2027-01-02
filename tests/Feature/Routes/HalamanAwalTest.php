@@ -440,6 +440,34 @@ class HalamanAwalTest extends TestCase
         Exceptions::assertReported(RuntimeException::class);
     }
 
+    public function test_satu_slide_tampil_tanpa_kendali_dan_tanpa_skrip(): void
+    {
+        $xpath = $this->xpath($this->halaman());
+
+        $this->assertSame(0, $xpath->query('//section[contains(@class, "hero")]//button')->length);
+        $this->assertSame(0, $xpath->query('//script')->length);
+    }
+
+    public function test_beberapa_slide_berkendali_yang_tersembunyi_tanpa_javascript(): void
+    {
+        $this->setel(['slide2_judul' => 'Kedua', 'slide3_judul' => 'Ketiga']);
+
+        $html = $this->halaman();
+        $xpath = $this->xpath($html);
+        $tombol = [];
+
+        foreach ($xpath->query('//section[contains(@class, "hero")]//*[@class="kendali"][@hidden]//button') as $satu) {
+            $this->assertInstanceOf(DOMElement::class, $satu);
+            $this->assertSame('button', $satu->getAttribute('type'));
+            $tombol[] = $satu->getAttribute('aria-label') ?: trim($satu->textContent);
+        }
+
+        $this->assertSame(['Slide sebelumnya', 'Slide berikutnya', 'Slide 1', 'Slide 2', 'Slide 3', 'Jeda'], $tombol);
+        $this->assertSame(1, $xpath->query('//script')->length);
+        // Isi setiap slide ada di halaman, bukan dibentuk oleh skrip.
+        $this->assertSame(['SMA Negeri Uji', 'Kedua', 'Ketiga'], array_column($this->slide($html), 'judul'));
+    }
+
     /**
      * @return list<array{judul: string, foto: ?string, ilustrasi: bool, tombol: array<string, string>}>
      */
