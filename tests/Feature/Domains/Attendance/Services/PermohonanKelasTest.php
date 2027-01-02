@@ -439,6 +439,26 @@ class PermohonanKelasTest extends TestCase
         $this->assertNotContains('bolos', $this->poinAktif($this->andi));
     }
 
+    public function test_izin_dibatalkan_sesudah_skorsing_dibatalkan_pada_hari_tertutup_tetap_mengikuti_aturan_izin(): void
+    {
+        $permohonan = $this->catat($this->andi);
+        $this->isi($this->hafida);
+        $skorsing = $this->skors($this->andi);
+        $this->tutupGerbang('2026-12-07 18:00:00');
+        $this->tutupJurnal('2026-12-08 00:10:00');
+        $this->pukul('2026-12-08 09:00:00');
+        app(SkorsingService::class)->batal($this->sari->user, $skorsing, 'Salah catat');
+        $this->assertSame(['izin'], $this->statusKelas($this->andi));
+        app(PermohonanPresensiService::class)->batalkan($this->operator, $permohonan);
+        $rekap = PresensiHarian::query()->where('siswa_id', $this->andi->id)->sole();
+
+        // Masuk sesudah blok jam ke-1 sampai ke-2 berakhir: pada pembatalan izin blok itu tetap Alpa.
+        app(PresensiGerbangService::class)->koreksi($this->operator, $rekap, ['status' => 'hadir', 'jam_masuk' => '08:45', 'alasan' => 'Lupa tap']);
+
+        $this->assertSame(['alpa'], $this->statusKelas($this->andi));
+        $this->assertNotContains('bolos', $this->poinAktif($this->andi));
+    }
+
     /**
      * Skorsing hari ini, dicatat Sari sebagai guru BK.
      */

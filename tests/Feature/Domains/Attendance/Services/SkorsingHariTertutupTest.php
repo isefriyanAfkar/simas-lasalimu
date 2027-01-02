@@ -168,7 +168,8 @@ class SkorsingHariTertutupTest extends TestCase
         $this->catat($this->budi, '2026-12-07', '2026-12-08');
         $this->catat($this->citra, '2026-12-07', '2026-12-08');
 
-        $this->assertSame(['Andi skorsing skorsing', 'Budi skorsing skorsing', 'Citra skorsing skorsing', 'Fira sakit penutupan'], $this->kelas('2026-12-07'));
+        // Budi ditandai tidak hadir oleh guru padahal hadir di gerbang: pengamatan itu diingat.
+        $this->assertSame(['Andi skorsing skorsing', 'Budi skorsing skorsing_absen', 'Citra skorsing skorsing', 'Fira sakit penutupan'], $this->kelas('2026-12-07'));
         $this->assertSame(['skorsing'], KehadiranKelas::query()->whereIn('siswa_id', [$this->andi->id, $this->budi->id, $this->citra->id])->pluck('penanda')->map(fn ($penanda): string => $penanda->value)->unique()->values()->all());
         $this->assertSame([['2026-12-07', [$this->andi->id]], ['2026-12-07', [$this->budi->id]], ['2026-12-07', [$this->citra->id]]], $this->kelasBerubah);
         $this->assertSame(3, Activity::query()->where('log_name', 'presensi')->where('event', 'kehadiran_kelas_disesuaikan_skorsing')->count());
@@ -184,7 +185,7 @@ class SkorsingHariTertutupTest extends TestCase
             $skorsing[] = $this->catat($siswa, '2026-12-07', '2026-12-08');
         }
 
-        $this->assertSame(['Andi skorsing skorsing', 'Budi skorsing skorsing', 'Citra skorsing skorsing', 'Fira skorsing skorsing'], $this->kelas('2026-12-07'));
+        $this->assertSame(['Andi skorsing skorsing', 'Budi skorsing skorsing_absen', 'Citra skorsing skorsing', 'Fira skorsing skorsing'], $this->kelas('2026-12-07'));
         $this->assertNull($this->gerbang($this->fira, '2026-12-08'));
         $this->tercatat = [];
         $this->kelasBerubah = [];
@@ -194,7 +195,7 @@ class SkorsingHariTertutupTest extends TestCase
         }
 
         $this->assertSame(
-            ['Andi hadir pembatalan_skorsing', 'Budi hadir pembatalan_skorsing', 'Citra alpa penutupan', 'Fira sakit penutupan'],
+            ['Andi hadir pembatalan_skorsing', 'Budi bolos penutupan', 'Citra alpa pembatalan_skorsing', 'Fira sakit pembatalan_skorsing'],
             $this->kelas('2026-12-07'),
         );
         $this->assertSame(['hadir scan', 'hadir scan', 'alpa otomatis', 'sakit scan'], array_map(fn (Siswa $siswa): ?string => $this->gerbang($siswa, '2026-12-07'), [$this->andi, $this->budi, $this->citra, $this->fira]));
@@ -265,20 +266,20 @@ class SkorsingHariTertutupTest extends TestCase
 
         $this->tutupHari();
 
-        $this->assertSame(['Andi hadir pembatalan_skorsing', 'Budi bolos penutupan', 'Citra alpa penutupan', 'Fira sakit penutupan'], $this->kelas('2026-12-07'));
+        $this->assertSame(['Andi hadir pembatalan_skorsing', 'Budi bolos penutupan', 'Citra alpa pembatalan_skorsing', 'Fira sakit penutupan'], $this->kelas('2026-12-07'));
     }
 
-    public function test_penyesuaian_gerbang_tidak_menyentuh_baris_pembatalan_skorsing(): void
+    public function test_penyesuaian_gerbang_tidak_menyentuh_baris_pembatalan_skorsing_yang_hadir(): void
     {
         $this->siapkanKelasTertutup();
-        $skorsing = $this->catat($this->budi, '2026-12-07', '2026-12-07');
+        $skorsing = $this->catat($this->andi, '2026-12-07', '2026-12-07');
         app(SkorsingService::class)->batal($this->bk, $skorsing, 'Salah catat');
-        $this->assertSame('Budi hadir pembatalan_skorsing', $this->kelas('2026-12-07')[1]);
+        $this->assertSame('Andi hadir pembatalan_skorsing', $this->kelas('2026-12-07')[0]);
 
-        app(PresensiGerbangService::class)->koreksi($this->operator, PresensiHarian::query()->where('siswa_id', $this->budi->id)->where('tanggal', '2026-12-07')->sole(), ['status' => 'sakit', 'keterangan' => 'Demam', 'alasan' => 'Surat datang kemudian.']);
+        app(PresensiGerbangService::class)->koreksi($this->operator, PresensiHarian::query()->where('siswa_id', $this->andi->id)->where('tanggal', '2026-12-07')->sole(), ['status' => 'sakit', 'keterangan' => 'Demam', 'alasan' => 'Surat datang kemudian.']);
 
-        $this->assertSame('Budi hadir pembatalan_skorsing', $this->kelas('2026-12-07')[1]);
-        $this->assertSame('sakit koreksi', $this->gerbang($this->budi, '2026-12-07'));
+        $this->assertSame('Andi hadir pembatalan_skorsing', $this->kelas('2026-12-07')[0]);
+        $this->assertSame('sakit koreksi', $this->gerbang($this->andi, '2026-12-07'));
     }
 
     public function test_batal_satu_skorsing_berdampingan_tidak_memulihkan_hari_milik_yang_lain(): void
@@ -295,7 +296,7 @@ class SkorsingHariTertutupTest extends TestCase
         app(SkorsingService::class)->batal($this->bk, $a, 'Salah catat');
 
         $this->assertSame(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10'], $this->alpaCitra());
-        $this->assertSame('Citra alpa penutupan', $this->kelas('2026-12-07')[2]);
+        $this->assertSame('Citra alpa pembatalan_skorsing', $this->kelas('2026-12-07')[2]);
         $this->assertSame('Citra skorsing skorsing', $this->kelas('2026-12-14')[2]);
     }
 
@@ -312,7 +313,7 @@ class SkorsingHariTertutupTest extends TestCase
 
         $this->assertSame(['2026-12-11', '2026-12-14'], $this->alpaCitra());
         $this->assertSame('Citra skorsing skorsing', $this->kelas('2026-12-07')[2]);
-        $this->assertSame('Citra alpa penutupan', $this->kelas('2026-12-14')[2]);
+        $this->assertSame('Citra alpa pembatalan_skorsing', $this->kelas('2026-12-14')[2]);
     }
 
     /**

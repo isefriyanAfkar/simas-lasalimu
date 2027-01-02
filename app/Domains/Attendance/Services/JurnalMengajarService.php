@@ -823,12 +823,13 @@ class JurnalMengajarService
             };
             $baris = $tersimpan->get($id) ?? new KehadiranKelas(['pertemuan_kelas_id' => $jurnal->getKey(), 'siswa_id' => $id, 'rombel_id' => $satu->rombel->getKey()]);
 
-            // Alpa sesudah izin dibatalkan yang dikirim balik form sebagai tidak hadir bukan perubahan guru.
-            if (! $diskors && $baris->asal_status?->dariPembatalanIzin() && $statusSiswa === $baris->status->untukGuru()) {
+            // Alpa sesudah izin atau skorsing dibatalkan yang dikirim balik form sebagai tidak hadir bukan perubahan guru.
+            if (! $diskors && $baris->asal_status?->tidakPernahBolos() && $statusSiswa === $baris->status->untukGuru()) {
                 $statusSiswa = $baris->status;
             }
 
             $asal = match (true) {
+                $diskors && $baris->asal_status === AsalStatusKehadiran::SkorsingTidakHadir => $baris->asal_status,
                 $diskors => AsalStatusKehadiran::Skorsing,
                 $baris->exists && $baris->status === $statusSiswa => $baris->asal_status,
                 default => AsalStatusKehadiran::Guru,

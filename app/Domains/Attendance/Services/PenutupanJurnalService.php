@@ -231,9 +231,8 @@ class PenutupanJurnalService
             $masuk = $gerbang[(int) $satu->siswa_id] ?? null;
             $jamSelesai = (string) $selesai[$satu->pertemuan_kelas_id];
 
-            if ($satu->asal_status?->dariPembatalanIzin()) {
-                $tidakHadirDariGuru = $satu->asal_status === AsalStatusKehadiran::PembatalanIzinTidakHadir;
-                $status = self::statusSesudahIzinDibatalkan($masuk, true, $jamSelesai, $tidakHadirDariGuru) ?? StatusKehadiranKelas::Alpa;
+            if ($satu->asal_status?->tidakPernahBolos()) {
+                $status = self::statusSesudahPembatalan($masuk, true, $jamSelesai, $satu->asal_status) ?? StatusKehadiranKelas::Alpa;
                 $satu->update(['status' => $status]);
             } else {
                 $status = self::statusDariGerbang($masuk, $adaGerbang, $jamSelesai);
@@ -378,7 +377,7 @@ class PenutupanJurnalService
         $baris()
             ->where('status', $jenis->value)
             ->where(fn (Builder $kueri): Builder => $kueri
-                ->whereIn('asal_status', [AsalStatusKehadiran::Penutupan->value, AsalStatusKehadiran::PembatalanIzin->value])
+                ->whereIn('asal_status', [AsalStatusKehadiran::Penutupan->value, AsalStatusKehadiran::PembatalanIzin->value, AsalStatusKehadiran::PembatalanSkorsing->value])
                 ->orWhere(fn (Builder $guru): Builder => $guru->where($dariGuru)->where('penanda', $jenis->value)))
             ->update(['asal_status' => AsalStatusKehadiran::PembatalanIzin->value]);
 
@@ -389,13 +388,14 @@ class PenutupanJurnalService
     }
 
     /**
-     * Membetulkan kehadiran kelas yang bertanda pembatalan izin pada $tanggal
+     * Membetulkan kehadiran kelas yang bertanda pembatalan izin, dan yang
+     * bertanda pembatalan skorsing selain yang sudah Hadir, pada $tanggal
      * (semua siswa, atau hanya $siswaId) menurut gerbang saat ini:
      * - alpa, sakit, izin, atau dispensasi di gerbang menjadi status itu;
-     * - hadir di gerbang menjadi Hadir, kecuali blok yang sudah berakhir saat
-     *   siswa itu masuk (jam masuk pada atau sesudah jam selesai) menjadi
-     *   Alpa; hadir tanpa jam masuk menjadi Hadir. Baris yang gurunya sendiri
-     *   menandai tidak hadir selalu menjadi Alpa;
+     * - hadir di gerbang menjadi Hadir. Pada pembatalan izin, blok yang sudah
+     *   berakhir saat siswa itu masuk (jam masuk pada atau sesudah jam
+     *   selesai) menjadi Alpa; hadir tanpa jam masuk menjadi Hadir. Baris
+     *   yang gurunya sendiri menandai tidak hadir selalu menjadi Alpa;
      * - belum ada catatan gerbang: dibiarkan. Saat $saatPenutupan pada hari
      *   sekolah menjadi Alpa.
      * Tidak pernah menghasilkan bolos. Baris siswa yang diskors dan baris di
@@ -407,7 +407,11 @@ class PenutupanJurnalService
     public function betulkanPembatalanIzin(string $tanggal, ?int $siswaId = null, ?User $pelaku = null, bool $saatPenutupan = false): int
     {
         $bertanda = fn (): Builder => KehadiranKelas::query()
-            ->whereIn('asal_status', [AsalStatusKehadiran::PembatalanIzin->value, AsalStatusKehadiran::PembatalanIzinTidakHadir->value])
+            ->where(fn (Builder $kueri): Builder => $kueri
+                ->whereIn('asal_status', [AsalStatusKehadiran::PembatalanIzin->value, AsalStatusKehadiran::PembatalanIzinTidakHadir->value])
+                ->orWhere(fn (Builder $skorsing): Builder => $skorsing
+                    ->where('asal_status', AsalStatusKehadiran::PembatalanSkorsing->value)
+                    ->where('status', '!=', StatusKehadiranKelas::Hadir->value)))
             ->when($siswaId !== null, fn (Builder $kueri): Builder => $kueri->where('siswa_id', $siswaId))
             ->whereIn('pertemuan_kelas_id', $this->pertemuanSemesterBerjalan($tanggal));
 
@@ -437,8 +441,7 @@ class PenutupanJurnalService
                 }
 
                 $lama = $satu->status;
-                $tidakHadirDariGuru = $satu->asal_status === AsalStatusKehadiran::PembatalanIzinTidakHadir;
-                $baru = self::statusSesudahIzinDibatalkan($gerbang[$idSiswa] ?? null, $alpaTanpaCatatan, (string) $satu->pertemuan->selesai, $tidakHadirDariGuru);
+                $baru = self::statusSesudahPembatalan($gerbang[$idSiswa] ?? null, $alpaTanpaCatatan, (string) $satu->pertemuan->selesai, $satu->asal_status);
 
                 if ($baru === null || $baru === $lama) {
                     continue;
@@ -448,13 +451,14 @@ class PenutupanJurnalService
                 $siswaBerubah[$idSiswa] = $idSiswa;
                 $berubah++;
 
+                $aksi = $satu->asal_status === AsalStatusKehadiran::PembatalanSkorsing ? AksiPresensi::KehadiranKelasDisesuaikan : AksiPresensi::KehadiranKelasDibetulkanIzin;
                 activity('presensi')
                     ->causedBy($pelaku)
                     ->performedOn($satu)
-                    ->event(AksiPresensi::KehadiranKelasDibetulkanIzin->value)
+                    ->event($aksi->value)
                     ->withChanges(['attributes' => ['status' => $baru->value], 'old' => ['status' => $lama->value]])
                     ->withProperties(['siswa' => $satu->siswa->user->name, 'tanggal' => $tanggal, 'pertemuan' => $satu->pertemuan->label().' · '.$satu->pertemuan->jam()])
-                    ->log(AksiPresensi::KehadiranKelasDibetulkanIzin->label());
+                    ->log($aksi->label());
             }
 
             if ($berubah > 0) {
@@ -515,20 +519,22 @@ class PenutupanJurnalService
      * kehadiran_kelas siswa itu di rentang, menurut kontrak SkorsingPresensi
      * (kunci bersama; hari milik skorsing lain tetap diskors):
      * - diskors: status skorsing, asal skorsing, penanda skorsing (Alpa,
-     *   Bolos, Hadir, apa pun asalnya);
+     *   Bolos, Hadir, apa pun asalnya). Baris yang memuat pengamatan guru
+     *   "tidak hadir" padahal siswanya hadir di gerbang (pengamatanTidakHadir)
+     *   berasal "skorsing, tidak hadir";
      * - tidak diskors dan baris itu berasal skorsing (skorsing dibatalkan):
-     *   siswa yang hari itu Hadir di gerbang menjadi Hadir dengan asal
-     *   pembatalan skorsing, karena selama skorsing aktif guru tidak bisa
-     *   mencatat kehadirannya dan alpa atau bolos dari ketiadaan data itu
-     *   salah. Selain itu, kalau tanggalnya sudah ditutup (penutupan_jurnal),
-     *   statusnya dihitung dengan aturan penutupan dari catatan gerbang
-     *   (statusDariGerbang, asal penutupan); kalau belum ditutup, menjadi
-     *   tidak hadir (asal pembatalan skorsing) supaya penutupan
-     *   memprosesnya. Penanda dikosongkan.
-     * Bila izin atau sakit siswa itu pada tanggal tersebut sudah diterapkan
-     * lalu dibatalkan, baris bekas skorsing yang tidak menjadi Hadir berasal
-     * pembatalan izin: mengikuti aturan betulkanPembatalanIzin, sehingga
-     * tidak pernah menjadi bolos.
+     *   - yang berasal "skorsing, tidak hadir" dikembalikan menjadi
+     *     pengamatan guru: tanggal yang sudah ditutup (penutupan_jurnal)
+     *     dihitung dengan aturan penutupan, termasuk bolos; yang belum
+     *     menjadi tidak hadir dari guru;
+     *   - selain itu, siswa yang hari itu Hadir di gerbang menjadi Hadir,
+     *     karena selama skorsing aktif guru tidak bisa mencatat
+     *     kehadirannya. Yang lain: tanggal yang sudah ditutup mengikuti
+     *     gerbang (tanpa catatan menjadi Alpa), yang belum menjadi tidak
+     *     hadir. Asalnya pembatalan skorsing, atau pembatalan izin bila
+     *     izin atau sakit siswa itu pada tanggal tersebut sudah diterapkan
+     *     lalu dibatalkan; keduanya tidak pernah menjadi bolos.
+     *   Penanda dikosongkan.
      * Setiap tanggal yang berubah dicatat di log ("presensi",
      * kehadiran_kelas_disesuaikan_skorsing) atas $penyebab, dan
      * KehadiranKelasBerubah dipancarkan (sesudah commit).
@@ -575,15 +581,18 @@ class PenutupanJurnalService
 
         foreach ($hari as $satu) {
             if ($diskors) {
-                $baru = [StatusKehadiranKelas::Skorsing, AsalStatusKehadiran::Skorsing, PenandaKehadiran::Skorsing];
+                $asal = self::pengamatanTidakHadir($satu) ? AsalStatusKehadiran::SkorsingTidakHadir : AsalStatusKehadiran::Skorsing;
+                $baru = [StatusKehadiranKelas::Skorsing, $asal, PenandaKehadiran::Skorsing];
+            } elseif ($satu->asal_status === AsalStatusKehadiran::SkorsingTidakHadir) {
+                $baru = $ditutup
+                    ? [self::statusDariGerbang($gerbang, $adaGerbang, (string) $satu->pertemuan->selesai), AsalStatusKehadiran::Penutupan, null]
+                    : [StatusKehadiranKelas::TidakHadir, AsalStatusKehadiran::Guru, null];
             } elseif ($satu->asal_status === AsalStatusKehadiran::Skorsing || $satu->status === StatusKehadiranKelas::Skorsing) {
-                $selesai = (string) $satu->pertemuan->selesai;
+                $asal = $izinDibatalkan ? AsalStatusKehadiran::PembatalanIzin : AsalStatusKehadiran::PembatalanSkorsing;
                 $baru = match (true) {
                     $hadirDiGerbang => [StatusKehadiranKelas::Hadir, AsalStatusKehadiran::PembatalanSkorsing, null],
-                    $ditutup && $izinDibatalkan => [self::statusSesudahIzinDibatalkan($gerbang, true, $selesai, false) ?? StatusKehadiranKelas::Alpa, AsalStatusKehadiran::PembatalanIzin, null],
-                    $ditutup => [self::statusDariGerbang($gerbang, $adaGerbang, $selesai), AsalStatusKehadiran::Penutupan, null],
-                    $izinDibatalkan => [StatusKehadiranKelas::TidakHadir, AsalStatusKehadiran::PembatalanIzin, null],
-                    default => [StatusKehadiranKelas::TidakHadir, AsalStatusKehadiran::PembatalanSkorsing, null],
+                    $ditutup => [self::statusSesudahPembatalan($gerbang, true, (string) $satu->pertemuan->selesai, $asal) ?? StatusKehadiranKelas::Alpa, $asal, null],
+                    default => [StatusKehadiranKelas::TidakHadir, $asal, null],
                 };
             } else {
                 continue;
@@ -608,6 +617,23 @@ class PenutupanJurnalService
             ->event(AksiPresensi::KehadiranKelasDisesuaikanSkorsing->value)
             ->withProperties(['siswa_id' => $siswaId, 'tanggal' => $tanggal, 'jumlah' => $berubah, 'diskors' => $diskors])
             ->log(AksiPresensi::KehadiranKelasDisesuaikanSkorsing->label());
+    }
+
+    /**
+     * Apakah baris yang akan menjadi skorsing memuat pengamatan guru "tidak
+     * hadir" terhadap siswa yang saat jurnal disimpan hadir di gerbang
+     * (penanda kosong), atau sudah ditetapkan bolos dari pengamatan itu.
+     * Baris yang sudah bertanda demikian tetap.
+     */
+    private static function pengamatanTidakHadir(KehadiranKelas $baris): bool
+    {
+        if ($baris->asal_status === AsalStatusKehadiran::SkorsingTidakHadir || $baris->status === StatusKehadiranKelas::Bolos) {
+            return true;
+        }
+
+        return $baris->penanda === null
+            && in_array($baris->status, [StatusKehadiranKelas::TidakHadir, StatusKehadiranKelas::Alpa], true)
+            && in_array($baris->asal_status, [AsalStatusKehadiran::Guru, AsalStatusKehadiran::Penutupan, null], true);
     }
 
     /**
@@ -648,15 +674,16 @@ class PenutupanJurnalService
     }
 
     /**
-     * Status kehadiran kelas sesudah izin dibatalkan, dari catatan gerbang
-     * ($masuk) untuk blok yang berakhir pukul $selesai; null berarti baris
-     * itu dibiarkan. $tidakHadirDariGuru: guru sendiri menandai siswa itu
-     * tidak hadir, sehingga hadir di gerbang pun menjadi alpa. Tidak pernah
-     * bolos.
+     * Status kehadiran kelas sesudah izin, sakit, atau skorsing dibatalkan,
+     * dari catatan gerbang ($masuk) untuk blok yang berakhir pukul $selesai;
+     * null berarti baris itu dibiarkan. Hadir di gerbang menjadi Hadir,
+     * kecuali pada $asal pembatalan izin: menjadi alpa bila gurunya sendiri
+     * menandai tidak hadir, atau siswanya masuk sesudah blok berakhir. Tidak
+     * pernah bolos.
      *
      * @param  array{status: StatusPresensi, jam_masuk: string|null}|null  $masuk
      */
-    private static function statusSesudahIzinDibatalkan(?array $masuk, bool $alpaTanpaCatatan, string $selesai, bool $tidakHadirDariGuru): ?StatusKehadiranKelas
+    private static function statusSesudahPembatalan(?array $masuk, bool $alpaTanpaCatatan, string $selesai, AsalStatusKehadiran $asal): ?StatusKehadiranKelas
     {
         if ($masuk === null) {
             return $alpaTanpaCatatan ? StatusKehadiranKelas::Alpa : null;
@@ -667,7 +694,8 @@ class PenutupanJurnalService
             StatusPresensi::Sakit => StatusKehadiranKelas::Sakit,
             StatusPresensi::Izin => StatusKehadiranKelas::Izin,
             StatusPresensi::Dispensasi => StatusKehadiranKelas::Dispensasi,
-            StatusPresensi::Hadir => $tidakHadirDariGuru || ($masuk['jam_masuk'] !== null && self::jam($masuk['jam_masuk']) >= self::jam($selesai))
+            StatusPresensi::Hadir => $asal === AsalStatusKehadiran::PembatalanIzinTidakHadir
+                || ($asal === AsalStatusKehadiran::PembatalanIzin && $masuk['jam_masuk'] !== null && self::jam($masuk['jam_masuk']) >= self::jam($selesai))
                 ? StatusKehadiranKelas::Alpa
                 : StatusKehadiranKelas::Hadir,
             default => null,
